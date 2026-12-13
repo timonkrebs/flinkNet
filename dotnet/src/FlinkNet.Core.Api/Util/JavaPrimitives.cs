@@ -64,8 +64,10 @@ public static partial class JavaPrimitives
 
     /// <summary>
     /// Java's <c>hashCode</c> of a (boxed) value: the Java hash for the types whose .NET hash
-    /// differs (string, bool, char, sbyte, short, long, float, double), else
-    /// <see cref="object.GetHashCode"/>; 0 for null.
+    /// differs (string, bool, char, sbyte, short, long, float, double), the structural hash of
+    /// Java's collections for lists (<c>31 * h + e</c> from 1), maps (sum of <c>key ^ value</c>)
+    /// and sets (sum of the elements), else <see cref="object.GetHashCode"/>; 0 for null. Arrays
+    /// keep their identity hash, as in Java.
     /// </summary>
     public static int ObjectHashCode(object? value) =>
         value switch
@@ -80,13 +82,20 @@ public static partial class JavaPrimitives
             long v => HashCode(v),
             float v => HashCode(v),
             double v => HashCode(v),
+            Array => value.GetHashCode(),
+            System.Collections.IList list => ListHashCode(list),
+            System.Collections.IDictionary map => MapHashCode(map),
+            _ when IsSet(value) => SetHashCode((System.Collections.IEnumerable)value),
             _ => value.GetHashCode(),
         };
 
     /// <summary>
     /// Java's <c>equals</c> of two (boxed) values, null-safe: doubles and floats compare by
     /// their canonical bits like Java's <c>Double/Float.equals</c> (-0.0 differs from 0.0, NaN
-    /// equals NaN); everything else by <see cref="object.Equals(object)"/>.
+    /// equals NaN); lists, maps and sets compare structurally with these semantics for their
+    /// elements, like Java's collections (a list equals any list with equal elements in the same
+    /// order, never a set or an array); arrays compare by reference, as in Java; everything else
+    /// by <see cref="object.Equals(object)"/>.
     /// </summary>
     public static bool ObjectEquals(object? first, object? second) =>
         first switch
@@ -94,8 +103,115 @@ public static partial class JavaPrimitives
             null => second is null,
             double d => second is double e && DoubleToLongBits(d) == DoubleToLongBits(e),
             float f => second is float g && FloatToIntBits(f) == FloatToIntBits(g),
+            Array => ReferenceEquals(first, second),
+            System.Collections.IList list =>
+                second is System.Collections.IList other && second is not Array && ListEquals(list, other),
+            System.Collections.IDictionary map =>
+                second is System.Collections.IDictionary other && MapEquals(map, other),
+            _ when IsSet(first) =>
+                second is not null && IsSet(second)
+                    && SetEquals((System.Collections.IEnumerable)first, (System.Collections.IEnumerable)second),
             _ => first.Equals(second),
         };
+
+    // Java's List.hashCode
+    private static int ListHashCode(System.Collections.IList list)
+    {
+        int hash = 1;
+        foreach (object? element in list)
+        {
+            hash = unchecked((31 * hash) + ObjectHashCode(element));
+        }
+        return hash;
+    }
+
+    // Java's Map.hashCode: the sum of the entries' key.hashCode() ^ value.hashCode()
+    private static int MapHashCode(System.Collections.IDictionary map)
+    {
+        int hash = 0;
+        foreach (System.Collections.DictionaryEntry entry in map)
+        {
+            hash = unchecked(hash + (ObjectHashCode(entry.Key) ^ ObjectHashCode(entry.Value)));
+        }
+        return hash;
+    }
+
+    // Java's Set.hashCode: the sum of the elements' hash codes
+    private static int SetHashCode(System.Collections.IEnumerable set)
+    {
+        int hash = 0;
+        foreach (object? element in set)
+        {
+            hash = unchecked(hash + ObjectHashCode(element));
+        }
+        return hash;
+    }
+
+    private static bool ListEquals(System.Collections.IList first, System.Collections.IList second)
+    {
+        if (first.Count != second.Count)
+        {
+            return false;
+        }
+        for (int i = 0; i < first.Count; i++)
+        {
+            if (!ObjectEquals(first[i], second[i]))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Java's AbstractMap.equals: same size, and every entry's key maps to an equal value in the
+    // other map (looked up with the other map's own key equality, as Java's m.get does)
+    private static bool MapEquals(System.Collections.IDictionary first, System.Collections.IDictionary second)
+    {
+        if (first.Count != second.Count)
+        {
+            return false;
+        }
+        foreach (System.Collections.DictionaryEntry entry in first)
+        {
+            if (!second.Contains(entry.Key) || !ObjectEquals(entry.Value, second[entry.Key]))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Java's AbstractSet.equals: same size, and the other set contains every element
+    private static bool SetEquals(System.Collections.IEnumerable first, System.Collections.IEnumerable second)
+    {
+        var others = new HashSet<object?>(JavaEqualityComparer<object?>.Default!);
+        foreach (object? element in second)
+        {
+            others.Add(element);
+        }
+        int count = 0;
+        foreach (object? element in first)
+        {
+            if (!others.Contains(element))
+            {
+                return false;
+            }
+            count++;
+        }
+        return count == others.Count;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> SetTypes = new();
+
+    // whether the value is a set (ISet<T> or IReadOnlySet<T>); cached per runtime type
+    private static bool IsSet(object value) =>
+        SetTypes.GetOrAdd(
+            value.GetType(),
+            static type => Array.Exists(
+                type.GetInterfaces(),
+                i => i.IsGenericType
+                    && (i.GetGenericTypeDefinition() == typeof(ISet<>)
+                        || i.GetGenericTypeDefinition() == typeof(IReadOnlySet<>))));
 
     /// <summary>Java's <c>Float.floatToIntBits</c>: the bits, with every NaN collapsed to the
     /// canonical 0x7fc00000.</summary>

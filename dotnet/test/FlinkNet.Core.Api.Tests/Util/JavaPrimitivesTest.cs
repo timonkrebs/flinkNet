@@ -172,6 +172,33 @@ public class JavaPrimitivesTest
         Assert.Throws<FormatException>(() => JavaPrimitives.ParseFloat("1,5"));
     }
 
+    /// <summary>Java's collection equality and hashing (values from a JDK): lists are ordered
+    /// and equal across implementations; maps and sets compare by content and hash as sums;
+    /// elements use Java's equality (so [-0.0] differs from [0.0]); a list never equals a set or
+    /// an array; arrays keep identity semantics.</summary>
+    [Fact]
+    public void TestCollectionEqualsAndHashCode()
+    {
+        Assert.Equal(994, JavaPrimitives.ObjectHashCode(new List<int> { 1, 2 }));
+        Assert.Equal(1058, JavaPrimitives.ObjectHashCode(new List<object?> { null, "a" }));
+        Assert.Equal(4930, JavaPrimitives.ObjectHashCode(new List<List<string>> { new() { "a" }, new() }));
+        Assert.False(JavaPrimitives.ObjectEquals(new List<int> { 1, 2 }, new List<int> { 2, 1 }));
+        Assert.False(JavaPrimitives.ObjectEquals(new List<double> { -0.0 }, new List<double> { 0.0 }));
+        Assert.True(JavaPrimitives.ObjectEquals(new List<double> { double.NaN }, new List<double> { double.NaN }));
+
+        Assert.Equal(192, JavaPrimitives.ObjectHashCode(new Dictionary<string, int> { { "a", 1 }, { "b", 2 } }));
+        var withNullValue = new Dictionary<string, object?> { { "k", null } };
+        Assert.Equal(107, JavaPrimitives.ObjectHashCode(withNullValue));
+        Assert.False(JavaPrimitives.ObjectEquals(withNullValue, new Dictionary<string, object?>()));
+        Assert.True(JavaPrimitives.ObjectEquals(withNullValue, new Dictionary<string, object?> { { "k", null } }));
+
+        Assert.Equal(3, JavaPrimitives.ObjectHashCode(new HashSet<int> { 1, 2 }));
+        Assert.True(JavaPrimitives.ObjectEquals(new HashSet<int> { 1, 2 }, new SortedSet<int> { 2, 1 }));
+        Assert.False(JavaPrimitives.ObjectEquals(new List<int> { 1, 2 }, new HashSet<int> { 1, 2 }));
+        Assert.False(JavaPrimitives.ObjectEquals(new List<int> { 1, 2 }, new[] { 1, 2 }));
+        Assert.False(JavaPrimitives.ObjectEquals(new[] { 1 }, new[] { 1 }));
+    }
+
     /// <summary>Every NaN collapses to the canonical bit pattern.</summary>
     [Fact]
     public void TestCanonicalNaNBits()

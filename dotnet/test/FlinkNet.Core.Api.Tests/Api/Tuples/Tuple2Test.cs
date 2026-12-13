@@ -124,6 +124,30 @@ public class Tuple2Test
         Assert.Equal(-1094189056, Tuple2.Of<double?, float?>(double.NaN, 1.5f).GetHashCode());
     }
 
+    /// <summary>
+    /// Collection fields compare and hash structurally, as Java's tuples delegate to the
+    /// collections' <c>equals</c>/<c>hashCode</c>: equal lists of different classes are equal,
+    /// with Java's list, map and set hashes; arrays keep identity semantics, as in Java (outcomes
+    /// verified on a JDK).
+    /// </summary>
+    [Fact]
+    public void TestCollectionFieldsCompareStructurally()
+    {
+        IList<int> list = new List<int> { 1, 2 };
+        IList<int> sameElements = new System.Collections.ObjectModel.Collection<int> { 1, 2 };
+        Assert.True(Tuple2.Of(list, "x").Equals(Tuple2.Of(sameElements, "x")));
+        Assert.Equal(30934, Tuple2.Of(list, "x").GetHashCode());
+        Assert.False(Tuple2.Of(list, "x").Equals(Tuple2.Of<IList<int>, string>(new List<int> { 2, 1 }, "x")));
+
+        var map = new Dictionary<string, int> { { "a", 1 }, { "b", 2 } };
+        var sortedMap = new SortedDictionary<string, int> { { "b", 2 }, { "a", 1 } };
+        Assert.True(Tuple2.Of<object, int>(map, 0).Equals(Tuple2.Of<object, int>(sortedMap, 0)));
+        Assert.Equal(31 * 192, Tuple2.Of<object, int>(map, 0).GetHashCode());
+
+        int[] array = [1];
+        Assert.False(Tuple2.Of(array, "x").Equals(Tuple2.Of(new[] { 1 }, "x")));
+    }
+
     /// <summary>Java prints floating-point fields with Double/Float.toString, also inside
     /// arrays (outcomes verified on a JDK).</summary>
     [Fact]

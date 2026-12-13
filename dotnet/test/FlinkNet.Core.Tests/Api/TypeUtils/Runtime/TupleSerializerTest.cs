@@ -93,4 +93,20 @@ public class TupleSerializerShapeTest
             IntSerializer.Instance, StringSerializer.Instance);
         Assert.Same(serializer, serializer.Duplicate());
     }
+
+    /// <summary>A deep copy of a tuple with a list field is a new list with equal elements, so
+    /// it must equal its source, as in Java, where list fields compare structurally.</summary>
+    [Fact]
+    public void TestCopyOfCollectionFieldEqualsSource()
+    {
+        var serializer = TupleSerializer<Tuple2<IList<int>, string>>.ForFields(
+            new ListSerializer<int>(IntSerializer.Instance), StringSerializer.Instance);
+        var source = Tuple2.Of<IList<int>, string>(new List<int> { 1, 2, 3 }, "x");
+
+        Tuple2<IList<int>, string> copy = serializer.Copy(source);
+
+        Assert.NotSame(source.F0, copy.F0);
+        Assert.Equal(source, copy);
+        Assert.Equal(source.GetHashCode(), copy.GetHashCode());
+    }
 }
