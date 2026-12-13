@@ -41,6 +41,33 @@ public class JavaEqualityComparerTest
             BitConverter.Int64BitsToDouble(unchecked((long)0xfff8000000000001UL))));
     }
 
+    /// <summary>Collection keys compare structurally, as in a Java HashMap whose keys are lists,
+    /// maps or sets; arrays keep identity semantics, as in Java.</summary>
+    [Fact]
+    public void TestCollectionKeysCompareStructurally()
+    {
+        Assert.Equal(1, Fill(
+            new Dictionary<IList<int>, int>(JavaEqualityComparer<IList<int>>.Default),
+            new List<int> { 1, 2 },
+            new List<int> { 1, 2 }));
+        Assert.Equal(1, Fill(
+            new Dictionary<List<int>, int>(JavaEqualityComparer<List<int>>.Default),
+            new List<int> { 1, 2 },
+            new List<int> { 1, 2 }));
+        Assert.Equal(1, Fill(
+            new Dictionary<HashSet<int>, int>(JavaEqualityComparer<HashSet<int>>.Default),
+            new HashSet<int> { 1, 2 },
+            new HashSet<int> { 2, 1 }));
+        Assert.Equal(1, Fill(
+            new Dictionary<IEnumerable<int>, int>(JavaEqualityComparer<IEnumerable<int>>.Default),
+            new List<int> { 1 },
+            new List<int> { 1 }));
+        Assert.Equal(2, Fill(
+            new Dictionary<int[], int>(JavaEqualityComparer<int[]>.Default),
+            new[] { 1 },
+            new[] { 1 }));
+    }
+
     [Fact]
     public void TestOtherTypesUseTheDefaultComparer()
     {

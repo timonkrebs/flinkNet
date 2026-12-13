@@ -26,10 +26,12 @@ namespace FlinkNet.Util;
 ///
 /// <para>PORT NOTE: .NET treats -0.0 and 0.0 as equal keys, while Java's <c>Double</c> and
 /// <c>Float</c> keys are distinct, so a dictionary with the default comparer would merge entries
-/// that a Java map keeps apart. For <c>double</c>, <c>float</c> (also nullable) and
-/// <c>object</c> keys this comparer uses <see cref="JavaPrimitives.ObjectEquals"/>; for every
-/// other type it is <see cref="EqualityComparer{T}.Default"/>, whose equality already agrees with
-/// Java's.</para>
+/// that a Java map keeps apart, and compares collection keys by reference, where Java's lists,
+/// maps and sets compare structurally. For <c>double</c>, <c>float</c> (also nullable),
+/// <c>object</c>, interface and list/map/set keys this comparer uses
+/// <see cref="JavaPrimitives.ObjectEquals"/> and <see cref="JavaPrimitives.ObjectHashCode"/>;
+/// for every other type (arrays included, which compare by reference in Java too) it is
+/// <see cref="EqualityComparer{T}.Default"/>, whose equality already agrees with Java's.</para>
 /// </summary>
 /// <typeparam name="T">The key type.</typeparam>
 [Internal]
@@ -53,12 +55,27 @@ public static class JavaEqualityComparer<T>
                 ? new FloatComparer()
                 : new BoxedComparer<float?>());
         }
-        if (type == typeof(object))
+        if (NeedsJavaSemantics(typeof(T)))
         {
-            return (IEqualityComparer<T>)(object)new BoxedComparer<object>();
+            return new BoxedComparer<T>();
         }
         return EqualityComparer<T>.Default;
     }
+
+    // object and interface keys can hold boxed floating-point values or collections at run
+    // time; list, map and set classes compare structurally in Java. Arrays keep the default
+    // (identity) comparer, like Java arrays.
+    private static bool NeedsJavaSemantics(Type type) =>
+        type == typeof(object)
+            || type.IsInterface
+            || (!type.IsArray
+                && (typeof(System.Collections.IList).IsAssignableFrom(type)
+                    || typeof(System.Collections.IDictionary).IsAssignableFrom(type)
+                    || Array.Exists(
+                        type.GetInterfaces(),
+                        i => i.IsGenericType
+                            && (i.GetGenericTypeDefinition() == typeof(ISet<>)
+                                || i.GetGenericTypeDefinition() == typeof(IReadOnlySet<>)))));
 
     private sealed class DoubleComparer : IEqualityComparer<double>
     {

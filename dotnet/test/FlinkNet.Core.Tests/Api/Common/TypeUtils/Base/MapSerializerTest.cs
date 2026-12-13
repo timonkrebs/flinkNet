@@ -144,4 +144,24 @@ public class MapSerializerTest : SerializerTestBase<IDictionary<long, string>>
         created[0.0] = "positive";
         Assert.Equal(2, created.Count);
     }
+
+    /// <summary>A Java HashMap finds a list key by an equal list; the restored and copied maps
+    /// must too, instead of comparing list keys by reference.</summary>
+    [Fact]
+    public void TestCollectionKeysAreFoundByEqualCollections()
+    {
+        var serializer = new MapSerializer<IList<int>, string>(
+            new ListSerializer<int>(IntSerializer.Instance), StringSerializer.Instance);
+        var source = new Dictionary<IList<int>, string> { { new List<int> { 1, 2 }, "v" } };
+
+        var output = new DataOutputSerializer(64);
+        serializer.Serialize(source, output);
+        IDictionary<IList<int>, string> restored =
+            serializer.Deserialize(new DataInputDeserializer(output.GetCopyOfBuffer()));
+        IDictionary<IList<int>, string> copy = serializer.Copy(source);
+
+        Assert.True(restored.TryGetValue(new List<int> { 1, 2 }, out string? fromRestored));
+        Assert.Equal("v", fromRestored);
+        Assert.True(copy.ContainsKey(new List<int> { 1, 2 }));
+    }
 }
