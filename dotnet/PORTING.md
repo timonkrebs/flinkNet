@@ -271,7 +271,7 @@ has a native C# equivalent:
      canonical NaN bits; ordinal string order); the float/double
      serialized comparison keeps Java's IEEE-operator semantics.
      Deferred: the `AtomicType` wiring on `BasicTypeInfo` (needs
-     `ExecutionConfig`), Value/Date/BigInteger/... comparators, and
+     `ExecutionConfig`), Date/BigInteger/... comparators, and
      composite (tuple/array) comparators.
    - 🟨 Value types: the `IValue`/`ICopyableValue`/`IResettableValue`/
      `INormalizableKey` interfaces and all primitive values
@@ -282,11 +282,14 @@ has a native C# equivalent:
      (IEEE `CompareTo`, bit-based `Equals`/hash) and print like
      `Double.toString` (`JavaPrimitives.ToString`). Each value has its
      serializer and snapshot (`IntValueSerializer`, ...), with the wire
-     format of the primitive; a `NullValue` takes no bytes. Deferred:
-     the full mutable `StringValue` class (the static varint string I/O
-     is ported), `ListValue`/`MapValue`, `Record`, the value
-     comparators, and `ValueTypeInfo` with the generic
-     `CopyableValueSerializer`/`ValueSerializer`.
+     format of the primitive; a `NullValue` takes no bytes. Each also
+     has its comparator (`IntValueComparator`, ...), all on one shared
+     `CopyableValueComparatorBase`, whose `CompareSerialized` does not
+     overwrite the reference as Java's does (PORT NOTE). Deferred: the
+     full mutable `StringValue` class (the static varint string I/O is
+     ported) with its serializer and comparator, `ListValue`/
+     `MapValue`, `Record`, and `ValueTypeInfo` with the generic
+     serializers and comparators (`CopyableValue*`, `Value*`).
    - ⬜ next slices: option catalogs (`CoreOptions`,
      `TaskManagerOptions`, ...) as their subsystems are ported,
      `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a
