@@ -38,10 +38,16 @@ namespace FlinkNet.Configuration;
 /// preference). YamlDotNet error messages do not embed document snippets, so Java's
 /// sensitive-data sanitization wrapper is unnecessary.</para>
 ///
-/// <para>Known limitations of YamlDotNet: it takes the colon after a plain key for a part of the
-/// key if the last word of the key starts with an asterisk (<c>a *b: v</c>); such keys have to be
-/// quoted. And it does not find the colon after an explicit key in a flow collection if it is on
-/// the next line, which is how Java writes keys of more than 128 characters.</para>
+/// <para>Known limitations of YamlDotNet:</para>
+/// <list type="bullet">
+///   <item><description>A plain key whose last word starts with an asterisk (<c>a *b: v</c>) has
+///   to be quoted, because the colon is taken for a part of the key.</description></item>
+///   <item><description>An explicit key in a flow collection needs its colon on the same line.
+///   Java writes keys of more than 128 characters on two lines.</description></item>
+///   <item><description>Double-quoted text and flow collections that continue on the next line
+///   have to be indented there, as YAML requires. Java also accepts them without
+///   indentation.</description></item>
+/// </list>
 /// </summary>
 public static partial class YamlParserUtils
 {
