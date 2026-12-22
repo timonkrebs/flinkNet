@@ -215,8 +215,29 @@ public static class TimeUtils
     /// <param name="duration">to convert to string</param>
     /// <returns>duration string in millis</returns>
     public static string GetStringInMillis(TimeSpan duration) =>
-        (duration.Ticks / TimeSpan.TicksPerMillisecond).ToString(CultureInfo.InvariantCulture)
-            + TimeUnit.Milliseconds.Labels[0];
+        ToMillis(duration).ToString(CultureInfo.InvariantCulture) + TimeUnit.Milliseconds.Labels[0];
+
+    /// <summary>Java's <c>Duration.toMillis</c>: fractions of a millisecond are cut off.</summary>
+    internal static long ToMillis(TimeSpan duration) =>
+        duration.Ticks / TimeSpan.TicksPerMillisecond;
+
+    /// <summary>
+    /// Java's <c>Duration.ofMillis</c>. Unlike <see cref="TimeSpan.FromMilliseconds(double)"/> it
+    /// is exact for every value in the range.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">If the duration does not fit into a
+    /// <see cref="TimeSpan"/>, which ends at about 29,000 years (see the class PORT
+    /// NOTE).</exception>
+    internal static TimeSpan FromMillis(long millis)
+    {
+        const long maxMillis = long.MaxValue / TimeSpan.TicksPerMillisecond;
+        if (millis is < -maxMillis or > maxMillis)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(millis), millis, "The value cannot be represented as Duration (numeric overflow).");
+        }
+        return TimeSpan.FromTicks(millis * TimeSpan.TicksPerMillisecond);
+    }
 
     /// <summary>
     /// Pretty prints the duration as a lowest granularity unit that does not lose precision.

@@ -36,6 +36,10 @@ namespace FlinkNet.Configuration;
 /// implemented directly to match SnakeYAML's flow/block output (including its single-quote
 /// preference). YamlDotNet error messages do not embed document snippets, so Java's
 /// sensitive-data sanitization wrapper is unnecessary.</para>
+///
+/// <para>Known limitation: YamlDotNet takes the colon after a plain key for a part of the key if
+/// the last word of the key starts with an asterisk (<c>a *b: v</c>). Such keys have to be
+/// quoted.</para>
 /// </summary>
 public static partial class YamlParserUtils
 {
@@ -393,7 +397,7 @@ public static partial class YamlParserUtils
                 builder.Append(FormatScalar(memorySize.ToString(), inFlowCollection));
                 break;
             case Enum e:
-                builder.Append(FormatScalar(e.ToString(), inFlowCollection));
+                builder.Append(FormatScalar(ConfigurationUtils.GetEnumName(e), inFlowCollection));
                 break;
             case System.Collections.IDictionary rawMap:
                 EmitFlowMapEntries(EnumerateEntries(rawMap), builder);
@@ -551,78 +555,84 @@ public static partial class YamlParserUtils
     }
 
     /// <summary>
-    /// Quotes the scalar when required for YAML syntax or to preserve its string type. Single
-    /// quotes are preferred (matching SnakeYAML); double quotes are used when the value contains
-    /// characters that single quoting cannot represent.
+    /// Writes the string plain if YAML reads it back as the same string, else in single quotes, or
+    /// in double quotes if it contains characters that have to be escaped. These are the rules of
+    /// SnakeYAML's emitter, so the text is the same as Java's.
+    ///
+    /// <para>PORT NOTE: outside of flow collections Java writes a string with line breaks as a
+    /// literal block (<c>|</c>). <c>toYAMLString</c> then cuts off the last line break, even if it
+    /// belongs to the string. The port uses double quotes there as well.</para>
     /// </summary>
-    private static string FormatScalar(string value, bool inFlowCollection = false)
-    {
-        if (value.Any(c => char.IsControl(c) && c != '\t'))
-        {
-            var escaped = new StringBuilder("\"");
-            foreach (char c in value)
-            {
-                switch (c)
-                {
-                    case '\\':
-                        escaped.Append("\\\\");
-                        break;
-                    case '"':
-                        escaped.Append("\\\"");
-                        break;
-                    case '\n':
-                        escaped.Append("\\n");
-                        break;
-                    case '\r':
-                        escaped.Append("\\r");
-                        break;
-                    case '\t':
-                        escaped.Append("\\t");
-                        break;
-                    default:
-                        if (char.IsControl(c))
-                        {
-                            escaped.Append("\\x").Append(((int)c).ToString("x2", CultureInfo.InvariantCulture));
-                        }
-                        else
-                        {
-                            escaped.Append(c);
-                        }
-                        break;
-                }
-            }
-            return escaped.Append('"').ToString();
-        }
+    private static string FormatScalar(string value, bool inFlowCollection = false) =>
+        value.Any(NeedsEscape) ? DoubleQuote(value)
+            : NeedsQuotes(value, inFlowCollection) ? "'" + value.Replace("'", "''") + "'"
+            : value;
 
-        return NeedsQuoting(value, inFlowCollection) ? "'" + value.Replace("'", "''") + "'" : value;
+    private static bool NeedsQuotes(string value, bool inFlowCollection)
+    {
+        // plain text that stands for a number, a boolean or null would not stay a string
+        if (value.Length == 0 || ResolveScalar(value) is not string)
+        {
+            return true;
+        }
+        if (value[0] == ' ' || value[^1] == ' ')
+        {
+            return true;
+        }
+        // document markers
+        if (value.StartsWith("---", StringComparison.Ordinal)
+            || value.StartsWith("...", StringComparison.Ordinal))
+        {
+            return true;
+        }
+        if ("#,[]{}&*!|>'\"%@`".Contains(value[0]))
+        {
+            return true;
+        }
+        // these start a sequence item, a key or a value only if a space follows: "- a", but not "-a"
+        if (value[0] is '-' or '?' or ':' && (value.Length == 1 || value[1] == ' '))
+        {
+            return true;
+        }
+        if (inFlowCollection && value.IndexOfAny([',', '?', '[', ']', '{', '}', ':']) >= 0)
+        {
+            return true;
+        }
+        return value.Contains(": ") || value.EndsWith(':') || value.Contains(" #");
     }
 
-    private static bool NeedsQuoting(string value, bool inFlowCollection)
+    // everything that YAML does not consider printable, and its line breaks
+    private static bool NeedsEscape(char c) =>
+        c is < ' ' or (> '~' and < '\u00A0') or '\u2028' or '\u2029' or '\uFFFE' or '\uFFFF';
+
+    private static string DoubleQuote(string value)
     {
-        if (value.Length == 0)
+        var builder = new StringBuilder("\"");
+        foreach (char c in value)
         {
-            return true;
+            string? escape = c switch
+            {
+                '"' => "\\\"",
+                '\\' => "\\\\",
+                '\0' => "\\0",
+                '\a' => "\\a",
+                '\b' => "\\b",
+                '\t' => "\\t",
+                '\n' => "\\n",
+                '\v' => "\\v",
+                '\f' => "\\f",
+                '\r' => "\\r",
+                '\u001B' => "\\e",
+                '\u0085' => "\\N",
+                '\u00A0' => "\\_",
+                '\u2028' => "\\L",
+                '\u2029' => "\\P",
+                _ when !NeedsEscape(c) => null,
+                <= '\u00FF' => "\\x" + ((int)c).ToString("x2", CultureInfo.InvariantCulture),
+                _ => "\\u" + ((int)c).ToString("x4", CultureInfo.InvariantCulture),
+            };
+            builder.Append(escape ?? c.ToString());
         }
-        // values that would resolve to a non-string type must be quoted to stay strings
-        if (ResolveScalar(value) is not string)
-        {
-            return true;
-        }
-        if (char.IsWhiteSpace(value[0]) || char.IsWhiteSpace(value[^1]))
-        {
-            return true;
-        }
-        // leading YAML indicator characters
-        if ("[]{}#&*!|>'\"%@`,-?:".Contains(value[0]))
-        {
-            return true;
-        }
-        // inside a flow collection the flow indicators terminate a plain scalar anywhere,
-        // so "a,b" would otherwise be read back as two elements
-        if (inFlowCollection && value.IndexOfAny([',', '[', ']', '{', '}']) >= 0)
-        {
-            return true;
-        }
-        return value.Contains(": ") || value.EndsWith(':') || value.Contains(" #") || value.Contains('\t');
+        return builder.Append('"').ToString();
     }
 }

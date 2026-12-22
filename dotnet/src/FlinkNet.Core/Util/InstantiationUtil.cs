@@ -62,13 +62,20 @@ public static class InstantiationUtil
         {
             return Type.GetType(typeName, throwOnError: true)!;
         }
-        catch (Exception e) when (e is TypeLoadException or FileNotFoundException
-            or FileLoadException or BadImageFormatException or ArgumentException)
+        catch (Exception e) when (IsTypeNotFound(e))
         {
             throw new IOException(
                 "Could not find class '" + typeName + "' in the current runtime.", e);
         }
     }
+
+    /// <summary>
+    /// Whether the exception is one of those that <see cref="Type.GetType(string, bool)"/> throws
+    /// for a name that it cannot resolve (Java: <c>ClassNotFoundException</c>).
+    /// </summary>
+    internal static bool IsTypeNotFound(Exception e) =>
+        e is TypeLoadException or FileNotFoundException or FileLoadException
+            or BadImageFormatException or ArgumentException;
 
     private static string QualifiedName(Type type)
     {

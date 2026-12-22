@@ -100,7 +100,9 @@ has a native C# equivalent:
    retained).
 3. **Methods/fields** become PascalCase. Simple Java getters/setters become C#
    properties (`getBytes()` → `Bytes`); getters that compute or take arguments
-   stay methods.
+   stay methods. If a class has setters that return the object for chaining
+   (`ExecutionConfig`), all of its setters stay `SetX` methods and the getters
+   become read-only properties.
 4. **Javadoc** becomes XML doc comments: `{@link X}` → `<see cref="X"/>`,
    `<p>` → `<para>`, `{@code x}` → `<c>x</c>`, `<pre>{@code ...}</pre>` →
    `<code>...</code>`.
@@ -124,7 +126,8 @@ has a native C# equivalent:
    serializable; in C# plain `Func<>`/`Action<>` cover all of them.
    Flink interfaces that are themselves `@FunctionalInterface` (e.g.
    `ReduceFunction`) stay interfaces to preserve the API shape.
-8. **`Optional<T>`** becomes a nullable (`T?`); `Optional<Boolean>` → `bool?`.
+8. **`Optional<T>`** becomes a nullable (`T?`); `Optional<Boolean>` and Flink's
+   `TernaryBoolean` → `bool?`.
 9. **Boxed primitives in generics** (`Tuple2<Integer, String>`) become the C#
    primitives (`Tuple2<int, string>`); generics over value types need no boxing
    in .NET. Where the Java code relies on null boxed values, use the nullable
@@ -165,7 +168,10 @@ has a native C# equivalent:
      (`bool TryGet(..., out T)`); value-type option defaults are stored
      boxed (`null` = no default, see `ConfigOption.DefaultValueBoxed`);
      structured values render as standard YAML flow strings (the legacy
-     Flink 1.x format remains supported as a parsing fallback).
+     Flink 1.x format remains supported as a parsing fallback); an enum
+     member whose Java name differs by more than its case (`TOP_LEVEL` →
+     `TopLevel`) declares it with `[EnumMember(Value = "TOP_LEVEL")]`,
+     and configurations read and write that name.
    - ✅ YAML layer: `YamlParserUtils` (YamlDotNet for parsing with a
      YAML 1.2 core-schema resolver; hand-rolled flow/block emitters that
      match SnakeYAML's output), `GlobalConfiguration.LoadConfiguration`
@@ -206,12 +212,12 @@ has a native C# equivalent:
      Null map keys (allowed by Java's `HashMap`) are rejected on read,
      since .NET dictionaries cannot hold them.
    - ✅ type information: `TypeInformation<T>` abstract base (with a
-     minimal `ISerializerConfig` placeholder), `BasicTypeInfo` for the
-     nine basic types incl. Java's auto-cast tables, and
+     non-generic base for Java's `TypeInformation<?>`), `BasicTypeInfo`
+     for the nine basic types incl. Java's auto-cast tables and
+     `IAtomicType<T>.CreateComparator`, and
      `TupleSerializer<T>` (merged TupleSerializerBase/TupleSerializer;
      Java's erased `TypeSerializer<Object>[]` becomes reflective
-     object-boxing adapters). Deferred: `AtomicType`/
-     `createComparator` (waits for `ExecutionConfig`), TypeExtractor,
+     object-boxing adapters). Deferred: TypeExtractor,
      `TupleTypeInfo`, Date/BigInteger/... infos.
    - ✅ core.fs foundation: `Path` (URI semantics incl. Windows
      drives, normalization and dot-segment handling as in
@@ -270,9 +276,8 @@ has a native C# equivalent:
      (`Util.JavaPrimitives`: Java's `hashCode`, `Float/Double.compare`,
      canonical NaN bits; ordinal string order); the float/double
      serialized comparison keeps Java's IEEE-operator semantics.
-     Deferred: the `AtomicType` wiring on `BasicTypeInfo` (needs
-     `ExecutionConfig`), Date/BigInteger/... comparators, and
-     composite (tuple/array) comparators.
+     Deferred: Date/BigInteger/... comparators, and composite
+     (tuple/array) comparators.
    - 🟨 Value types: the `IValue`/`ICopyableValue`/`IResettableValue`/
      `INormalizableKey` interfaces and all primitive values
      (`BooleanValue`, `ByteValue` over `sbyte`, `CharValue`,
@@ -290,8 +295,24 @@ has a native C# equivalent:
      ported) with its serializer and comparator, `ListValue`/
      `MapValue`, `Record`, and `ValueTypeInfo` with the generic
      serializers and comparators (`CopyableValue*`, `Value*`).
-   - ⬜ next slices: option catalogs (`CoreOptions`,
-     `TaskManagerOptions`, ...) as their subsystems are ported,
+   - ✅ execution config: `ExecutionConfig` with its
+     `GlobalJobParameters` (which `Configuration` extends, as in Java),
+     `ISerializerConfig`/`SerializerConfigImpl`, `TypeInfoFactory`, and
+     the 24 options they read. These options are the start of
+     `PipelineOptions`, `ExecutionOptions`, `CoreOptions`,
+     `MetricOptions`, `TaskManagerOptions`, `JobManagerOptions`,
+     `StateChangelogOptions` and `RestartStrategyOptions`; keys,
+     defaults, old keys and enum names are Java's, so configuration
+     files stay valid. Exception: Kryo is a Java library, so types and
+     serializers cannot be registered for it, and `type: kryo` in
+     `pipeline.serialization-config` is an error. Class names in that
+     option are .NET type names with their assembly
+     (`Example.Event, Example`). Deferred: `archive()` (feeds the web
+     UI), and calling the registered factories (with `TypeExtractor`).
+     The closure cleaner has no counterpart; its option has no effect.
+   - ⬜ next slices: type information for Value types, tuples and POJOs
+     on top of `ExecutionConfig`, the other options of the option
+     classes as their subsystems are ported,
      `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a
      C# pattern for the erased/raw `ConfigOption` type), remaining
      Value types.

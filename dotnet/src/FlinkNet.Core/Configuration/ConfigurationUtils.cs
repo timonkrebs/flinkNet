@@ -17,6 +17,8 @@
  */
 
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.Serialization;
 using FlinkNet.Util;
 
 namespace FlinkNet.Configuration;
@@ -317,8 +319,8 @@ public static class ConfigurationUtils
     }
 
     /// <summary>
-    /// Converts the raw value to the given enum type, matching enum member names
-    /// case-insensitively. Returns the boxed enum value.
+    /// Converts the raw value to the given enum type, matching the names of the enum members
+    /// (see <see cref="GetEnumName"/>) case-insensitively. Returns the boxed enum value.
     /// </summary>
     public static object ConvertToEnum(object o, Type clazz)
     {
@@ -327,10 +329,12 @@ public static class ConfigurationUtils
             return o;
         }
 
-        string upper = o.ToString()!.ToUpperInvariant();
-        foreach (object constant in Enum.GetValues(clazz))
+        string name = o.ToString()!;
+        foreach (Enum constant in Enum.GetValues(clazz))
         {
-            if (constant.ToString()!.ToUpperInvariant() == upper)
+            // the C# name also matches, because it is what ToString() gives .NET callers
+            if (string.Equals(GetEnumName(constant), name, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(constant.ToString(), name, StringComparison.OrdinalIgnoreCase))
             {
                 return constant;
             }
@@ -341,8 +345,29 @@ public static class ConfigurationUtils
                 CultureInfo.InvariantCulture,
                 "Could not parse value for enum {0}. Expected one of: [{1}]",
                 clazz,
-                string.Join(", ", Enum.GetValues(clazz).Cast<object>())));
+                GetEnumNames(clazz)));
     }
+
+    /// <summary>
+    /// Returns the name that stands for the given enum value in configurations: the
+    /// <see cref="EnumMemberAttribute.Value"/> of the enum member if it has one, else its C#
+    /// name.
+    ///
+    /// <para>PORT NOTE: Java uses the constant's own name, e.g. <c>TOP_LEVEL</c>. The C# name
+    /// <c>TopLevel</c> differs from it by more than its case, so ported enums declare the Java
+    /// name with <c>[EnumMember(Value = "TOP_LEVEL")]</c>. Configuration files then stay
+    /// interchangeable with Java's in both directions.</para>
+    /// </summary>
+    internal static string GetEnumName(Enum value)
+    {
+        string name = value.ToString();
+        return value.GetType().GetField(name)?.GetCustomAttribute<EnumMemberAttribute>()?.Value
+            ?? name;
+    }
+
+    /// <summary>The names of all members of the given enum type, for error messages.</summary>
+    internal static string GetEnumNames(Type clazz) =>
+        string.Join(", ", Enum.GetValues(clazz).Cast<Enum>().Select(GetEnumName));
 
     internal static TimeSpan ConvertToDuration(object o)
     {
