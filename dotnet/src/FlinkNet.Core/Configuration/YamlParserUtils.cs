@@ -393,7 +393,7 @@ public static partial class YamlParserUtils
                 builder.Append(FormatScalar(memorySize.ToString(), inFlowCollection));
                 break;
             case Enum e:
-                builder.Append(FormatScalar(e.ToString(), inFlowCollection));
+                builder.Append(FormatScalar(ConfigurationUtils.GetEnumName(e), inFlowCollection));
                 break;
             case System.Collections.IDictionary rawMap:
                 EmitFlowMapEntries(EnumerateEntries(rawMap), builder);

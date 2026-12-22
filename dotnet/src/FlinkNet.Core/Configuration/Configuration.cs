@@ -176,7 +176,7 @@ public class Configuration : IReadableConfig, IWritableConfig, Core.Io.IIOReadab
                 System.Globalization.CultureInfo.InvariantCulture,
                 "Value for config option {0} must be one of [{1}] (was {2})",
                 configOption.Key,
-                string.Join(", ", Enum.GetValues<TEnum>()),
+                ConfigurationUtils.GetEnumNames(typeof(TEnum)),
                 rawValue);
             throw new ArgumentException(errorMessage);
         }

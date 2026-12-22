@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Runtime.Serialization;
 using FlinkNet.Configuration;
 using Xunit;
 using static FlinkNet.Configuration.ConfigurationUtils;
@@ -427,6 +428,57 @@ public class ConfigurationTest
             exception.Message);
     }
 
+    /// <summary>
+    /// Members of ported enums declare the Java constant name when it differs from the C# name by
+    /// more than its case, so that existing configuration files stay valid.
+    /// </summary>
+    [Theory]
+    [InlineData("TOP_LEVEL")]
+    [InlineData("top_level")]
+    [InlineData("TopLevel")]
+    [InlineData("toplevel")]
+    public void TestShouldParseDeclaredEnumName(string value)
+    {
+        var configuration = new FlinkNet.Configuration.Configuration();
+        configuration.SetString(NamedEnumOption.Key, value);
+        configuration.SetString(StringOption.Key, value);
+
+        Assert.Equal(NamedEnum.TopLevel, configuration.Get(NamedEnumOption));
+        Assert.Equal(NamedEnum.TopLevel, configuration.GetEnum<NamedEnum>(StringOption));
+    }
+
+    [Fact]
+    public void TestShouldWriteDeclaredEnumName()
+    {
+        var configuration = new FlinkNet.Configuration.Configuration();
+
+        configuration.Set(NamedEnumOption, NamedEnum.TopLevel);
+        Assert.Equal("TOP_LEVEL", configuration.ToMap()[NamedEnumOption.Key]);
+        Assert.Equal("TOP_LEVEL", configuration.ToFileWritableMap()[NamedEnumOption.Key]);
+        Assert.Equal("TOP_LEVEL", configuration.GetValue(NamedEnumOption));
+
+        // a member without a declared name keeps its C# name
+        configuration.Set(NamedEnumOption, NamedEnum.Recursive);
+        Assert.Equal("Recursive", configuration.ToMap()[NamedEnumOption.Key]);
+    }
+
+    [Fact]
+    public void TestInvalidEnumValueListsDeclaredNames()
+    {
+        var configuration = new FlinkNet.Configuration.Configuration();
+        configuration.SetString(NamedEnumOption.Key, "TOP-LEVEL");
+        configuration.SetString(StringOption.Key, "TOP-LEVEL");
+
+        var optionException =
+            Assert.Throws<ArgumentException>(() => configuration.Get(NamedEnumOption));
+        Assert.Contains(
+            "Expected one of: [TOP_LEVEL, Recursive]", optionException.InnerException!.Message);
+
+        var stringException =
+            Assert.Throws<ArgumentException>(() => configuration.GetEnum<NamedEnum>(StringOption));
+        Assert.Contains("must be one of [TOP_LEVEL, Recursive]", stringException.Message);
+    }
+
     [Fact]
     public void TestToMap()
     {
@@ -635,6 +687,16 @@ public class ConfigurationTest
     {
         Value1,
         Value2,
+    }
+
+    private static readonly ConfigOption<NamedEnum> NamedEnumOption =
+        ConfigOptions.Key("test-enum-key").EnumType<NamedEnum>().NoDefaultValue();
+
+    private enum NamedEnum
+    {
+        [EnumMember(Value = "TOP_LEVEL")]
+        TopLevel,
+        Recursive,
     }
 
     /// <summary>Like Java's String.split (outcomes verified on a JDK), trailing empty entries are

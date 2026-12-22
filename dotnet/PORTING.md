@@ -165,7 +165,10 @@ has a native C# equivalent:
      (`bool TryGet(..., out T)`); value-type option defaults are stored
      boxed (`null` = no default, see `ConfigOption.DefaultValueBoxed`);
      structured values render as standard YAML flow strings (the legacy
-     Flink 1.x format remains supported as a parsing fallback).
+     Flink 1.x format remains supported as a parsing fallback); an enum
+     member whose Java name differs by more than its case (`TOP_LEVEL` →
+     `TopLevel`) declares it with `[EnumMember(Value = "TOP_LEVEL")]`,
+     and configurations read and write that name.
    - ✅ YAML layer: `YamlParserUtils` (YamlDotNet for parsing with a
      YAML 1.2 core-schema resolver; hand-rolled flow/block emitters that
      match SnakeYAML's output), `GlobalConfiguration.LoadConfiguration`
