@@ -31,15 +31,17 @@ namespace FlinkNet.Configuration;
 /// standard yaml syntax.
 ///
 /// <para>PORT NOTE: Java builds on SnakeYAML Engine. The port parses with YamlDotNet's
-/// representation model (so the quoted-vs-plain distinction survives) and applies the YAML 1.2
+/// representation model (so the quoted-vs-plain distinction survives), with the line breaks of
+/// YAML 1.2 (<see cref="Yaml12Parser"/>), and applies the YAML 1.2
 /// core schema scalar resolution that SnakeYAML's <c>CoreSchema</c> provides; dumping is
 /// implemented directly to match SnakeYAML's flow/block output (including its single-quote
 /// preference). YamlDotNet error messages do not embed document snippets, so Java's
 /// sensitive-data sanitization wrapper is unnecessary.</para>
 ///
-/// <para>Known limitation: YamlDotNet takes the colon after a plain key for a part of the key if
-/// the last word of the key starts with an asterisk (<c>a *b: v</c>). Such keys have to be
-/// quoted.</para>
+/// <para>Known limitations of YamlDotNet: it takes the colon after a plain key for a part of the
+/// key if the last word of the key starts with an asterisk (<c>a *b: v</c>); such keys have to be
+/// quoted. And it does not find the colon after an explicit key in a flow collection if it is on
+/// the next line, which is how Java writes keys of more than 128 characters.</para>
 /// </summary>
 public static partial class YamlParserUtils
 {
@@ -54,8 +56,7 @@ public static partial class YamlParserUtils
     /// <exception cref="IOException">if an I/O error occurs while reading from the file.</exception>
     public static IDictionary<string, object?> LoadYamlFile(string file)
     {
-        using StreamReader reader = File.OpenText(file);
-        object? root = LoadSingleDocument(reader);
+        object? root = LoadSingleDocument(File.ReadAllText(file));
         if (root is null)
         {
             return new Dictionary<string, object?>();
@@ -151,17 +152,17 @@ public static partial class YamlParserUtils
     /// <summary>Parses the given YAML string and casts the result to <typeparamref name="T"/>.</summary>
     public static T? ConvertToObject<T>(string value)
     {
-        object? root = LoadSingleDocument(new StringReader(value));
+        object? root = LoadSingleDocument(value);
         return root is null ? default : (T?)root;
     }
 
     // Like snakeyaml-engine's single-document load (Load.loadFromString/InputStream): an empty
     // stream is null, and a second document, even an empty one, is an error rather than
     // silently dropped.
-    private static object? LoadSingleDocument(TextReader reader)
+    private static object? LoadSingleDocument(string text)
     {
         var stream = new YamlStream();
-        stream.Load(reader);
+        stream.Load(new Yaml12Parser(text));
         if (stream.Documents.Count > 1)
         {
             YamlNode second = stream.Documents[1].RootNode;

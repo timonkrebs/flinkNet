@@ -172,9 +172,10 @@ has a native C# equivalent:
      member whose Java name differs by more than its case (`TOP_LEVEL` →
      `TopLevel`) declares it with `[EnumMember(Value = "TOP_LEVEL")]`,
      and configurations read and write that name.
-   - ✅ YAML layer: `YamlParserUtils` (YamlDotNet for parsing with a
-     YAML 1.2 core-schema resolver; hand-rolled flow/block emitters that
-     match SnakeYAML's output), `GlobalConfiguration.LoadConfiguration`
+   - ✅ YAML layer: `YamlParserUtils` (YamlDotNet for parsing, with the
+     line breaks and the core schema of YAML 1.2 on top; hand-rolled
+     flow/block emitters that match SnakeYAML's output),
+     `GlobalConfiguration.LoadConfiguration`
      (config.yaml + flatten + dynamic properties),
      `Configuration.ToFileWritableMap`, and YAML-first
      `ConfigurationUtils` conversions with the legacy format as parsing
