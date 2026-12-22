@@ -45,6 +45,11 @@ namespace FlinkNet.Configuration;
 /// </summary>
 public static partial class YamlParserUtils
 {
+    // The byte order mark has to be part of the encoding. Otherwise a StreamReader that finds one
+    // switches to its own UTF-8, which replaces invalid bytes.
+    private static readonly Encoding StrictUtf8 =
+        new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
+
     /// <summary>
     /// Loads the contents of the given YAML file into a map.
     /// </summary>
@@ -52,11 +57,12 @@ public static partial class YamlParserUtils
     /// <returns>a non-null map representing the YAML content. If the file is empty or only
     /// contains comments, an empty map is returned.</returns>
     /// <exception cref="FileNotFoundException">if the YAML file is not found.</exception>
-    /// <exception cref="YamlException">if the file cannot be parsed.</exception>
+    /// <exception cref="YamlException">if the file cannot be parsed or is not encoded in UTF-8 (or
+    /// in UTF-16 or UTF-32 with a byte order mark).</exception>
     /// <exception cref="IOException">if an I/O error occurs while reading from the file.</exception>
     public static IDictionary<string, object?> LoadYamlFile(string file)
     {
-        object? root = LoadSingleDocument(File.ReadAllText(file));
+        object? root = LoadSingleDocument(ReadText(file));
         if (root is null)
         {
             return new Dictionary<string, object?>();
@@ -71,6 +77,19 @@ public static partial class YamlParserUtils
             result[Convert.ToString(entry.Key, CultureInfo.InvariantCulture)!] = entry.Value;
         }
         return result;
+    }
+
+    private static string ReadText(string file)
+    {
+        try
+        {
+            return File.ReadAllText(file, StrictUtf8);
+        }
+        catch (DecoderFallbackException e)
+        {
+            // replacing the bytes would change a value without anybody noticing
+            throw new YamlException($"The YAML file '{file}' is not encoded in UTF-8.", e);
+        }
     }
 
     /// <summary>

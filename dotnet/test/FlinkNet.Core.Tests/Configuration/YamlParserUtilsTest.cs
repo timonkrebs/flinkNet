@@ -18,6 +18,7 @@
 
 using System.Globalization;
 using System.Numerics;
+using System.Text;
 using FlinkNet.Configuration;
 using Xunit;
 using YamlDotNet.Core;
@@ -215,6 +216,32 @@ public class YamlParserUtilsTest : IDisposable
 
         static void AssertValue(object? expected, string yaml) =>
             Assert.Equal(expected, YamlParserUtils.ConvertToObject<Dictionary<object, object?>>(yaml)!["a"]);
+    }
+
+    /// <summary>
+    /// Java rejects a file with bytes that are not valid UTF-8. The port must not replace them
+    /// silently either, because that changes the value.
+    /// </summary>
+    [Fact]
+    public void TestLoadYamlFileChecksEncoding()
+    {
+        string confFile = Path.Combine(_tmpDir, "encoding.yaml");
+        const string yaml = "a: gr\u00fcn\n";
+
+        // UTF-8 with and without a byte order mark, and UTF-16, which needs one
+        foreach (Encoding encoding in
+            new[] { new UTF8Encoding(false), Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode })
+        {
+            File.WriteAllText(confFile, yaml, encoding);
+            Assert.Equal("gr\u00fcn", YamlParserUtils.LoadYamlFile(confFile)["a"]);
+        }
+
+        byte[] latin1 = Encoding.Latin1.GetBytes(yaml);
+        File.WriteAllBytes(confFile, latin1);
+        Assert.Throws<YamlException>(() => YamlParserUtils.LoadYamlFile(confFile));
+
+        File.WriteAllBytes(confFile, [.. Encoding.UTF8.GetPreamble(), .. latin1]);
+        Assert.Throws<YamlException>(() => YamlParserUtils.LoadYamlFile(confFile));
     }
 
     [Fact]
