@@ -198,8 +198,10 @@ public class YamlParserUtilsTest : IDisposable
         AssertValue(4, $"a: {c}4");
         AssertValue(null, $"a: {c}");
 
-        // next to characters that the parser could mistake for them
+        // next to characters that the parser could mistake for them, as they are and escaped
         AssertValue($"\ue000{c}\ue001\ue002{c}", $"a: \ue000{c}\ue001\ue002{c}");
+        AssertValue($"\ue000{c}\ue001\ue002", $"a: \"\\uE000{c}\\ue001\\U0000E002\"");
+        AssertValue("\ue000\ue001\ue002", "a: \"\\uE000\\ue001\\U0000E002\"");
 
         // kept after a space, where Java changes the text (see the PORT NOTE of Yaml12Parser)
         AssertValue($"x {c} y", $"a: x {c} y");

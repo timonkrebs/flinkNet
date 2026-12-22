@@ -45,11 +45,14 @@ internal sealed class Yaml12Parser : IParser
 
     public Yaml12Parser(string text)
     {
+        // a character can also be in the text as an escape sequence, \uE000 or \U0000E000, which
+        // YamlDotNet decodes
         _standIns = string.Concat(
             Enumerable.Range(0xE000, 0x1900)
-                .Select(c => (char)c)
-                .Where(c => !text.Contains(c))
-                .Take(Yaml11LineBreaks.Length));
+                .Where(c => !text.Contains((char)c)
+                    && !text.Contains($"{c:X4}", StringComparison.OrdinalIgnoreCase))
+                .Take(Yaml11LineBreaks.Length)
+                .Select(c => (char)c));
         _parser = new Parser(new StringReader(Replace(text, Yaml11LineBreaks, _standIns)));
     }
 
