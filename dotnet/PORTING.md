@@ -280,10 +280,13 @@ has a native C# equivalent:
      `DoubleValue`, `NullValue`), incl. normalized-key writing on
      MemorySegment. Float/Double values keep Java's split semantics
      (IEEE `CompareTo`, bit-based `Equals`/hash) and print like
-     `Double.toString` (`JavaPrimitives.ToString`). Deferred: the full
-     mutable `StringValue` class (the static varint string I/O is
-     ported), `ListValue`/`MapValue`, `Record`, the value serializers
-     and comparators.
+     `Double.toString` (`JavaPrimitives.ToString`). Each value has its
+     serializer and snapshot (`IntValueSerializer`, ...), with the wire
+     format of the primitive; a `NullValue` takes no bytes. Deferred:
+     the full mutable `StringValue` class (the static varint string I/O
+     is ported), `ListValue`/`MapValue`, `Record`, the value
+     comparators, and `ValueTypeInfo` with the generic
+     `CopyableValueSerializer`/`ValueSerializer`.
    - ⬜ next slices: option catalogs (`CoreOptions`,
      `TaskManagerOptions`, ...) as their subsystems are ported,
      `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a
