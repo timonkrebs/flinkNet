@@ -23,8 +23,7 @@ using Xunit;
 namespace FlinkNet.Tests.Api.Common.TypeUtils;
 
 /// <summary>
-/// Abstract test base for serializers (port of Flink's <c>SerializerTestBase</c>, without the
-/// deferred snapshot/compatibility tests).
+/// Abstract test base for serializers (port of Flink's <c>SerializerTestBase</c>).
 /// </summary>
 public abstract class SerializerTestBase<T>
 {
@@ -50,6 +49,35 @@ public abstract class SerializerTestBase<T>
         }
     }
 
+    /// <summary>Restoring a snapshot instantiates its class reflectively.</summary>
+    [Fact]
+    public void TestConfigSnapshotInstantiation()
+    {
+        TypeSerializerSnapshot<T> configSnapshot = CreateSerializer().SnapshotConfiguration();
+        Assert.NotNull(Activator.CreateInstance(configSnapshot.GetType()));
+    }
+
+    [Fact]
+    public void TestSnapshotConfigurationAndReconfigure()
+    {
+        TypeSerializer<T> serializer = CreateSerializer();
+
+        var output = new DataOutputSerializer(64);
+        TypeSerializerSnapshotSerializationUtil.WriteSerializerSnapshot(
+            output, serializer.SnapshotConfiguration());
+        var restoredConfig =
+            (TypeSerializerSnapshot<T>)TypeSerializerSnapshotSerializationUtil.ReadSerializerSnapshot(
+                new DataInputDeserializer(output.GetCopyOfBuffer()));
+
+        TypeSerializerSchemaCompatibility<T> strategy =
+            CreateSerializer().SnapshotConfiguration().ResolveSchemaCompatibility(restoredConfig);
+        TypeSerializer<T> restoredSerializer =
+            strategy.IsCompatibleAsIs() ? restoredConfig.RestoreSerializer()
+            : strategy.IsCompatibleWithReconfiguredSerializer() ? strategy.GetReconfiguredSerializer()
+            : throw new InvalidOperationException("Unable to restore serializer with " + strategy);
+        Assert.Equal(serializer.GetType(), restoredSerializer.GetType());
+    }
+
     [Fact]
     public void TestGetLength()
     {
@@ -64,6 +92,27 @@ public abstract class SerializerTestBase<T>
         {
             T copy = serializer.Copy(datum);
             Assert.True(DeepEquals(datum, copy), $"Copied element does not equal the original: {datum}");
+        }
+    }
+
+    /// <summary>Copies of a mutable type must not share an instance: later copies would
+    /// overwrite the earlier ones.</summary>
+    [Fact]
+    public void TestCopyIndependently()
+    {
+        TypeSerializer<T> serializer = CreateSerializer();
+        T[] originalData = GetTestData();
+        var copiedData = new List<T>(originalData.Length);
+        foreach (T datum in originalData)
+        {
+            copiedData.Add(serializer.Copy(datum, serializer.CreateInstance()));
+        }
+
+        for (int i = 0; i < originalData.Length; i++)
+        {
+            Assert.True(
+                DeepEquals(originalData[i], copiedData[i]),
+                $"Copied element does not equal the original: {originalData[i]}");
         }
     }
 
