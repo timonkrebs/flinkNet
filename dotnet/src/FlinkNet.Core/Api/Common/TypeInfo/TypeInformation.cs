@@ -100,8 +100,7 @@ public abstract class TypeInformation<T> : TypeInformation
     /// <summary>
     /// Creates a serializer for the type.
     /// </summary>
-    /// <param name="config">The config used to parameterize the serializer; may be null while
-    /// the execution-config increment is pending (PORT NOTE).</param>
+    /// <param name="config">The config used to parameterize the serializer.</param>
     /// <returns>A serializer for this type.</returns>
-    public abstract TypeSerializer<T> CreateSerializer(ISerializerConfig? config);
+    public abstract TypeSerializer<T> CreateSerializer(ISerializerConfig config);
 }

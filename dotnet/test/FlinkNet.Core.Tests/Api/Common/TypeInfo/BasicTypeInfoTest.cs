@@ -16,7 +16,10 @@
  * limitations under the License.
  */
 
+using FlinkNet.Api.Common;
+using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeInfo;
+using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
 using Xunit;
 
@@ -53,9 +56,40 @@ public class BasicTypeInfoTest
     [Fact]
     public void TestCreateSerializer()
     {
-        Assert.Same(IntSerializer.Instance, BasicTypeInfo.IntTypeInfo.CreateSerializer(null));
-        Assert.Same(StringSerializer.Instance, BasicTypeInfo.StringTypeInfo.CreateSerializer(null));
-        Assert.Same(DoubleSerializer.Instance, BasicTypeInfo.DoubleTypeInfo.CreateSerializer(null));
+        ISerializerConfig config = new ExecutionConfig().SerializerConfig;
+
+        Assert.Same(IntSerializer.Instance, BasicTypeInfo.IntTypeInfo.CreateSerializer(config));
+        Assert.Same(StringSerializer.Instance, BasicTypeInfo.StringTypeInfo.CreateSerializer(config));
+        Assert.Same(DoubleSerializer.Instance, BasicTypeInfo.DoubleTypeInfo.CreateSerializer(config));
+    }
+
+    [Fact]
+    public void TestCreateComparator()
+    {
+        Check<StringComparator, string>(BasicTypeInfo.StringTypeInfo, "a", "b");
+        Check<BooleanComparator, bool>(BasicTypeInfo.BooleanTypeInfo, false, true);
+        Check<ByteComparator, sbyte>(BasicTypeInfo.ByteTypeInfo, -1, 1);
+        Check<ShortComparator, short>(BasicTypeInfo.ShortTypeInfo, -1, 1);
+        Check<IntComparator, int>(BasicTypeInfo.IntTypeInfo, -1, 1);
+        Check<LongComparator, long>(BasicTypeInfo.LongTypeInfo, -1, 1);
+        Check<FloatComparator, float>(BasicTypeInfo.FloatTypeInfo, -1, 1);
+        Check<DoubleComparator, double>(BasicTypeInfo.DoubleTypeInfo, -1, 1);
+        Check<CharComparator, char>(BasicTypeInfo.CharTypeInfo, 'a', 'b');
+
+        static void Check<TComparator, T>(IAtomicType<T> type, T smaller, T larger)
+        {
+            var config = new ExecutionConfig();
+            TypeComparator<T> ascending = type.CreateComparator(true, config);
+            TypeComparator<T> descending = type.CreateComparator(false, config);
+
+            Assert.IsType<TComparator>(ascending);
+            Assert.IsType<TComparator>(descending);
+            Assert.True(ascending.Compare(smaller, larger) < 0);
+            Assert.True(descending.Compare(smaller, larger) > 0);
+
+            // a comparator keeps the reference it compares with, so it must not be shared
+            Assert.NotSame(ascending, type.CreateComparator(true, config));
+        }
     }
 
     [Fact]

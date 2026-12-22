@@ -213,11 +213,11 @@ has a native C# equivalent:
      since .NET dictionaries cannot hold them.
    - ✅ type information: `TypeInformation<T>` abstract base (with a
      non-generic base for Java's `TypeInformation<?>`), `BasicTypeInfo`
-     for the nine basic types incl. Java's auto-cast tables, and
+     for the nine basic types incl. Java's auto-cast tables and
+     `IAtomicType<T>.CreateComparator`, and
      `TupleSerializer<T>` (merged TupleSerializerBase/TupleSerializer;
      Java's erased `TypeSerializer<Object>[]` becomes reflective
-     object-boxing adapters). Deferred: `AtomicType`/
-     `createComparator`, TypeExtractor,
+     object-boxing adapters). Deferred: TypeExtractor,
      `TupleTypeInfo`, Date/BigInteger/... infos.
    - ✅ core.fs foundation: `Path` (URI semantics incl. Windows
      drives, normalization and dot-segment handling as in
@@ -276,8 +276,7 @@ has a native C# equivalent:
      (`Util.JavaPrimitives`: Java's `hashCode`, `Float/Double.compare`,
      canonical NaN bits; ordinal string order); the float/double
      serialized comparison keeps Java's IEEE-operator semantics.
-     Deferred: the `AtomicType` wiring on `BasicTypeInfo`,
-     Date/BigInteger/... comparators, and composite
+     Deferred: Date/BigInteger/... comparators, and composite
      (tuple/array) comparators.
    - 🟨 Value types: the `IValue`/`ICopyableValue`/`IResettableValue`/
      `INormalizableKey` interfaces and all primitive values

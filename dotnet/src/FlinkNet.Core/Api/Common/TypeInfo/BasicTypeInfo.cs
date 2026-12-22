@@ -26,16 +26,15 @@ namespace FlinkNet.Api.Common.TypeInfo;
 /// <summary>
 /// Type information for primitive types (int, long, double, byte, ...), and string.
 ///
-/// <para>PORT NOTE: Java's <c>AtomicType.createComparator</c> takes an <c>ExecutionConfig</c>
-/// and follows with it; the comparators themselves exist (e.g.
-/// <see cref="IntComparator"/>). The
+/// <para>PORT NOTE: a factory method per type replaces Java's comparator class, which is
+/// instantiated by reflection. The
 /// <c>IntegerTypeInfo</c>/<c>FractionalTypeInfo</c> intermediate classes are flattened into
 /// <see cref="BasicTypeInfo{T}"/>. Date/Void/BigInteger/BigDecimal/Instant infos follow with
 /// their serializers.</para>
 /// </summary>
 /// <typeparam name="T">The basic type.</typeparam>
 [Public]
-public class BasicTypeInfo<T> : TypeInformation<T>
+public class BasicTypeInfo<T> : TypeInformation<T>, IAtomicType<T>
 {
     private readonly Type _clazz;
 
@@ -43,14 +42,22 @@ public class BasicTypeInfo<T> : TypeInformation<T>
 
     private readonly TypeSerializer<T> _serializer;
 
-    internal BasicTypeInfo(Type clazz, Type[] possibleCastTargetTypes, TypeSerializer<T> serializer)
+    private readonly Func<bool, TypeComparator<T>> _comparatorFactory;
+
+    internal BasicTypeInfo(
+        Type clazz,
+        Type[] possibleCastTargetTypes,
+        TypeSerializer<T> serializer,
+        Func<bool, TypeComparator<T>> comparatorFactory)
     {
         ArgumentNullException.ThrowIfNull(clazz);
         ArgumentNullException.ThrowIfNull(possibleCastTargetTypes);
         ArgumentNullException.ThrowIfNull(serializer);
+        ArgumentNullException.ThrowIfNull(comparatorFactory);
         _clazz = clazz;
         _possibleCastTargetTypes = possibleCastTargetTypes;
         _serializer = serializer;
+        _comparatorFactory = comparatorFactory;
     }
 
     // --------------------------------------------------------------------------------------------
@@ -85,7 +92,11 @@ public class BasicTypeInfo<T> : TypeInformation<T>
 
     public override bool IsKeyType => true;
 
-    public override TypeSerializer<T> CreateSerializer(ISerializerConfig? config) => _serializer;
+    public override TypeSerializer<T> CreateSerializer(ISerializerConfig config) => _serializer;
+
+    /// <inheritdoc/>
+    public TypeComparator<T> CreateComparator(bool sortOrderAscending, ExecutionConfig executionConfig) =>
+        _comparatorFactory(sortOrderAscending);
 
     // --------------------------------------------------------------------------------------------
 
@@ -105,41 +116,68 @@ public class BasicTypeInfo<T> : TypeInformation<T>
 public static class BasicTypeInfo
 {
     public static readonly BasicTypeInfo<string> StringTypeInfo =
-        new(typeof(string), [], StringSerializer.Instance);
+        new(
+            typeof(string),
+            [],
+            StringSerializer.Instance,
+            ascending => new StringComparator(ascending));
 
     public static readonly BasicTypeInfo<bool> BooleanTypeInfo =
-        new(typeof(bool), [], BooleanSerializer.Instance);
+        new(
+            typeof(bool),
+            [],
+            BooleanSerializer.Instance,
+            ascending => new BooleanComparator(ascending));
 
     // Java's signed byte maps to sbyte (see the PORT NOTE on ByteSerializer)
     public static readonly BasicTypeInfo<sbyte> ByteTypeInfo =
         new(
             typeof(sbyte),
             [typeof(short), typeof(int), typeof(long), typeof(float), typeof(double), typeof(char)],
-            ByteSerializer.Instance);
+            ByteSerializer.Instance,
+            ascending => new ByteComparator(ascending));
 
     public static readonly BasicTypeInfo<short> ShortTypeInfo =
         new(
             typeof(short),
             [typeof(int), typeof(long), typeof(float), typeof(double), typeof(char)],
-            ShortSerializer.Instance);
+            ShortSerializer.Instance,
+            ascending => new ShortComparator(ascending));
 
     public static readonly BasicTypeInfo<int> IntTypeInfo =
         new(
             typeof(int),
             [typeof(long), typeof(float), typeof(double), typeof(char)],
-            IntSerializer.Instance);
+            IntSerializer.Instance,
+            ascending => new IntComparator(ascending));
 
     public static readonly BasicTypeInfo<long> LongTypeInfo =
-        new(typeof(long), [typeof(float), typeof(double), typeof(char)], LongSerializer.Instance);
+        new(
+            typeof(long),
+            [typeof(float), typeof(double), typeof(char)],
+            LongSerializer.Instance,
+            ascending => new LongComparator(ascending));
 
     public static readonly BasicTypeInfo<float> FloatTypeInfo =
-        new(typeof(float), [typeof(double)], FloatSerializer.Instance);
+        new(
+            typeof(float),
+            [typeof(double)],
+            FloatSerializer.Instance,
+            ascending => new FloatComparator(ascending));
 
     public static readonly BasicTypeInfo<double> DoubleTypeInfo =
-        new(typeof(double), [], DoubleSerializer.Instance);
+        new(
+            typeof(double),
+            [],
+            DoubleSerializer.Instance,
+            ascending => new DoubleComparator(ascending));
 
     public static readonly BasicTypeInfo<char> CharTypeInfo =
-        new(typeof(char), [], CharSerializer.Instance);
+        new(
+            typeof(char),
+            [],
+            CharSerializer.Instance,
+            ascending => new CharComparator(ascending));
 
     // --------------------------------------------------------------------------------------------
 
