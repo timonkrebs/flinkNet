@@ -171,6 +171,7 @@ public static partial class YamlParserUtils
     /// <summary>Parses the given YAML string and casts the result to <typeparamref name="T"/>.</summary>
     public static T? ConvertToObject<T>(string value)
     {
+        ArgumentNullException.ThrowIfNull(value);
         object? root = LoadSingleDocument(value);
         return root is null ? default : (T?)root;
     }

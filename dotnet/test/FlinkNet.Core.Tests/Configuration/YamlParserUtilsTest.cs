@@ -457,6 +457,8 @@ public class YamlParserUtilsTest : IDisposable
         const string s4 = "{k1: v1, k2: v2}";
         var map = new Dictionary<object, object?> { { "k1", "v1" }, { "k2", "v2" } };
         Assert.Equal(map, YamlParserUtils.ConvertToObject<Dictionary<object, object?>>(s4));
+
+        Assert.Throws<ArgumentNullException>(() => YamlParserUtils.ConvertToObject<object>(null!));
     }
 
     [Fact]
