@@ -18,22 +18,19 @@
 
 using System.Diagnostics.CodeAnalysis;
 using FlinkNet.Annotations;
+using FlinkNet.Api.Common;
 
 namespace FlinkNet.Configuration;
 
 /// <summary>
 /// Lightweight configuration object which stores key/value pairs.
 ///
-/// <para>PORT NOTES:</para>
-/// <list type="bullet">
-///   <item><description>The Java class extends <c>ExecutionConfig.GlobalJobParameters</c>, which
-///   is not ported yet.</description></item>
-///   <item><description>Java logs a warning when a deprecated key is used; the port is silent
-///   until a logging abstraction is introduced.</description></item>
-/// </list>
+/// <para>PORT NOTE: Java logs a warning when a deprecated key is used; the port is silent until a
+/// logging abstraction is introduced.</para>
 /// </summary>
 [Public]
-public class Configuration : IReadableConfig, IWritableConfig, Core.Io.IIOReadableWritable
+public class Configuration
+    : ExecutionConfig.GlobalJobParameters, IReadableConfig, IWritableConfig, Core.Io.IIOReadableWritable
 {
     /// <summary>
     /// Stores the concrete key/value pairs of this configuration object.
@@ -340,7 +337,7 @@ public class Configuration : IReadableConfig, IWritableConfig, Core.Io.IIOReadab
 
     // --------------------------------------------------------------------------------------------
 
-    public virtual IDictionary<string, string> ToMap()
+    public override IDictionary<string, string> ToMap()
     {
         lock (ConfData)
         {
