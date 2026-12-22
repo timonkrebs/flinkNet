@@ -201,7 +201,11 @@ public class YamlParserUtilsTest : IDisposable
         // next to characters that the parser could mistake for them, as they are and escaped
         AssertValue($"\ue000{c}\ue001\ue002{c}", $"a: \ue000{c}\ue001\ue002{c}");
         AssertValue($"\ue000{c}\ue001\ue002", $"a: \"\\uE000{c}\\ue001\\U0000E002\"");
-        AssertValue("\ue000\ue001\ue002", "a: \"\\uE000\\ue001\\U0000E002\"");
+        AssertValue("\ue000\ue001\ue002", "a: \"\\uE000\\ue001\\U0000e002\"");
+
+        // a long value that contains the codes of all private-use characters, but none of them
+        string codes = string.Concat(Enumerable.Range(0xE000, 0x1900).Select(code => $"{code:x4}"));
+        AssertValue($"{codes}{c}{codes}", $"a: {codes}{c}{codes}");
 
         // kept after a space, where Java changes the text (see the PORT NOTE of Yaml12Parser)
         AssertValue($"x {c} y", $"a: x {c} y");
@@ -218,6 +222,19 @@ public class YamlParserUtilsTest : IDisposable
 
         static void AssertValue(object? expected, string yaml) =>
             Assert.Equal(expected, YamlParserUtils.ConvertToObject<Dictionary<object, object?>>(yaml)!["a"]);
+    }
+
+    [Fact]
+    public void TestStandInsForLineBreaksOfYaml11()
+    {
+        const string three = "a\u2029b\u0085c\u2028";
+        Assert.Equal(three, YamlParserUtils.ConvertToObject<string>(three));
+
+        string all = string.Concat(Enumerable.Range(0xE000, 0x1900).Select(c => (char)c));
+        Assert.Equal(all, YamlParserUtils.ConvertToObject<string>(all));
+
+        // no character is left that the parser could use as a stand-in
+        Assert.Throws<YamlException>(() => YamlParserUtils.ConvertToObject<string>(all + '\u2028'));
     }
 
     /// <summary>

@@ -38,22 +38,31 @@ internal sealed class Yaml12Parser : IParser
 
     private const string BlanksAndYaml11LineBreaks = " \t" + Yaml11LineBreaks;
 
-    // the private-use characters that take the place of Yaml11LineBreaks, in the same order
+    // those of Yaml11LineBreaks that are in the text
+    private readonly string _hidden;
+
+    // the private-use characters that take their place, in the same order
     private readonly string _standIns;
 
     private readonly Parser _parser;
 
     public Yaml12Parser(string text)
     {
-        // a character can also be in the text as an escape sequence, \uE000 or \U0000E000, which
-        // YamlDotNet decodes
+        _hidden = string.Concat(Yaml11LineBreaks.Where(c => text.Contains(c)));
+        // a character can also be in the text as an escape sequence, which YamlDotNet decodes
         _standIns = string.Concat(
             Enumerable.Range(0xE000, 0x1900)
                 .Where(c => !text.Contains((char)c)
-                    && !text.Contains($"{c:X4}", StringComparison.OrdinalIgnoreCase))
-                .Take(Yaml11LineBreaks.Length)
+                    && !text.Contains($"\\u{c:X4}", StringComparison.OrdinalIgnoreCase)
+                    && !text.Contains($"\\U0000{c:X4}", StringComparison.OrdinalIgnoreCase))
+                .Take(_hidden.Length)
                 .Select(c => (char)c));
-        _parser = new Parser(new StringReader(Replace(text, Yaml11LineBreaks, _standIns)));
+        if (_standIns.Length < _hidden.Length)
+        {
+            throw new YamlException(
+                "A text with all private-use characters cannot contain U+0085, U+2028 or U+2029.");
+        }
+        _parser = new Parser(new StringReader(Replace(text, _hidden, _standIns)));
     }
 
     public ParsingEvent? Current { get; private set; }
@@ -67,7 +76,7 @@ internal sealed class Yaml12Parser : IParser
 
     private Scalar Restore(Scalar scalar)
     {
-        string value = Replace(scalar.Value, _standIns, Yaml11LineBreaks);
+        string value = Replace(scalar.Value, _standIns, _hidden);
         if (scalar.Style == ScalarStyle.Plain)
         {
             // as in Java, they are skipped where a plain scalar starts
