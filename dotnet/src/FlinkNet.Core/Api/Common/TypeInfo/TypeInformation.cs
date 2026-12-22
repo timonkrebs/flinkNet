@@ -23,20 +23,20 @@ using FlinkNet.Api.Common.TypeUtils;
 namespace FlinkNet.Api.Common.TypeInfo;
 
 /// <summary>
-/// TypeInformation is the core class of Flink's type system. Flink requires a type information
-/// for all types that are used as input or return type of a user function. This type information
-/// class acts as the tool to generate serializers and comparators, and to perform semantic checks
-/// such as whether the fields that are used as join/grouping keys actually exist.
+/// Non-generic base of <see cref="TypeInformation{T}"/>, with everything that does not depend on
+/// the represented type.
 ///
-/// <para>The type information also bridges between the programming languages object model and a
-/// logical flat schema. It maps fields from the types to columns (fields) in a flat schema. Not
-/// all fields from a type are mapped to a separate field in the flat schema and often, entire
-/// types are mapped to one field.</para>
+/// <para>PORT NOTE: stands in for Java's wildcard <c>TypeInformation&lt;?&gt;</c>, which type
+/// information factories and composite types use for the type information of their
+/// parameters and fields.</para>
 /// </summary>
-/// <typeparam name="T">The type represented by this type information.</typeparam>
 [Public]
-public abstract class TypeInformation<T>
+public abstract class TypeInformation
 {
+    private protected TypeInformation()
+    {
+    }
+
     /// <summary>
     /// Checks if this type information represents a basic type. Basic types are defined in
     /// <see cref="BasicTypeInfo"/> and are primitives, Strings, ...
@@ -67,14 +67,6 @@ public abstract class TypeInformation<T>
     /// </summary>
     public abstract bool IsKeyType { get; }
 
-    /// <summary>
-    /// Creates a serializer for the type.
-    /// </summary>
-    /// <param name="config">The config used to parameterize the serializer; may be null while
-    /// the execution-config increment is pending (PORT NOTE).</param>
-    /// <returns>A serializer for this type.</returns>
-    public abstract TypeSerializer<T> CreateSerializer(ISerializerConfig? config);
-
     public abstract override string ToString();
 
     public abstract override bool Equals(object? obj);
@@ -88,4 +80,28 @@ public abstract class TypeInformation<T>
     /// <param name="obj">Object which wants to take part in the equality relation</param>
     /// <returns>true if obj can be equaled with this, otherwise false</returns>
     public abstract bool CanEqual(object obj);
+}
+
+/// <summary>
+/// TypeInformation is the core class of Flink's type system. Flink requires a type information
+/// for all types that are used as input or return type of a user function. This type information
+/// class acts as the tool to generate serializers and comparators, and to perform semantic checks
+/// such as whether the fields that are used as join/grouping keys actually exist.
+///
+/// <para>The type information also bridges between the programming languages object model and a
+/// logical flat schema. It maps fields from the types to columns (fields) in a flat schema. Not
+/// all fields from a type are mapped to a separate field in the flat schema and often, entire
+/// types are mapped to one field.</para>
+/// </summary>
+/// <typeparam name="T">The type represented by this type information.</typeparam>
+[Public]
+public abstract class TypeInformation<T> : TypeInformation
+{
+    /// <summary>
+    /// Creates a serializer for the type.
+    /// </summary>
+    /// <param name="config">The config used to parameterize the serializer; may be null while
+    /// the execution-config increment is pending (PORT NOTE).</param>
+    /// <returns>A serializer for this type.</returns>
+    public abstract TypeSerializer<T> CreateSerializer(ISerializerConfig? config);
 }

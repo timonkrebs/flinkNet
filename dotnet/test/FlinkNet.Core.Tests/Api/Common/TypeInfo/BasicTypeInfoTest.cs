@@ -38,6 +38,18 @@ public class BasicTypeInfoTest
         Assert.Equal("Int32", intInfo.ToString());
     }
 
+    /// <summary>Type information of different types can be handled together through the
+    /// non-generic base, as Java does with <c>TypeInformation&lt;?&gt;</c>.</summary>
+    [Fact]
+    public void TestNonGenericBase()
+    {
+        TypeInformation[] infos = [BasicTypeInfo.IntTypeInfo, BasicTypeInfo.StringTypeInfo];
+
+        Assert.Equal([typeof(int), typeof(string)], infos.Select(info => info.TypeClass));
+        Assert.All(infos, info => Assert.True(info.IsBasicType && info.IsKeyType));
+        Assert.All(infos, info => Assert.Equal((1, 1), (info.Arity, info.TotalFields)));
+    }
+
     [Fact]
     public void TestCreateSerializer()
     {

@@ -209,7 +209,8 @@ has a native C# equivalent:
      Null map keys (allowed by Java's `HashMap`) are rejected on read,
      since .NET dictionaries cannot hold them.
    - ✅ type information: `TypeInformation<T>` abstract base (with a
-     minimal `ISerializerConfig` placeholder), `BasicTypeInfo` for the
+     non-generic base for Java's `TypeInformation<?>` and a minimal
+     `ISerializerConfig` placeholder), `BasicTypeInfo` for the
      nine basic types incl. Java's auto-cast tables, and
      `TupleSerializer<T>` (merged TupleSerializerBase/TupleSerializer;
      Java's erased `TypeSerializer<Object>[]` becomes reflective
