@@ -77,6 +77,22 @@ public class YamlParserUtilsTest : IDisposable
         Assert.Equal(2, ((List<object?>)shared["c"]!).Count);
     }
 
+    /// <summary>
+    /// A self-referencing collection used as a mapping key is rejected with a YamlException.
+    /// YamlDotNet before 18.1.2 overflowed the stack while hashing such a key inside
+    /// <c>YamlStream.Load</c> (CVE-2026-142212), before the alias check on the loaded nodes could
+    /// reject it, and a stack overflow terminates the process.
+    /// </summary>
+    [Theory]
+    [InlineData("? &a [*a]\n: 1\n")]
+    [InlineData("? &a {b: *a}\n: 1\n")]
+    [InlineData("? &a [*a]\n: 1\n? &b [*b]\n: 2\n")]
+    [InlineData("x: {? &a [1, *a] : v}\n")]
+    public void TestRejectsRecursiveMappingKeys(string yaml)
+    {
+        Assert.Throws<YamlException>(() => YamlParserUtils.ConvertToObject<object>(yaml));
+    }
+
     [Fact]
     public void TestLoadYamlFile()
     {
