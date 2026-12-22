@@ -445,6 +445,74 @@ public class YamlParserUtilsTest : IDisposable
         Assert.Equal(expected.Order(), values.Order());
     }
 
+    /// <summary>Which strings need quotes, as decided by Java's <c>toYAMLString</c>: at the top
+    /// level, and as an element of a list.</summary>
+    [Theory]
+    [InlineData("-1 ms", "-1 ms", "-1 ms")]
+    [InlineData("-Dkey=value", "-Dkey=value", "-Dkey=value")]
+    [InlineData("- a", "'- a'", "'- a'")]
+    [InlineData("-", "'-'", "'-'")]
+    [InlineData("?a", "?a", "'?a'")]
+    [InlineData("a?b", "a?b", "'a?b'")]
+    [InlineData("? a", "'? a'", "'? a'")]
+    [InlineData(":a", ":a", "':a'")]
+    [InlineData("a: b", "'a: b'", "'a: b'")]
+    [InlineData("a:", "'a:'", "'a:'")]
+    [InlineData("hdfs://nn:8020/dir", "hdfs://nn:8020/dir", "'hdfs://nn:8020/dir'")]
+    [InlineData("a,b", "a,b", "'a,b'")]
+    [InlineData("a #b", "'a #b'", "'a #b'")]
+    [InlineData("a#b", "a#b", "a#b")]
+    [InlineData("---", "'---'", "'---'")]
+    [InlineData("...", "'...'", "'...'")]
+    [InlineData("it's", "it's", "it's")]
+    [InlineData("'q'", "'''q'''", "'''q'''")]
+    [InlineData(" a", "' a'", "' a'")]
+    [InlineData("true", "'true'", "'true'")]
+    [InlineData("0x1F", "'0x1F'", "'0x1F'")]
+    [InlineData("1_000", "1_000", "1_000")]
+    [InlineData("a\tb", "\"a\\tb\"", "\"a\\tb\"")]
+    [InlineData("C:\\dir\u0001", "\"C:\\\\dir\\x01\"", "\"C:\\\\dir\\x01\"")]
+    [InlineData("\u4e2d \ud83d\ude00", "\u4e2d \ud83d\ude00", "\u4e2d \ud83d\ude00")]
+    public void TestQuotingOfStrings(string value, string expected, string expectedInList)
+    {
+        Assert.Equal(expected, YamlParserUtils.ToYamlString(value));
+        Assert.Equal("[" + expectedInList + "]", YamlParserUtils.ToYamlString(new List<string> { value }));
+    }
+
+    /// <summary>Every string is read back as it was, wherever it stands. Covers all strings of up
+    /// to three of the characters that have a meaning in YAML.</summary>
+    [Fact]
+    public void TestStringsAreReadBackUnchanged()
+    {
+        string[] symbols =
+        [
+            "a", "1", " ", "-", "?", ":", ",", "[", "]", "{", "}", "#", "&", "*", "!", "|", ">", "'", "\"",
+            "%", "@", "`", "\\", ".", "~", "\t", "\n", "\r", "\u0085", "\u00a0", "\u2028", "\u2029",
+        ];
+        IEnumerable<string> two = symbols.SelectMany(_ => symbols, (a, b) => a + b);
+        IEnumerable<string> three = two.SelectMany(_ => symbols, (ab, c) => ab + c);
+
+        var failures = new List<string>();
+        foreach (string value in symbols.Concat(two).Concat(three).Prepend(""))
+        {
+            var map = new Dictionary<string, object> { ["k"] = value, ["l"] = new List<string> { value, "z" } };
+            string block = string.Join("\n", YamlParserUtils.ConvertAndDumpYamlFromFlatMap(map));
+            foreach (string yaml in new[] { YamlParserUtils.ToYamlString(map), block })
+            {
+                var read = YamlParserUtils.ConvertToObject<IDictionary<object, object?>>(yaml)!;
+                if (!value.Equals(read["k"]) || !value.Equals(((IList<object?>)read["l"]!)[0]))
+                {
+                    failures.Add(yaml);
+                }
+            }
+            if (YamlParserUtils.ConvertToObject<object>(YamlParserUtils.ToYamlString(value)) as string != value)
+            {
+                failures.Add(YamlParserUtils.ToYamlString(value));
+            }
+        }
+        Assert.Empty(failures);
+    }
+
     private enum TestEnum
     {
         ENUM,
