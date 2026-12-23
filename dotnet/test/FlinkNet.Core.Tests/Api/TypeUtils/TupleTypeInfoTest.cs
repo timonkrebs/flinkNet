@@ -58,6 +58,7 @@ public class TupleTypeInfoTest : TypeInformationTestBase
         Assert.False(tupleTypeInfo.Equals(otherTupleTypeInfo));
         Assert.False(otherTupleTypeInfo.Equals(tupleTypeInfo));
         Assert.True(otherTupleTypeInfo.Equals(new OtherTupleTypeInfo(BasicTypeInfo.IntTypeInfo)));
+        Assert.False(otherTupleTypeInfo.CanEqual(BasicTypeInfo.IntTypeInfo));
     }
 
     [Fact]
@@ -98,6 +99,15 @@ public class TupleTypeInfoTest : TypeInformationTestBase
         Assert.NotSame(IntString, info);
         Assert.Equal(IntString, info);
         Assert.Equal(IntString.GetHashCode(), info.GetHashCode());
+    }
+
+    [Fact]
+    public void TestLaterChangesOfTheGivenArrayDoNotMatter()
+    {
+        TypeInformation[] types = [BasicTypeInfo.IntTypeInfo, BasicTypeInfo.StringTypeInfo];
+        var info = new TupleTypeInfo<Tuple2<int, string>>(types);
+        types[0] = BasicTypeInfo.LongTypeInfo;
+        Assert.Equal(IntString, info);
     }
 
     [Fact]

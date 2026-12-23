@@ -21,6 +21,7 @@ using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Tuples;
 using FlinkNet.Api.TypeUtils;
+using FlinkNet.Core.Memory;
 using Xunit;
 
 namespace FlinkNet.Tests.Api.TypeUtils;
@@ -235,10 +236,36 @@ public class CompositeTypeTest
         Assert.Equal(3, comparator.ExtractKeys(Record(9, "a", 1), keys, 0));
         Assert.Equal<object?>(["a", 1.0, 9], keys);
 
+        // f2, after the tuple with a nested tuple
+        TypeComparator<Tuple3<int, Tuple2<int, Tuple2<int, int>>, int>> lastField =
+            _deepNestedTupleTypeInfo.CreateComparator([4], [true], 0, _config);
+        Assert.True(lastField.Compare(new(5, new(5, new(5, 5)), 1), new(1, new(1, new(1, 1)), 2)) < 0);
+
         // the positions of the fields can start at an offset
         TypeComparator<Tuple4<int, int, int, int>> withOffset =
             _tupleTypeInfo.CreateComparator([12], [true], 10, _config);
         Assert.True(withOffset.Compare(new(5, 5, 1, 5), new(1, 1, 2, 1)) < 0);
+    }
+
+    /// <summary>To compare serialized tuples, a comparator has to read all fields up to the last one
+    /// that is a key.</summary>
+    [Fact]
+    public void TestCompareSerialized()
+    {
+        TypeComparator<Tuple3<int, string, long>> comparator =
+            InNestedTuple1.CreateComparator([2, 0], [true, true], 0, _config);
+
+        Assert.True(comparator.CompareSerialized(Serialize(9, "a", 1), Serialize(1, "b", 2)) < 0);
+        Assert.True(comparator.CompareSerialized(Serialize(9, "a", 1), Serialize(1, "b", 1)) > 0);
+        Assert.Equal(0, comparator.CompareSerialized(Serialize(9, "a", 1), Serialize(9, "b", 1)));
+
+        IDataInputView Serialize(int first, string second, long third)
+        {
+            var output = new DataOutputSerializer(16);
+            InNestedTuple1.CreateSerializer(_config.SerializerConfig)
+                .Serialize(new(first, second, third), output);
+            return new DataInputDeserializer(output.GetCopyOfBuffer());
+        }
     }
 
     [Fact]
@@ -246,8 +273,10 @@ public class CompositeTypeTest
     {
         AssertMissing(1, [0, 7]);
         AssertMissing(0, [-1]);
-        Assert.Throws<InvalidOperationException>(
+        var noKeys = Assert.Throws<InvalidOperationException>(
             () => _nestedTypeInfo.CreateComparator([], [], 0, _config));
+        Assert.Equal(
+            "No field comparators were defined for the TupleTypeComparatorBuilder.", noKeys.Message);
 
         void AssertMissing(int index, int[] keyFields)
         {

@@ -46,6 +46,17 @@ public class Tuple0SerializerTest : SerializerTestBase<Tuple0>
         Assert.Equal(new byte[] { 42 }, output.GetCopyOfBuffer());
         Assert.Throws<ArgumentNullException>(() => Tuple0Serializer.Instance.Serialize(null!, output));
     }
+
+    [Fact]
+    public void TestReuse()
+    {
+        var reuse = new Tuple0();
+        var input = new DataInputDeserializer([42, 7]);
+
+        Assert.Same(reuse, Tuple0Serializer.Instance.Deserialize(reuse, input));
+        Assert.Equal(7, input.ReadByte());
+        Assert.Same(reuse, Tuple0Serializer.Instance.Copy(Tuple0.Instance, reuse));
+    }
 }
 
 /// <summary>A test for the <see cref="TupleSerializer{T}"/> with two fields.</summary>
@@ -152,6 +163,10 @@ public class TupleSerializerShapeTest
 
         var nullTuple = new Tuple2<Tuple2<int?, string>, long>(null, 2L);
         Assert.Equal(nullTuple, outer.Copy(nullTuple));
+
+        // in Java, this null becomes the empty tuple of the reused tuple
+        var tuple0 = TupleSerializer<Tuple1<Tuple0>>.ForFields(Tuple0Serializer.Instance);
+        Assert.Null(tuple0.Copy(new Tuple1<Tuple0>(null), new Tuple1<Tuple0>(Tuple0.Instance)).F0);
     }
 
     [Fact]
@@ -171,6 +186,11 @@ public class TupleSerializerShapeTest
         var nullTuple = Assert.Throws<NullFieldException>(
             () => outer.Serialize(new Tuple3<long, string, Tuple2<string, int?>>(1L, "a", null), output));
         Assert.Equal(2, nullTuple.FieldPos);
+
+        var nullTuple0 = Assert.Throws<NullFieldException>(
+            () => TupleSerializer<Tuple1<Tuple0>>.ForFields(Tuple0Serializer.Instance)
+                .Serialize(new Tuple1<Tuple0>(null), output));
+        Assert.Equal(0, nullTuple0.FieldPos);
 
         // the position in the innermost tuple
         var nested = Assert.Throws<NullFieldException>(

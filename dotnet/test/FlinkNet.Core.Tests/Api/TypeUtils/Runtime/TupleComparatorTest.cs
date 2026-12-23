@@ -48,6 +48,18 @@ public class TupleComparatorTest
 
     private static StringComparator String(bool ascending = true) => new(ascending);
 
+    [Fact]
+    public void TestEqualToReference()
+    {
+        TupleComparator<Tuple3<int?, string, long>> comparator =
+            CreateComparator((2, Long()), (0, Int()));
+        comparator.SetReference(Record);
+
+        Assert.True(comparator.EqualToReference(new(3, "not a key", 5L)));
+        Assert.False(comparator.EqualToReference(new(4, "ab", 5L)));
+        Assert.False(comparator.EqualToReference(new(3, "ab", 6L)));
+    }
+
     // ------------------------------------------------------------------------
     //  Hashing: it decides the partition of a record, so it must be the same as in Java
     // ------------------------------------------------------------------------
@@ -132,11 +144,14 @@ public class TupleComparatorTest
         Assert.True(none.IsNormalizedKeyPrefixOnly(16));
     }
 
-    private static void AssertNormalizedKey(TypeComparator comparator, int length, bool inverted)
+    private static void AssertNormalizedKey(TypeComparator original, int length, bool inverted)
     {
-        Assert.True(comparator.SupportsNormalizedKey);
-        Assert.Equal(length, comparator.NormalizeKeyLen);
-        Assert.Equal(inverted, comparator.InvertNormalizedKey);
+        foreach (TypeComparator comparator in new[] { original, original.Duplicate() })
+        {
+            Assert.True(comparator.SupportsNormalizedKey);
+            Assert.Equal(length, comparator.NormalizeKeyLen);
+            Assert.Equal(inverted, comparator.InvertNormalizedKey);
+        }
     }
 
     private static string NormalizedKey(
@@ -179,6 +194,16 @@ public class TupleComparatorTest
                 Assert.Equal(field, Assert.Throws<NullKeyFieldException>(operation).FieldNumber);
             }
         }
+    }
+
+    /// <summary>A null record is a mistake of the caller, not a null key.</summary>
+    [Fact]
+    public void TestNullRecord()
+    {
+        TupleComparator<Tuple3<int?, string, long>> comparator = CreateComparator((0, Int()));
+
+        Assert.Throws<ArgumentNullException>(() => comparator.Hash(null!));
+        Assert.Throws<ArgumentNullException>(() => comparator.Compare(Record, null!));
     }
 
     [Fact]
