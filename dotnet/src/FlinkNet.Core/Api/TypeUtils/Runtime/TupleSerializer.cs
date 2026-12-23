@@ -19,6 +19,7 @@
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Core.Memory;
+using FlinkNet.Types;
 using Tuple = FlinkNet.Api.Tuples.Tuple;
 
 namespace FlinkNet.Api.TypeUtils.Runtime;
@@ -102,8 +103,15 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
         return tuple;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>Null stays null, also in the fields.</remarks>
     public override T Copy(T from)
     {
+        if (from is null)
+        {
+            return from!;
+        }
+
         var target = new T();
         for (int i = 0; i < _arity; i++)
         {
@@ -113,8 +121,15 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
         return target;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>Null stays null, also in the fields.</remarks>
     public override T Copy(T from, T reuse)
     {
+        if (from is null)
+        {
+            return from!;
+        }
+
         for (int i = 0; i < _arity; i++)
         {
             object? copy = _fieldSerializers[i].Copy(from.GetField<object>(i));
@@ -148,12 +163,22 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
         }
     }
 
+    /// <inheritdoc/>
+    /// <exception cref="NullFieldException">If a field is null, but its serializer cannot write
+    /// null.</exception>
     public override void Serialize(T record, IDataOutputView target)
     {
         for (int i = 0; i < _arity; i++)
         {
             object? value = record.GetField<object>(i);
-            _fieldSerializers[i].Serialize(value, target);
+            try
+            {
+                _fieldSerializers[i].Serialize(value, target);
+            }
+            catch (Exception e) when (e is NullReferenceException or ArgumentNullException)
+            {
+                throw new NullFieldException(i, e);
+            }
         }
     }
 
@@ -257,7 +282,9 @@ public static class ObjectSerializerAdapter
 
         public override object? CreateInstance() => _inner.CreateInstance();
 
-        public override object? Copy(object? from) => _inner.Copy((TField)from!);
+        // the serializer of a value type cannot take the null of a nullable field
+        public override object? Copy(object? from) =>
+            from is null && default(TField) is not null ? null : _inner.Copy((TField)from!);
 
         public override object? Copy(object? from, object? reuse) => Copy(from);
 

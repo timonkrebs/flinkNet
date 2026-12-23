@@ -20,7 +20,9 @@ using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Api.Tuples;
 using FlinkNet.Api.TypeUtils.Runtime;
+using FlinkNet.Core.Memory;
 using FlinkNet.Tests.Api.Common.TypeUtils;
+using FlinkNet.Types;
 using Xunit;
 
 namespace FlinkNet.Tests.Api.TypeUtils.Runtime;
@@ -108,5 +110,50 @@ public class TupleSerializerShapeTest
         Assert.NotSame(source.F0, copy.F0);
         Assert.Equal(source, copy);
         Assert.Equal(source.GetHashCode(), copy.GetHashCode());
+    }
+
+    /// <summary>Copying a tuple keeps its nulls, also those of fields whose serializer is for a
+    /// type without null (<c>int?</c> with an <see cref="IntSerializer"/>).</summary>
+    [Fact]
+    public void TestCopyOfNulls()
+    {
+        var inner = TupleSerializer<Tuple2<int?, string>>.ForFields(
+            IntSerializer.Instance, StringSerializer.Instance);
+        var outer = TupleSerializer<Tuple2<Tuple2<int?, string>, long>>.ForFields(
+            inner, LongSerializer.Instance);
+
+        Assert.Null(inner.Copy(null!));
+        Assert.Null(inner.Copy(null!, new Tuple2<int?, string>(1, "a")));
+
+        var nullFields = new Tuple2<int?, string>(null, null);
+        Assert.Equal(nullFields, inner.Copy(nullFields));
+        Assert.Equal(nullFields, inner.Copy(nullFields, new Tuple2<int?, string>(1, "a")));
+
+        var nullTuple = new Tuple2<Tuple2<int?, string>, long>(null, 2L);
+        Assert.Equal(nullTuple, outer.Copy(nullTuple));
+    }
+
+    [Fact]
+    public void TestNullFieldCannotBeSerialized()
+    {
+        var inner = TupleSerializer<Tuple2<string, int?>>.ForFields(
+            StringSerializer.Instance, IntSerializer.Instance);
+        var outer = TupleSerializer<Tuple3<long, string, Tuple2<string, int?>>>.ForFields(
+            LongSerializer.Instance, StringSerializer.Instance, inner);
+        var output = new DataOutputSerializer(16);
+
+        var nullValue = Assert.Throws<NullFieldException>(
+            () => inner.Serialize(new Tuple2<string, int?>("a", null), output));
+        Assert.Equal(1, nullValue.FieldPos);
+        Assert.NotNull(nullValue.InnerException);
+
+        var nullTuple = Assert.Throws<NullFieldException>(
+            () => outer.Serialize(new Tuple3<long, string, Tuple2<string, int?>>(1L, "a", null), output));
+        Assert.Equal(2, nullTuple.FieldPos);
+
+        // the position in the innermost tuple
+        var nested = Assert.Throws<NullFieldException>(
+            () => outer.Serialize(new(1L, "a", new Tuple2<string, int?>("b", null)), output));
+        Assert.Equal(1, nested.FieldPos);
     }
 }
