@@ -235,7 +235,8 @@ public static class TypeExtractor
 
         IEnumerable<MemberInfo> properties = tupleType
             .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(property => property.Name != nameof(Tuple.Arity))
+            // an override of Tuple.Arity can be an auto-implemented property, too
+            .Where(property => property.GetMethod?.GetBaseDefinition().DeclaringType != typeof(Tuple))
             .Where(property => property.DeclaringType!
                 .GetField($"<{property.Name}>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)
                 ?.IsDefined(typeof(NonSerializedAttribute)) == false);
