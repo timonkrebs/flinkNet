@@ -43,13 +43,16 @@ public abstract class TypeInformation
     /// <see cref="BasicTypeInfo"/> and are primitives, Strings, ...
     /// </summary>
     /// <value>True, if this type information describes a basic type, false otherwise.</value>
+    [PublicEvolving]
     public abstract bool IsBasicType { get; }
 
     /// <summary>Checks if this type information represents a Tuple type.</summary>
     /// <value>True, if this type information describes a tuple type, false otherwise.</value>
+    [PublicEvolving]
     public abstract bool IsTupleType { get; }
 
     /// <summary>Gets the arity of this type - the number of fields without nesting.</summary>
+    [PublicEvolving]
     public abstract int Arity { get; }
 
     /// <summary>
@@ -57,9 +60,11 @@ public abstract class TypeInformation
     /// nested fields, in the case of composite types.
     /// </summary>
     /// <value>The number of logical fields in this type</value>
+    [PublicEvolving]
     public abstract int TotalFields { get; }
 
     /// <summary>Gets the type represented by this type information.</summary>
+    [PublicEvolving]
     public abstract Type TypeClass { get; }
 
     /// <summary>
@@ -77,6 +82,7 @@ public abstract class TypeInformation
     /// Checks whether this type can be used as a key. As a bare minimum, types have to be
     /// hashable and comparable to be keys.
     /// </summary>
+    [PublicEvolving]
     public abstract bool IsKeyType { get; }
 
     /// <summary>
@@ -89,6 +95,7 @@ public abstract class TypeInformation
     /// <summary>Creates a serializer for the type.</summary>
     /// <param name="config">The config used to parameterize the serializer.</param>
     /// <returns>A serializer for this type.</returns>
+    [PublicEvolving]
     public abstract TypeSerializer CreateSerializer(ISerializerConfig config);
 
     public abstract override string ToString();
@@ -122,5 +129,6 @@ public abstract class TypeInformation
 public abstract class TypeInformation<T> : TypeInformation
 {
     /// <inheritdoc/>
+    [PublicEvolving]
     public abstract override TypeSerializer<T> CreateSerializer(ISerializerConfig config);
 }

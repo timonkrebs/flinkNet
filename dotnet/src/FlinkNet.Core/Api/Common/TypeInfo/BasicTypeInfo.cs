@@ -66,6 +66,7 @@ public class BasicTypeInfo<T> : TypeInformation<T>, IAtomicType<T>
     /// Returns whether this type should be automatically casted to the target type in an
     /// arithmetic operation.
     /// </summary>
+    [PublicEvolving]
     public bool ShouldAutocastTo<TOther>(BasicTypeInfo<TOther> to)
     {
         foreach (Type possibleTo in _possibleCastTargetTypes)
@@ -80,21 +81,29 @@ public class BasicTypeInfo<T> : TypeInformation<T>, IAtomicType<T>
 
     // --------------------------------------------------------------------------------------------
 
+    [PublicEvolving]
     public override bool IsBasicType => true;
 
+    [PublicEvolving]
     public override bool IsTupleType => false;
 
+    [PublicEvolving]
     public override int Arity => 1;
 
+    [PublicEvolving]
     public override int TotalFields => 1;
 
+    [PublicEvolving]
     public override Type TypeClass => _clazz;
 
+    [PublicEvolving]
     public override bool IsKeyType => true;
 
+    [PublicEvolving]
     public override TypeSerializer<T> CreateSerializer(ISerializerConfig config) => _serializer;
 
     /// <inheritdoc/>
+    [PublicEvolving]
     public TypeComparator<T> CreateComparator(bool sortOrderAscending, ExecutionConfig executionConfig) =>
         _comparatorFactory(sortOrderAscending);
 
@@ -199,6 +208,7 @@ public static class BasicTypeInfo
     /// Returns the basic type information for the given type, or null if the type is not a
     /// basic type.
     /// </summary>
+    [PublicEvolving]
     public static BasicTypeInfo<T>? GetInfoFor<T>() => (BasicTypeInfo<T>?)GetInfoFor(typeof(T));
 
     /// <inheritdoc cref="GetInfoFor{T}"/>
