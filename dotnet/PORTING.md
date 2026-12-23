@@ -73,6 +73,7 @@ dotnet test
 | `org.apache.flink.api.connector.dsv2`     | `FlinkNet.Api.Connector.DsV2`     |
 | `org.apache.flink.api.java.functions`     | `FlinkNet.Api.Functions`          |
 | `org.apache.flink.api.java.tuple`         | `FlinkNet.Api.Tuples`             |
+| `org.apache.flink.api.java.typeutils`     | `FlinkNet.Api.TypeUtils`          |
 | `org.apache.flink.api.java.typeutils.runtime` | `FlinkNet.Api.TypeUtils.Runtime` |
 | `org.apache.flink.configuration`          | `FlinkNet.Configuration`          |
 | `org.apache.flink.datastream.api[.*]`     | `FlinkNet.DataStream.Api[.*]`     |
@@ -303,8 +304,10 @@ has a native C# equivalent:
      lacks fields that the value does not write (PORT NOTE). All
      comparators inherit the code of `ValueComparator`, whose
      `CompareSerialized` does not overwrite the reference as Java's
-     does (PORT NOTE). Deferred: `ListValue`/`MapValue`, `Record`, and
-     `ValueTypeInfo`.
+     does (PORT NOTE). `ValueTypeInfo<T>` selects the serializer and
+     the comparator for a value; a subclass of a standard value gets
+     those of a custom value, where Java's selection does not work
+     (PORT NOTE). Deferred: `ListValue`/`MapValue` and `Record`.
    - ✅ execution config: `ExecutionConfig` with its
      `GlobalJobParameters` (which `Configuration` extends, as in Java),
      `ISerializerConfig`/`SerializerConfigImpl`, `TypeInfoFactory`, and
@@ -320,9 +323,9 @@ has a native C# equivalent:
      (`Example.Event, Example`). Deferred: `archive()` (feeds the web
      UI), and calling the registered factories (with `TypeExtractor`).
      The closure cleaner has no counterpart; its option has no effect.
-   - ⬜ next slices: type information for Value types, tuples and POJOs
-     on top of `ExecutionConfig`, the other options of the option
-     classes as their subsystems are ported,
+   - ⬜ next slices: type information for tuples and POJOs on top of
+     `ExecutionConfig`, the other options of the option classes as
+     their subsystems are ported,
      `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a
      C# pattern for the erased/raw `ConfigOption` type), remaining
      Value types.
