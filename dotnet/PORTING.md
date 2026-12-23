@@ -293,6 +293,9 @@ has a native C# equivalent:
      are not boxed. A null or missing key is a `NullKeyFieldException`
      or `KeyFieldOutOfBoundsException` as in Java, but an error inside
      the comparator of a field is not reported as one (PORT NOTE).
+     The normalized key ends after a field whose own normalized key
+     does not decide its order (PORT NOTE). Java goes on, so tuples
+     with a `BigDecimal` key can sort wrongly.
      Deferred: array and pair comparators.
    - 🟨 Value types: the `IValue`/`ICopyableValue`/`IResettableValue`/
      `INormalizableKey` interfaces and all simple values

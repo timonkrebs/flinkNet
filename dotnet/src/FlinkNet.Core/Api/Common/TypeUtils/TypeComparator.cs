@@ -71,6 +71,15 @@ public abstract class TypeComparator
     /// </summary>
     public abstract int NormalizeKeyLen { get; }
 
+    /// <summary>
+    /// Checks, whether the given number of bytes for a normalized is only a prefix to
+    /// determine the order of elements of the data type for which this comparator provides the
+    /// comparison methods. For example, if the data type is ordered with respect to an integer
+    /// value it contains, then this method would return true, if the number of key bytes is
+    /// smaller than four.
+    /// </summary>
+    public abstract bool IsNormalizedKeyPrefixOnly(int keyBytes);
+
     /// <summary>Flag whether normalized key comparisons should be inverted key should be
     /// interpreted inverted, i.e. descending.</summary>
     public abstract bool InvertNormalizedKey { get; }
@@ -147,15 +156,6 @@ public abstract class TypeComparator<T> : TypeComparator
     /// <summary>Whether the comparator supports serializing the record in a format that replaces
     /// its keys by a normalized key.</summary>
     public abstract bool SupportsSerializationWithKeyNormalization { get; }
-
-    /// <summary>
-    /// Checks, whether the given number of bytes for a normalized is only a prefix to
-    /// determine the order of elements of the data type for which this comparator provides the
-    /// comparison methods. For example, if the data type is ordered with respect to an integer
-    /// value it contains, then this method would return true, if the number of key bytes is
-    /// smaller than four.
-    /// </summary>
-    public abstract bool IsNormalizedKeyPrefixOnly(int keyBytes);
 
     /// <summary>
     /// Writes a normalized key for the given record into the target byte array, starting at the

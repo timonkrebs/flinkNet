@@ -99,16 +99,16 @@ public class TupleComparatorTest
     {
         TupleComparator<Tuple3<int?, string, long>> intLong = CreateComparator((0, Int()), (2, Long()));
 
-        AssertNormalizedKey(intLong, 12, false);
+        AssertNormalizedKey(intLong, 12, inverted: false, prefixOnly: false);
         Assert.True(intLong.IsNormalizedKeyPrefixOnly(11));
-        Assert.False(intLong.IsNormalizedKeyPrefixOnly(12));
         Assert.Equal("55800000555555555555555555555555", NormalizedKey(intLong, 1, 3));
         Assert.Equal("55800000038000555555555555555555", NormalizedKey(intLong, 1, 6));
         Assert.Equal("55800000038000000000000005555555", NormalizedKey(intLong, 1, 12));
         // the bytes after the last key are left alone
         Assert.Equal("55800000038000000000000005555555", NormalizedKey(intLong, 1, 14));
 
-        AssertNormalizedKey(CreateComparator((0, Int(false)), (2, Long(false))), 12, true);
+        AssertNormalizedKey(
+            CreateComparator((0, Int(false)), (2, Long(false))), 12, inverted: true, prefixOnly: false);
     }
 
     [Fact]
@@ -116,11 +116,17 @@ public class TupleComparatorTest
     {
         TupleComparator<Tuple3<int?, string, long>> intString = CreateComparator((0, Int()), (1, String()));
 
-        AssertNormalizedKey(intString, int.MaxValue, false);
-        Assert.True(intString.IsNormalizedKeyPrefixOnly(int.MaxValue));
+        AssertNormalizedKey(intString, int.MaxValue, inverted: false, prefixOnly: true);
         Assert.Equal("80000003616200000055555555555555", NormalizedKey(intString, 0, 9));
 
-        AssertNormalizedKey(CreateComparator((1, String()), (0, Int())), int.MaxValue, false);
+        AssertNormalizedKey(
+            CreateComparator((1, String()), (0, Int())), int.MaxValue, inverted: false, prefixOnly: true);
+        // this comparator considers its key complete if it has int.MaxValue bytes
+        AssertNormalizedKey(
+            new TupleComparator<Tuple1<StringValue>>([0], [new ValueComparator<StringValue>(true)], []),
+            int.MaxValue,
+            inverted: false,
+            prefixOnly: true);
     }
 
     /// <summary>The normalized key ends before the first field that sorts in the other direction or
@@ -130,13 +136,16 @@ public class TupleComparatorTest
     {
         TupleComparator<Tuple3<int?, string, long>> ascendingDescending =
             CreateComparator((0, Int()), (2, Long(false)));
-        AssertNormalizedKey(ascendingDescending, 4, false);
-        Assert.True(ascendingDescending.IsNormalizedKeyPrefixOnly(4));
+        AssertNormalizedKey(ascendingDescending, 4, inverted: false, prefixOnly: true);
         Assert.Equal("80000003555555555555555555555555", NormalizedKey(ascendingDescending, 0, 9));
 
-        AssertNormalizedKey(CreateComparator((0, Int(false)), (2, Long())), 4, true);
         AssertNormalizedKey(
-            CreateComparator((0, Int()), (1, new DoubleComparator(true)), (0, Int())), 4, false);
+            CreateComparator((0, Int(false)), (2, Long())), 4, inverted: true, prefixOnly: true);
+        AssertNormalizedKey(
+            CreateComparator((0, Int()), (1, new DoubleComparator(true)), (0, Int())),
+            4,
+            inverted: false,
+            prefixOnly: true);
 
         TupleComparator<Tuple3<int?, string, long>> none =
             CreateComparator((1, new DoubleComparator(true)), (0, Int()));
@@ -144,13 +153,41 @@ public class TupleComparatorTest
         Assert.True(none.IsNormalizedKeyPrefixOnly(16));
     }
 
-    private static void AssertNormalizedKey(TypeComparator original, int length, bool inverted)
+    /// <summary>The normalized key also ends after a field whose own normalized key does not decide
+    /// its order. The bytes of the next field would decide before the rest of this one.</summary>
+    [Fact]
+    public void TestNormalizedKeyEndsAfterIncompleteField()
+    {
+        // the normalized key of the nested tuple lacks its double
+        var nested = new TupleComparator<Tuple2<int, double>>(
+            [0, 1], [Int(), new DoubleComparator(true)], []);
+
+        AssertNormalizedKey(
+            new TupleComparator<Tuple2<Tuple2<int, double>, long>>([0], [nested], []),
+            4,
+            inverted: false,
+            prefixOnly: true);
+        AssertNormalizedKey(
+            new TupleComparator<Tuple2<Tuple2<int, double>, long>>([0, 1], [nested, Long()], []),
+            4,
+            inverted: false,
+            prefixOnly: true);
+        AssertNormalizedKey(
+            new TupleComparator<Tuple2<Tuple2<int, double>, long>>([1, 0], [Long(), nested], []),
+            12,
+            inverted: false,
+            prefixOnly: true);
+    }
+
+    private static void AssertNormalizedKey(
+        TypeComparator original, int length, bool inverted, bool prefixOnly)
     {
         foreach (TypeComparator comparator in new[] { original, original.Duplicate() })
         {
             Assert.True(comparator.SupportsNormalizedKey);
             Assert.Equal(length, comparator.NormalizeKeyLen);
             Assert.Equal(inverted, comparator.InvertNormalizedKey);
+            Assert.Equal(prefixOnly, comparator.IsNormalizedKeyPrefixOnly(length));
         }
     }
 

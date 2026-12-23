@@ -51,6 +51,9 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
     // the lengths of the leading keys that make up the normalized key
     private readonly int[] _normalizedKeyLengths;
 
+    // whether the normalized key lacks a part of the keys, even at its full length
+    private readonly bool _isNormalizedKeyIncomplete;
+
     /// <param name="keyPositions">The positions of the key fields, in the order in which they are
     /// compared.</param>
     /// <param name="comparators">The comparators of the key fields, in the same order.</param>
@@ -69,6 +72,7 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
 
         // set up auxiliary fields for normalized key support
         var normalizedKeyLengths = new List<int>(comparators.Length);
+        int numCompleteKeys = 0;
         foreach (TypeComparator k in comparators)
         {
             // as long as the leading keys support normalized keys, we can build up the composite
@@ -96,8 +100,18 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
                 break;
             }
             NormalizeKeyLen += len;
+
+            // PORT NOTE: Java goes on with the next key even if the normalized key of this one does
+            // not decide its order, as for a BigDecimal. The normalized key of the tuple then sorts
+            // wrongly, or is not reported as a prefix.
+            if (k.IsNormalizedKeyPrefixOnly(len))
+            {
+                break;
+            }
+            numCompleteKeys++;
         }
         _normalizedKeyLengths = normalizedKeyLengths.ToArray();
+        _isNormalizedKeyIncomplete = numCompleteKeys < comparators.Length;
     }
 
     private TupleComparator(TupleComparator<T> toClone)
@@ -107,6 +121,7 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
         _serializers = Array.ConvertAll(toClone._serializers, serializer => serializer.Duplicate());
 
         _normalizedKeyLengths = toClone._normalizedKeyLengths;
+        _isNormalizedKeyIncomplete = toClone._isNormalizedKeyIncomplete;
         NormalizeKeyLen = toClone.NormalizeKeyLen;
         InvertNormalizedKey = toClone.InvertNormalizedKey;
     }
@@ -222,9 +237,7 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
     public override int NormalizeKeyLen { get; }
 
     public override bool IsNormalizedKeyPrefixOnly(int keyBytes) =>
-        _normalizedKeyLengths.Length < _keys.Length
-            || NormalizeKeyLen == int.MaxValue
-            || NormalizeKeyLen > keyBytes;
+        _isNormalizedKeyIncomplete || NormalizeKeyLen == int.MaxValue || NormalizeKeyLen > keyBytes;
 
     public override void PutNormalizedKey(T record, MemorySegment target, int offset, int numBytes)
     {
