@@ -26,8 +26,7 @@ namespace FlinkNet.Tests.Types;
 /// Port of Flink's <c>PrimitiveDataTypeTest</c>: value retrieval, comparison and stream
 /// round trips through the data-view stream wrappers.
 ///
-/// <para>PORT NOTE: a <see cref="MemoryStream"/> replaces Java's piped streams, and the case
-/// of the not yet ported mutable <c>StringValue</c> class is left out.</para>
+/// <para>PORT NOTE: a <see cref="MemoryStream"/> replaces Java's piped streams.</para>
 /// </summary>
 public sealed class PrimitiveDataTypeTest : IDisposable
 {
@@ -113,6 +112,62 @@ public sealed class PrimitiveDataTypeTest : IDisposable
         Assert.Equal(double2.GetValue(), double2n.GetValue(), 4);
         Assert.Equal(0, double3.CompareTo(double3n));
         Assert.Equal(double3.GetValue(), double3n.GetValue(), 4);
+    }
+
+    [Fact]
+    public void TestStringValue()
+    {
+        var string0 = new StringValue("This is a test");
+        var stringThis = new StringValue("This");
+        var stringIsA = new StringValue("is a");
+        // test value retrieval
+        Assert.Equal("This is a test", string0.ToString());
+        // test value comparison
+        var string1 = new StringValue("This is a test");
+        var string2 = new StringValue("This is a tesa");
+        var string3 = new StringValue("This is a tesz");
+        var string4 = new StringValue("Ünlaut ßtring µ avec é y ¢");
+        StringValue string5 = string1.SubSequence(0, 4);
+        StringValue string6 = string0.SubSequence(0, string0.Length);
+        StringValue string7 = string0.SubSequence(5, 9);
+        StringValue string8 = string0.SubSequence(0, 0);
+        Assert.Equal(0, string0.CompareTo(string0));
+        Assert.Equal(0, string0.CompareTo(string1));
+        Assert.True(string0.CompareTo(string2) > 0);
+        Assert.True(string0.CompareTo(string3) < 0);
+        Assert.Equal(stringThis, string5);
+        Assert.Equal(0, string5.CompareTo(stringThis));
+        Assert.Equal(0, string6.CompareTo(string0));
+        Assert.Equal(0, string7.CompareTo(stringIsA));
+        string7.SetValue("This is a test");
+        Assert.True(stringIsA.CompareTo(string7) > 0);
+        Assert.Equal(0, string7.CompareTo(string0));
+        string7.SetValue("is a");
+        Assert.Equal(0, string7.CompareTo(stringIsA));
+        Assert.True(string0.CompareTo(string7) < 0);
+        Assert.Equal(stringIsA.GetHashCode(), string7.GetHashCode());
+        Assert.Equal(4, string7.Length);
+        Assert.Equal("is a", string7.GetValue());
+        Assert.Equal(0, string8.Length);
+        Assert.Equal("", string8.ToString());
+        Assert.Equal('s', string7[1]);
+        Assert.Throws<IndexOutOfRangeException>(() => string7[5]);
+
+        // test stream output and retrieval
+        string0.Write(_out);
+        string4.Write(_out);
+        string2.Write(_out);
+        string3.Write(_out);
+        string7.Write(_out);
+        DataInputViewStreamWrapper mIn = In();
+        foreach (StringValue expected in new[] { string0, string4, string2, string3, string7 })
+        {
+            var actual = new StringValue();
+            actual.Read(mIn);
+            Assert.Equal(0, actual.CompareTo(expected));
+            Assert.Equal(expected.ToString(), actual.ToString());
+        }
+        Assert.Equal(-1, mIn.Read(new byte[1]));
     }
 
     [Fact]

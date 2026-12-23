@@ -280,20 +280,23 @@ has a native C# equivalent:
      Deferred: Date/BigInteger/... comparators, and composite
      (tuple/array) comparators.
    - 🟨 Value types: the `IValue`/`ICopyableValue`/`IResettableValue`/
-     `INormalizableKey` interfaces and all primitive values
+     `INormalizableKey` interfaces and all simple values
      (`BooleanValue`, `ByteValue` over `sbyte`, `CharValue`,
      `ShortValue`, `IntValue`, `LongValue`, `FloatValue`,
-     `DoubleValue`, `NullValue`), incl. normalized-key writing on
-     MemorySegment. Float/Double values keep Java's split semantics
-     (IEEE `CompareTo`, bit-based `Equals`/hash) and print like
-     `Double.toString` (`JavaPrimitives.ToString`). Each value has its
+     `DoubleValue`, `StringValue`, `NullValue`), incl. normalized-key
+     writing on MemorySegment. Float/Double values keep Java's split
+     semantics (IEEE `CompareTo`, bit-based `Equals`/hash) and print
+     like `Double.toString` (`JavaPrimitives.ToString`). `StringValue`
+     takes strings and StringValues where Java takes a `CharSequence`,
+     and does not copy Java's bugs in `append`, `setLength` and
+     `substring` (wrong position, stale hash, characters of an earlier
+     value; PORT NOTEs). Each value except `StringValue` has its
      serializer and snapshot (`IntValueSerializer`, ...), with the wire
      format of the primitive; a `NullValue` takes no bytes. Each also
      has its comparator (`IntValueComparator`, ...), all on one shared
      `CopyableValueComparatorBase`, whose `CompareSerialized` does not
      overwrite the reference as Java's does (PORT NOTE). Deferred: the
-     full mutable `StringValue` class (the static varint string I/O is
-     ported) with its serializer and comparator, `ListValue`/
+     serializer and comparator of `StringValue`, `ListValue`/
      `MapValue`, `Record`, and `ValueTypeInfo` with the generic
      serializers and comparators (`CopyableValue*`, `Value*`).
    - ✅ execution config: `ExecutionConfig` with its

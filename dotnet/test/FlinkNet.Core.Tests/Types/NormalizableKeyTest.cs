@@ -25,9 +25,6 @@ namespace FlinkNet.Tests.Types;
 /// <summary>
 /// Tests for the <see cref="INormalizableKey{T}"/> implementations (port of Flink's
 /// <c>NormalizableKeyTest</c>), plus the byte and short values.
-///
-/// <para>PORT NOTE: the mutable <c>StringValue</c> class is not ported yet, so its case is left
-/// out.</para>
 /// </summary>
 public class NormalizableKeyTest
 {
@@ -80,6 +77,24 @@ public class NormalizableKeyTest
             AssertNormalizableKey(long0, long7, length);
             AssertNormalizableKey(long4, long5, length);
             AssertNormalizableKey(long6, long7, length);
+        }
+    }
+
+    [Fact]
+    public void TestStringValue()
+    {
+        var string0 = new StringValue("This is a test");
+        var string1 = new StringValue("This is a test with some longer String");
+        var string2 = new StringValue("This is a tesa");
+        var string3 = new StringValue("This");
+        var string4 = new StringValue("Ünlaut ßtring µ avec é y ¢");
+
+        for (int length = 5; length <= 15; length += 10)
+        {
+            AssertNormalizableKey(string0, string1, length);
+            AssertNormalizableKey(string0, string2, length);
+            AssertNormalizableKey(string0, string3, length);
+            AssertNormalizableKey(string0, string4, length);
         }
     }
 
