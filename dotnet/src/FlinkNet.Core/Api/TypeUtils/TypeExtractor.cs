@@ -229,8 +229,10 @@ public static class TypeExtractor
             .Except(Enumerable.Range(0, arity).Select(pos => tupleType.GetField("F" + pos)!))
             .Where(field => !field.IsDefined(typeof(NonSerializedAttribute)));
 
-        IEnumerable<MemberInfo> properties = tupleType
-            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+        // includes the properties of base classes that a class hides or overrides
+        IEnumerable<MemberInfo> properties = GetTypeHierarchy(tupleType)
+            .SelectMany(type => type.GetProperties(
+                BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             // an override of Tuple.Arity can be an auto-implemented property, too
             .Where(property => property.GetMethod?.GetBaseDefinition().DeclaringType != typeof(Tuple))
             .Where(property => property.DeclaringType!

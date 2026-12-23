@@ -323,6 +323,12 @@ public class TypeExtractorTest
         AssertUnsupported(typeof(TupleWithHiddenField), "The class adds 'F0' to the fields of the tuple");
         AssertUnsupported(typeof(TupleWithHiddenArity), "The class adds 'Arity' to the fields of the tuple");
 
+        // the base class stores the value
+        AssertUnsupported(
+            typeof(TupleWithHiddenProperty), "The class adds 'Extra' to the fields of the tuple");
+        AssertUnsupported(
+            typeof(TupleWithOverriddenProperty), "The class adds 'Extra' to the fields of the tuple");
+
         // the data of these members is that of the fields, or not meant to be serialized
         AssertTypeInfo(new TupleTypeInfo<TupleWithOtherMembers>(BasicTypeInfo.IntTypeInfo));
     }
@@ -493,7 +499,21 @@ public class TypeExtractorTest
 
     private class TupleWithProperty : Tuple1<int>
     {
-        public string? Extra { get; set; }
+        public virtual string? Extra { get; set; }
+    }
+
+    private sealed class TupleWithHiddenProperty : TupleWithProperty
+    {
+        public new string? Extra => base.Extra;
+    }
+
+    private sealed class TupleWithOverriddenProperty : TupleWithProperty
+    {
+        public override string? Extra
+        {
+            get => base.Extra;
+            set => base.Extra = value;
+        }
     }
 
     private sealed class TupleWithReadOnlyProperty : Tuple1<int>
