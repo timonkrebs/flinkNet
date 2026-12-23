@@ -35,18 +35,13 @@ namespace FlinkNet.Api.TypeUtils.Runtime;
 /// <typeparam name="T">The tuple type.</typeparam>
 [Internal]
 public sealed class TupleComparator<T> : CompositeTypeComparator<T>
-    where T : Tuple, new()
+    where T : Tuple
 {
     // the key fields, in the order in which they are compared
     private readonly TupleKey<T>[] _keys;
 
     // the first n fields, to deserialize them for comparison
-    private readonly TupleFieldSerializer<T>[] _fields;
-
-    // cache for the deserialized fields
-    private T? _deserializedFields1;
-
-    private T? _deserializedFields2;
+    private readonly SerializedFieldPair[] _serializedFields;
 
     // the lengths of the leading keys that make up the normalized key
     private readonly int[] _normalizedKeyLengths;
@@ -70,7 +65,9 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
         _keys = comparators
             .Zip(keyPositions, (comparator, pos) => comparator.CreateTupleKey<T>(pos))
             .ToArray();
-        _fields = serializers.Select((serializer, pos) => serializer.CreateTupleField<T>(pos)).ToArray();
+        _serializedFields = serializers
+            .Select((serializer, pos) => serializer.CreateFieldPair(pos))
+            .ToArray();
 
         // set up auxiliary fields for normalized key support
         var normalizedKeyLengths = new List<int>(comparators.Length);
@@ -120,7 +117,7 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
     {
         _keys = Array.ConvertAll(
             toClone._keys, key => key.Comparator.Duplicate().CreateTupleKey<T>(key.Position));
-        _fields = Array.ConvertAll(toClone._fields, field => field.Duplicate());
+        _serializedFields = Array.ConvertAll(toClone._serializedFields, field => field.Duplicate());
 
         _normalizedKeyLengths = toClone._normalizedKeyLengths;
         _isNormalizedKeyIncomplete = toClone._isNormalizedKeyIncomplete;
@@ -201,22 +198,18 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
 
     public override int CompareSerialized(IDataInputView firstSource, IDataInputView secondSource)
     {
-        T first = _deserializedFields1 ??= new T();
-        T second = _deserializedFields2 ??= new T();
-
-        foreach (TupleFieldSerializer<T> field in _fields)
+        foreach (SerializedFieldPair field in _serializedFields)
         {
-            field.Deserialize(first, firstSource, reuse: true);
-            field.Deserialize(second, secondSource, reuse: true);
+            field.Deserialize(firstSource, secondSource);
         }
 
         foreach (TupleKey<T> key in _keys)
         {
-            if (key.Position >= _fields.Length)
+            if ((uint)key.Position >= (uint)_serializedFields.Length)
             {
                 throw new KeyFieldOutOfBoundsException(key.Position);
             }
-            int cmp = key.Compare(first, second);
+            int cmp = _serializedFields[key.Position].Compare(key.Comparator);
             if (cmp != 0)
             {
                 return cmp;

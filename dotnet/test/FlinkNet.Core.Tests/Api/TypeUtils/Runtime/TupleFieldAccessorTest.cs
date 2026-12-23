@@ -69,6 +69,31 @@ public class TupleFieldAccessorTest
         Assert.Equal(-5, negatedWhenWritten.F0);
     }
 
+    /// <summary>Serialized records contain what <c>GetField</c> returned. To compare them, the methods of
+    /// the tuple must not change these values once more.</summary>
+    [Fact]
+    public void TestCompareSerializedTuplesWithTheirOwnMethods()
+    {
+        // GetField returns -5 and -6
+        AssertOrder(1, new NegatingGetterTuple { F0 = 5 }, new NegatingGetterTuple { F0 = 6 });
+        // GetField returns 5 and 6
+        AssertOrder(-1, new NegatingSetterTuple { F0 = 5 }, new NegatingSetterTuple { F0 = 6 });
+
+        static void AssertOrder<T>(int expected, T first, T second)
+            where T : Tuple, new()
+        {
+            TupleSerializer<T> serializer = TupleSerializer<T>.ForFields(Serializers);
+            var comparator = new TupleComparator<T>([0], [new IntComparator(true)], Serializers);
+
+            Assert.Equal(expected, comparator.Compare(first, second));
+            Assert.Equal(
+                expected,
+                comparator.CompareSerialized(
+                    new DataInputDeserializer(Serialize(serializer, first)),
+                    new DataInputDeserializer(Serialize(serializer, second))));
+        }
+    }
+
     private static void AssertSerializerAndComparatorWork<T>(byte[] expectedBytes)
         where T : Tuple, new()
     {

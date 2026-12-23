@@ -44,6 +44,10 @@ public abstract class TypeSerializer
     /// position with this serializer.</summary>
     internal abstract TupleFieldSerializer<TTuple> CreateTupleField<TTuple>(int position)
         where TTuple : Tuple;
+
+    /// <summary>Creates a field of a tuple comparator, which deserializes the field at the given
+    /// position of two records with this serializer.</summary>
+    internal abstract SerializedFieldPair CreateFieldPair(int position);
 }
 
 /// <summary>
@@ -177,4 +181,7 @@ public abstract class TypeSerializer<T> : TypeSerializer
 
     internal sealed override TupleFieldSerializer<TTuple> CreateTupleField<TTuple>(int position) =>
         new TupleFieldSerializer<TTuple, T>(position, this);
+
+    internal sealed override SerializedFieldPair CreateFieldPair(int position) =>
+        new SerializedFieldPair<T>(position, this);
 }

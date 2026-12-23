@@ -24,10 +24,10 @@ using Tuple = FlinkNet.Api.Tuples.Tuple;
 namespace FlinkNet.Api.TypeUtils.Runtime;
 
 /// <summary>
-/// A field that a <see cref="TupleSerializer{T}"/> or <see cref="TupleComparator{T}"/> serializes: its
-/// position in the tuple and its serializer.
+/// A field that a <see cref="TupleSerializer{T}"/> serializes: its position in the tuple and its
+/// serializer.
 ///
-/// <para>PORT NOTE: has no counterpart in Java, where these classes pass the fields to raw
+/// <para>PORT NOTE: has no counterpart in Java, where the tuple serializer passes the fields to raw
 /// serializers. In .NET, that would box every field that is a value type. This class knows the
 /// type of its field instead.</para>
 /// </summary>
