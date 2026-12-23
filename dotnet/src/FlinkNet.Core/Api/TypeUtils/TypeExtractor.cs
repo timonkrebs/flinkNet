@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Collections.Concurrent;
 using System.Reflection;
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.Functions;
@@ -28,7 +29,8 @@ namespace FlinkNet.Api.TypeUtils;
 
 /// <summary>
 /// A utility for reflection analysis on types, to create their type information. It supports basic
-/// types, <see cref="IValue"/> types, and tuples of supported types.
+/// types, <see cref="IValue"/> types, tuples of supported types, and all types with a
+/// <see cref="TypeInfoFactory{T}"/>.
 ///
 /// <para>PORT NOTE: Java uses Kryo for every type that it does not know. Kryo is a Java library
 /// without a .NET counterpart, so these types are an error here. For now, this includes POJOs,
@@ -41,6 +43,51 @@ namespace FlinkNet.Api.TypeUtils;
 [Public]
 public static class TypeExtractor
 {
+    // --------------------------------------------------------------------------------------------
+    //  TypeInfoFactory registry
+    // --------------------------------------------------------------------------------------------
+
+    private static readonly ConcurrentDictionary<Type, Type> RegisteredTypeInfoFactories = new();
+
+    /// <summary>
+    /// Registers a type information factory globally for a certain type. Every following type
+    /// extraction operation will use the provided factory for this type. The factory will have the
+    /// highest precedence for this type. In a hierarchy of types the registered factory has higher
+    /// precedence than attributes at the same level but lower precedence than factories defined
+    /// down the hierarchy.
+    ///
+    /// <para>PORT NOTE: Java also rejects a factory that is already registered for the type, so only
+    /// one environment per process can use a configuration with a factory. Here, registering it again
+    /// has no effect. Java also does not pass the generic parameters of the type to a registered
+    /// factory.</para>
+    /// </summary>
+    /// <param name="t">type for which a new factory is registered; the definition of a generic type,
+    /// such as <c>typeof(Option&lt;&gt;)</c>, stands for all types with this definition</param>
+    /// <param name="factory">class of the <see cref="TypeInfoFactory{T}"/> that will produce the type
+    /// information</param>
+    /// <exception cref="InvalidTypesException">If another factory is registered for the
+    /// type.</exception>
+    [Internal]
+    public static void RegisterFactory(Type t, Type factory)
+    {
+        ArgumentNullException.ThrowIfNull(t);
+        ArgumentNullException.ThrowIfNull(factory);
+
+        if (GetTargetType(factory) == null)
+        {
+            throw new ArgumentException("Class is not a TypeInfoFactory.");
+        }
+        if (RegisteredTypeInfoFactories.GetOrAdd(t, factory) != factory)
+        {
+            throw new InvalidTypesException(
+                "A TypeInfoFactory for type '" + t + "' is already registered.");
+        }
+    }
+
+    // --------------------------------------------------------------------------------------------
+    //  Create type information
+    // --------------------------------------------------------------------------------------------
+
     private const string TupleWithoutGenerics = "Tuple needs to be parameterized by using generics.";
 
     /// <inheritdoc cref="CreateTypeInfo(Type)"/>
@@ -94,6 +141,10 @@ public static class TypeExtractor
             throw position.CreateException("The type contains itself.");
         }
 
+        if (CreateTypeInfoFromFactory(position) is { } typeInfo)
+        {
+            return typeInfo;
+        }
         if (typeof(Tuple).IsAssignableFrom(t))
         {
             return CreateTupleTypeInfo(position);
@@ -111,7 +162,8 @@ public static class TypeExtractor
         throw position.CreateException(
             Nullable.GetUnderlyingType(t) is { } underlyingType
                 ? $"Only a field of a tuple can be nullable. Use '{underlyingType}' instead."
-                : "Only basic types such as int and string, IValue types and tuples are supported.");
+                : "Only basic types such as int and string, IValue types, tuples, and types with a"
+                    + " TypeInfoFactory are supported.");
     }
 
     private static TypeInformation CreateTupleTypeInfo(Position position)
@@ -141,7 +193,8 @@ public static class TypeExtractor
         {
             throw position.CreateException(
                 $"The class adds '{member.Name}' to the fields of the tuple, and its value would get"
-                    + " lost. Exclude it with [NonSerialized] or [field: NonSerialized].");
+                    + " lost. Specify a TypeInfoFactory for the class, or exclude the member with"
+                    + " [NonSerialized] or [field: NonSerialized].");
         }
 
         // a field of type int? has the type information of int, as Java's Integer, which can be null
@@ -206,12 +259,134 @@ public static class TypeExtractor
     }
 
     // --------------------------------------------------------------------------------------------
+    //  Create type information with a factory
+    // --------------------------------------------------------------------------------------------
+
+    /// <summary>Creates the type information with the closest factory in the hierarchy of the type.
+    /// Returns null if there is none.</summary>
+    private static TypeInformation? CreateTypeInfoFromFactory(Position position)
+    {
+        for (Type? definingType = position.Type;
+            definingType != null && definingType != typeof(object);
+            definingType = definingType.BaseType)
+        {
+            if (GetTypeInfoFactory(definingType) is { } factory)
+            {
+                return InstantiateFactory(factory, position)
+                    .CreateTypeInfo(position.Type, CreateGenericParameters(definingType, position))
+                    ?? throw position.CreateException(
+                        "TypeInfoFactory returned invalid TypeInformation 'null'.");
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Returns the class of the type information factory for a type, either registered or
+    /// specified with an attribute. Returns null if there is none.</summary>
+    private static Type? GetTypeInfoFactory(Type t)
+    {
+        if (RegisteredTypeInfoFactories.TryGetValue(t, out Type? factory)
+            || (t.IsGenericType
+                && RegisteredTypeInfoFactories.TryGetValue(t.GetGenericTypeDefinition(), out factory)))
+        {
+            return factory;
+        }
+        return t.GetCustomAttribute<TypeInfoAttribute>()?.Value;
+    }
+
+    /// <summary>Returns T of the base class TypeInfoFactory&lt;T&gt;, or null if the class is not a
+    /// factory.</summary>
+    private static Type? GetTargetType(Type factory)
+    {
+        Type? type = factory;
+        while (type != null
+            && !(type.IsGenericType && type.GetGenericTypeDefinition() == typeof(TypeInfoFactory<>)))
+        {
+            type = type.BaseType;
+        }
+        return type?.GetGenericArguments()[0];
+    }
+
+    private static TypeInfoFactory InstantiateFactory(Type factory, Position position)
+    {
+        Type targetType = GetTargetType(factory)
+            ?? throw position.CreateException(
+                "TypeInfo attribute does not specify a valid TypeInfoFactory.");
+        var typeArguments =
+            new Type?[factory.IsGenericTypeDefinition ? factory.GetGenericArguments().Length : 0];
+        if (!Match(targetType, position.Type, typeArguments) || typeArguments.Contains(null))
+        {
+            throw position.CreateException(
+                $"Its TypeInfoFactory '{factory}' creates type information for '{targetType}'.");
+        }
+
+        if (typeArguments.Length > 0)
+        {
+            try
+            {
+                factory = factory.MakeGenericType(typeArguments!);
+            }
+            catch (ArgumentException e)
+            {
+                // the type arguments violate a constraint
+                throw position.CreateException(e.Message);
+            }
+        }
+        return (TypeInfoFactory)Activator.CreateInstance(factory)!;
+    }
+
+    /// <summary>Checks if a type is equal to a pattern, such as <c>Option&lt;T&gt;</c>, for some type
+    /// arguments, and determines them.</summary>
+    private static bool Match(Type pattern, Type type, Type?[] typeArguments)
+    {
+        if (pattern.IsGenericParameter)
+        {
+            ref Type? typeArgument = ref typeArguments[pattern.GenericParameterPosition];
+            typeArgument ??= type;
+            return typeArgument == type;
+        }
+        return pattern == type
+            || (pattern.IsGenericType
+                && type.IsGenericType
+                && pattern.GetGenericTypeDefinition() == type.GetGenericTypeDefinition()
+                && pattern.GetGenericArguments()
+                    .Zip(type.GetGenericArguments())
+                    .All(pair => Match(pair.First, pair.Second, typeArguments)));
+    }
+
+    private static Dictionary<string, TypeInformation?> CreateGenericParameters(
+        Type definingType, Position position)
+    {
+        var genericParameters = new Dictionary<string, TypeInformation?>();
+        if (definingType.IsGenericType)
+        {
+            Type[] parameters = definingType.GetGenericTypeDefinition().GetGenericArguments();
+            foreach ((Type parameter, Type argument) in parameters.Zip(definingType.GetGenericArguments()))
+            {
+                TypeInformation? typeInfo;
+                try
+                {
+                    typeInfo = CreateTypeInfo(new Position(argument, parameter.Name, position));
+                }
+                catch (InvalidTypesException)
+                {
+                    // the factory decides whether it needs this type information
+                    typeInfo = null;
+                }
+                genericParameters[parameter.Name] = typeInfo;
+            }
+        }
+        return genericParameters;
+    }
+
+    // --------------------------------------------------------------------------------------------
 
     /// <summary>A type to create type information for, and its position in the type that type
     /// information was requested for.</summary>
     /// <param name="Type">The type.</param>
-    /// <param name="Name">The name of the field that has this type.</param>
-    /// <param name="Parent">The type with this field, or null for the requested type.</param>
+    /// <param name="Name">The name of the field or generic parameter that has this type.</param>
+    /// <param name="Parent">The type with this field or generic parameter, or null for the requested
+    /// type.</param>
     private sealed record Position(Type Type, string Name = "", Position? Parent = null)
     {
         public bool IsNestedInSameType => Ancestors.Any(ancestor => ancestor.Type == Type);

@@ -341,16 +341,19 @@ has a native C# equivalent:
      effect.
    - ✅ type extraction: `TypeInformation.Of<T>()` and `TypeExtractor`
      create the type information of basic types, Value types and
-     tuples, also of nested tuples and of subclasses. .NET knows
-     generic types at runtime, so `TypeHint` and the methods that work
-     out the types of a function are left out (PORT NOTE). There is no
-     Kryo as a fallback, so every other type is an error that names the
-     type and the field (PORT NOTE); for now, this includes POJOs,
-     arrays, enums and collections. Deferred: calling the registered
-     factories.
-   - ⬜ next slices: type information for POJOs, arrays, enums and
-     collections, the other options of the option classes as their
-     subsystems are ported, `DescribedEnum` and
+     tuples, also of nested tuples and of subclasses. A type can have a
+     `TypeInfoFactory`, specified with the `[TypeInfo]` attribute or in
+     `pipeline.serialization-config`. .NET knows generic types at
+     runtime, so `TypeHint` and the methods that work out the types of
+     a function are left out (PORT NOTE). There is no Kryo as a
+     fallback, so every other type is an error that names the type and
+     the field (PORT NOTE); for now, this includes POJOs, arrays, enums
+     and collections. A factory for a generic type, or for a class and
+     its subclasses, is generic itself (PORT NOTE on
+     `TypeInfoFactory<T>`).
+   - ⬜ next slices: type information for POJOs (with `[TypeInfo]` on
+     fields), arrays, enums and collections, the other options of the
+     option classes as their subsystems are ported, `DescribedEnum` and
      `ConfigUtils.getAllConfigOptions` (both need a C# pattern for the
      erased/raw `ConfigOption` type), remaining Value types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,

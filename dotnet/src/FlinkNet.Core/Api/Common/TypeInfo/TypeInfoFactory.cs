@@ -17,14 +17,15 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.TypeUtils;
 
 namespace FlinkNet.Api.Common.TypeInfo;
 
 /// <summary>
 /// Non-generic base of <see cref="TypeInfoFactory{T}"/>.
 ///
-/// <para>PORT NOTE: stands in for Java's wildcard <c>TypeInfoFactory&lt;?&gt;</c>, which the
-/// serializer config checks registered factory classes against.</para>
+/// <para>PORT NOTE: stands in for Java's wildcard <c>TypeInfoFactory&lt;?&gt;</c>, for factories
+/// whose type is only known at runtime.</para>
 /// </summary>
 [Public]
 public abstract class TypeInfoFactory
@@ -32,16 +33,32 @@ public abstract class TypeInfoFactory
     private protected TypeInfoFactory()
     {
     }
+
+    /// <inheritdoc cref="TypeInfoFactory{T}.CreateTypeInfo"/>
+    public abstract TypeInformation CreateTypeInfo(
+        Type t, IReadOnlyDictionary<string, TypeInformation?> genericParameters);
 }
 
 /// <summary>
 /// Base class for implementing a type information factory. A type information factory allows for
-/// plugging-in user-defined <see cref="TypeInformation{T}"/> into the Flink type system. In a
-/// hierarchy of types the closest factory will be chosen while traversing upwards.
+/// plugging-in user-defined <see cref="TypeInformation{T}"/> into the Flink type system. The
+/// factory will be called during the type extraction phase if the corresponding type has been
+/// annotated with <see cref="TypeInfoAttribute"/>. In a hierarchy of types the closest factory
+/// will be chosen while traversing upwards, however, a globally registered factory has highest
+/// precedence (see <see cref="TypeExtractor.RegisterFactory"/>). A factory needs a public
+/// parameterless constructor.
 ///
-/// <para>PORT NOTE: Java's <c>TypeExtractor</c> calls the factories and also finds them through
-/// the <c>@TypeInfo</c> annotation. Neither is ported yet, so factories can be registered in the
-/// serializer config but are not called.</para>
+/// <para>PORT NOTE: Java's factories can return any type information, with an unchecked cast. In
+/// .NET, the type information has to be that of the extracted type. A factory for a generic type,
+/// or for a class and its subclasses, is generic itself. It gets the type arguments with which it
+/// creates the right type information:</para>
+/// <code>
+/// // for Option&lt;int&gt;, this is OptionFactory&lt;int&gt;
+/// class OptionFactory&lt;T&gt; : TypeInfoFactory&lt;Option&lt;T&gt;&gt;
+///
+/// // for Circle, a subclass of Shape, this is ShapeFactory&lt;Circle&gt;
+/// class ShapeFactory&lt;T&gt; : TypeInfoFactory&lt;T&gt; where T : Shape
+/// </code>
 /// </summary>
 /// <typeparam name="T">type for which <see cref="TypeInformation{T}"/> is created</typeparam>
 [Public]
@@ -52,12 +69,12 @@ public abstract class TypeInfoFactory<T> : TypeInfoFactory
     /// additional information about the type itself as well as the type's generic type
     /// parameters.
     /// </summary>
-    /// <param name="t">the exact type the type information is created for; might also be a
-    /// subclass of <typeparamref name="T"/></param>
-    /// <param name="genericParameters">mapping of the type's generic type parameters to type
-    /// information extracted with Flink's type extraction facilities; null values indicate that
-    /// type information could not be extracted for this parameter</param>
+    /// <param name="t">the exact type the type information is created for</param>
+    /// <param name="genericParameters">mapping of the generic type parameters to type information
+    /// extracted with Flink's type extraction facilities; null values indicate that type
+    /// information could not be extracted for this parameter. The parameters are those of the class
+    /// that the factory is specified for, which can be a base class of the type.</param>
     /// <returns>type information for the type the factory is targeted for</returns>
-    public abstract TypeInformation<T> CreateTypeInfo(
+    public abstract override TypeInformation<T> CreateTypeInfo(
         Type t, IReadOnlyDictionary<string, TypeInformation?> genericParameters);
 }
