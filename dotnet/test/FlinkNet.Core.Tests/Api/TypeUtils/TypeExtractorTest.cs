@@ -218,7 +218,8 @@ public class TypeExtractorTest
         Assert.Equal(expected, TypeExtractor.GetForObject(new Tuple2<int?, string>()));
         AssertUnsupported(
             typeof(int?),
-            $"type '{typeof(int?)}': Only a field of a tuple can be nullable. Use 'System.Int32' instead.");
+            $"type '{typeof(int?)}': Only a field of a tuple or a POJO can be nullable. Use 'System.Int32'"
+                + " instead.");
     }
 
     /// <summary>The extracted type information can create serializers and comparators, also for
@@ -257,24 +258,27 @@ public class TypeExtractorTest
     {
         Type[] types =
         [
-            typeof(object), typeof(ITestable), typeof(AbstractClass), typeof(PlainClass), typeof(int[]),
-            typeof(DayOfWeek), typeof(List<int>), typeof(DateTime), typeof(byte), typeof((int, int)),
+            typeof(object), typeof(ITestable), typeof(StructType), typeof(int[]), typeof(DayOfWeek),
+            typeof(List<int>), typeof(DateTime), typeof(byte), typeof((int, int)), typeof(Uri),
+            typeof(Action), typeof(System.Text.StringBuilder), typeof(int).MakePointerType(),
+            typeof(TypeExtractorTest[]),
         ];
         foreach (Type type in types)
         {
             AssertUnsupported(
                 type,
                 $"type '{type}': Only basic types such as int and string, IValue types, tuples such as"
-                    + " Tuple2, and types with a TypeInfoFactory are supported.");
+                    + " Tuple2, POJOs, which are public classes or records, and types with a TypeInfoFactory"
+                    + " are supported.");
         }
     }
 
     [Fact]
     public void TestUnsupportedTypeOfNestedField() =>
         AssertUnsupported(
-            typeof(Tuple2<int, Tuple2<Tuple1<PlainClass>, int>>),
-            $"type '{typeof(PlainClass)}' of field F1.F0.F0 in"
-                + $" '{typeof(Tuple2<int, Tuple2<Tuple1<PlainClass>, int>>)}': ");
+            typeof(Tuple2<int, Tuple2<Tuple1<object>, int>>),
+            $"type '{typeof(object)}' of field F1.F0.F0 in"
+                + $" '{typeof(Tuple2<int, Tuple2<Tuple1<object>, int>>)}': ");
 
     /// <summary>Java already fails with a <c>StackOverflowError</c>, which would end the process in
     /// .NET.</summary>
@@ -310,28 +314,12 @@ public class TypeExtractorTest
         }
     }
 
+    /// <summary>A tuple class with additional data is a POJO, see
+    /// <see cref="PojoTypeExtractionTest"/>. The members of this class only access the fields of the
+    /// tuple, or are not meant to be serialized.</summary>
     [Fact]
-    public void TestTupleWithAdditionalMembers()
-    {
-        AssertUnsupported(
-            typeof(TupleWithField),
-            $"type '{typeof(TupleWithField)}': The class adds 'Extra' to the fields of the tuple, and its"
-                + " value would get lost.");
-        AssertUnsupported(typeof(TupleWithProperty), "The class adds 'Extra' to the fields of the tuple");
-        AssertUnsupported(
-            typeof(TupleWithReadOnlyProperty), "The class adds 'Extra' to the fields of the tuple");
-        AssertUnsupported(typeof(TupleWithHiddenField), "The class adds 'F0' to the fields of the tuple");
-        AssertUnsupported(typeof(TupleWithHiddenArity), "The class adds 'Arity' to the fields of the tuple");
-
-        // the base class stores the value
-        AssertUnsupported(
-            typeof(TupleWithHiddenProperty), "The class adds 'Extra' to the fields of the tuple");
-        AssertUnsupported(
-            typeof(TupleWithOverriddenProperty), "The class adds 'Extra' to the fields of the tuple");
-
-        // the data of these members is that of the fields, or not meant to be serialized
+    public void TestTupleWithOtherMembers() =>
         AssertTypeInfo(new TupleTypeInfo<TupleWithOtherMembers>(BasicTypeInfo.IntTypeInfo));
-    }
 
     [Fact]
     public void TestNull()
@@ -476,11 +464,10 @@ public class TypeExtractorTest
 
     private interface ITestable;
 
-    private abstract class AbstractClass;
-
-    private sealed class PlainClass
+    /// <summary>Java has no counterpart of structs.</summary>
+    public struct StructType
     {
-        public int X { get; set; }
+        public int X;
     }
 
     private abstract class AbstractTuple : Tuple1<int>;
@@ -490,45 +477,6 @@ public class TypeExtractorTest
         private TupleWithoutConstructor()
         {
         }
-    }
-
-    private sealed class TupleWithField : Tuple1<int>
-    {
-        public string? Extra = "";
-    }
-
-    private class TupleWithProperty : Tuple1<int>
-    {
-        public virtual string? Extra { get; set; }
-    }
-
-    private sealed class TupleWithHiddenProperty : TupleWithProperty
-    {
-        public new string? Extra => base.Extra;
-    }
-
-    private sealed class TupleWithOverriddenProperty : TupleWithProperty
-    {
-        public override string? Extra
-        {
-            get => base.Extra;
-            set => base.Extra = value;
-        }
-    }
-
-    private sealed class TupleWithReadOnlyProperty : Tuple1<int>
-    {
-        public string Extra { get; } = "";
-    }
-
-    private sealed class TupleWithHiddenField : Tuple1<int>
-    {
-        public new string F0 = "";
-    }
-
-    private sealed class TupleWithHiddenArity : Tuple1<int>
-    {
-        public new string? Arity { get; set; }
     }
 
     private sealed class TupleWithOtherMembers : Tuple1<int>

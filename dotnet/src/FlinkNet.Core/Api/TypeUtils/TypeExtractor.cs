@@ -21,6 +21,7 @@ using System.Reflection;
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.Functions;
 using FlinkNet.Api.Common.TypeInfo;
+using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Types;
 using Tuple = FlinkNet.Api.Tuples.Tuple;
 using Tuple0 = FlinkNet.Api.Tuples.Tuple0;
@@ -29,12 +30,12 @@ namespace FlinkNet.Api.TypeUtils;
 
 /// <summary>
 /// A utility for reflection analysis on types, to create their type information. It supports basic
-/// types, <see cref="IValue"/> types, tuples of supported types, and all types with a
-/// <see cref="TypeInfoFactory{T}"/>.
+/// types, <see cref="IValue"/> types, tuples of supported types, POJOs (see
+/// <see cref="PojoTypeInfo{T}"/>), and all types with a <see cref="TypeInfoFactory{T}"/>.
 ///
 /// <para>PORT NOTE: Java uses Kryo for every type that it does not know. Kryo is a Java library
-/// without a .NET counterpart, so these types are an error here. For now, this includes POJOs,
-/// arrays, enums and collections, whose type information is not ported yet.</para>
+/// without a .NET counterpart, so these types are an error here. For now, this includes arrays, enums
+/// and collections, whose type information is not ported yet.</para>
 ///
 /// <para>PORT NOTE: Java's generic types are erased at runtime, so most of Java's class works out
 /// the types that a function returns. In .NET, the type is all that is needed, also for a generic
@@ -89,6 +90,10 @@ public static class TypeExtractor
     // --------------------------------------------------------------------------------------------
 
     private const string TupleWithoutGenerics = "Tuple needs to be parameterized by using generics.";
+
+    private const string UnsupportedType =
+        "Only basic types such as int and string, IValue types, tuples such as Tuple2, POJOs, which are"
+            + " public classes or records, and types with a TypeInfoFactory are supported.";
 
     /// <inheritdoc cref="CreateTypeInfo(Type)"/>
     /// <typeparam name="T">The type.</typeparam>
@@ -161,11 +166,17 @@ public static class TypeExtractor
             return ValueTypeInfo.GetValueTypeInfo(t);
         }
 
-        throw position.CreateException(
-            Nullable.GetUnderlyingType(t) is { } underlyingType
-                ? $"Only a field of a tuple can be nullable. Use '{underlyingType}' instead."
-                : "Only basic types such as int and string, IValue types, tuples such as Tuple2, and"
-                    + " types with a TypeInfoFactory are supported.");
+        if (Nullable.GetUnderlyingType(t) is { } underlyingType)
+        {
+            throw position.CreateException(
+                $"Only a field of a tuple or a POJO can be nullable. Use '{underlyingType}' instead.");
+        }
+
+        // the classes of .NET itself keep their data in private fields
+        bool isSystemType = t.Namespace is "System" || t.Namespace?.StartsWith("System.") == true;
+        return t.IsClass && !t.HasElementType && !isSystemType
+            ? CreatePojoTypeInfo(position)
+            : throw position.CreateException(UnsupportedType);
     }
 
     private static TypeInformation CreateTupleTypeInfo(Position position)
@@ -187,27 +198,17 @@ public static class TypeExtractor
         }
         Type[] fieldTypes = immediateChild.GetGenericArguments();
 
-        if (FindAdditionalMember(t, fieldTypes.Length) is { } member)
+        if (HasAdditionalMember(t, fieldTypes.Length))
         {
-            throw position.CreateException(
-                $"The class adds '{member.Name}' to the fields of the tuple, and its value would get"
-                    + " lost. Specify a TypeInfoFactory for the class, or exclude the member with"
-                    + " [NonSerialized] or [field: NonSerialized].");
+            return CreatePojoTypeInfo(position);
         }
 
-        // a field of type int? has the type information of int, as Java's Integer, which can be null
         TypeInformation[] fieldTypeInfos = fieldTypes
-            .Select((type, pos) => CreateTypeInfo(
-                new Position(Nullable.GetUnderlyingType(type) ?? type, "F" + pos, position)))
+            .Select((type, pos) => CreateTypeInfo(Position.OfField(type, "F" + pos, position)))
             .ToArray();
         try
         {
-            return (TypeInformation)Activator.CreateInstance(
-                typeof(TupleTypeInfo<>).MakeGenericType(t),
-                BindingFlags.CreateInstance | BindingFlags.DoNotWrapExceptions,
-                binder: null,
-                [fieldTypeInfos],
-                culture: null)!;
+            return Instantiate(typeof(TupleTypeInfo<>).MakeGenericType(t), fieldTypeInfos);
         }
         catch (ArgumentException e)
         {
@@ -216,30 +217,29 @@ public static class TypeExtractor
         }
     }
 
+    private static TypeInformation Instantiate(Type typeInfo, object fields) =>
+        (TypeInformation)Activator.CreateInstance(
+            typeInfo,
+            BindingFlags.CreateInstance | BindingFlags.DoNotWrapExceptions,
+            binder: null,
+            [fields],
+            culture: null)!;
+
     /// <summary>
-    /// Returns a public member with data that is not a field of the tuple, or null if there is none.
+    /// Whether a tuple class has public data besides the fields of the tuple. Such a class is a POJO.
     ///
-    /// <para>PORT NOTE: Java only considers public fields. In C#, auto-implemented properties are
-    /// the usual way to declare public data. Java's <c>transient</c> is <c>[NonSerialized]</c>. In
-    /// Java, a class with such a member is a POJO.</para>
+    /// <para>PORT NOTE: Java only considers public fields. In C#, properties are the usual way to
+    /// declare public data.</para>
     /// </summary>
-    private static MemberInfo? FindAdditionalMember(Type tupleType, int arity)
+    private static bool HasAdditionalMember(Type tupleType, int arity)
     {
-        IEnumerable<MemberInfo> fields = tupleType.GetFields(BindingFlags.Public | BindingFlags.Instance)
-            .Except(Enumerable.Range(0, arity).Select(pos => tupleType.GetField("F" + pos)!))
-            .Where(field => !field.IsDefined(typeof(NonSerializedAttribute)));
+        return GetFields(tupleType).Count(IsPublicData) > arity;
 
-        // includes the properties of base classes that a class hides or overrides
-        IEnumerable<MemberInfo> properties = GetTypeHierarchy(tupleType)
-            .SelectMany(type => type.GetProperties(
-                BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-            // an override of Tuple.Arity can be an auto-implemented property, too
-            .Where(property => property.GetMethod?.GetBaseDefinition().DeclaringType != typeof(Tuple))
-            .Where(property => property.DeclaringType!
-                .GetField($"<{property.Name}>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)
-                ?.IsDefined(typeof(NonSerializedAttribute)) == false);
-
-        return fields.Concat(properties).FirstOrDefault();
+        static bool IsPublicData(FieldInfo field) =>
+            field.IsPublic
+                || (PojoFieldUtils.GetProperty(field)?.GetAccessors() is [var accessor, ..]
+                    // an override of Tuple.Arity can be an auto-implemented property, too
+                    && accessor.GetBaseDefinition().DeclaringType != typeof(Tuple));
     }
 
     /// <summary>
@@ -260,6 +260,159 @@ public static class TypeExtractor
     }
 
     // --------------------------------------------------------------------------------------------
+    //  Create type information of POJOs
+    // --------------------------------------------------------------------------------------------
+
+    private static TypeInformation CreatePojoTypeInfo(Position position)
+    {
+        Type t = position.Type;
+        if (FindPojoProblem(t) is { } problem)
+        {
+            throw position.CreateException("It cannot be used as a POJO, because " + problem);
+        }
+
+        PojoField[] fields = GetFields(t)
+            .Select(field => new PojoField(field, CreatePojoFieldTypeInfo(field, position)))
+            .ToArray();
+        return Instantiate(typeof(PojoTypeInfo<>).MakeGenericType(t), fields);
+    }
+
+    /// <summary>
+    /// Returns why a class is not a POJO, or null if it is one.
+    ///
+    /// <para>PORT NOTE: a class with <c>readObject</c> or <c>writeObject</c> is not a POJO in Java.
+    /// Their counterparts in .NET are obsolete, so the port does not look for them.</para>
+    /// </summary>
+    private static string? FindPojoProblem(Type t)
+    {
+        if (!t.IsPublic && !t.IsNestedPublic)
+        {
+            return "the class is not public.";
+        }
+
+        // PORT NOTE: Java also rejects an abstract class whose parameterless constructor is not public,
+        // but that is the default in C#
+        ConstructorInfo? constructor = PojoFieldUtils.GetConstructor(t);
+        if (constructor is null && !t.IsAbstract)
+        {
+            return IsRecord(t)
+                ? "it has no public constructor whose parameters are all properties of the record."
+                : "it has no public parameterless constructor.";
+        }
+
+        FieldInfo[] fields = GetFields(t).ToArray();
+        if (fields.Length == 0)
+        {
+            return "it has no fields or properties with data.";
+        }
+        if (fields.Except(GetAllDeclaredFields(t, ignoreDuplicates: true)).FirstOrDefault() is { } duplicate)
+        {
+            return CreateDuplicateFieldMessage(duplicate, t);
+        }
+        ParameterInfo[] parameters = constructor?.GetParameters() ?? [];
+        return fields
+            .Where(field => !Array.Exists(parameters, parameter => PojoFieldUtils.IsSetBy(field, parameter)))
+            .Select(FindPojoFieldProblem)
+            .FirstOrDefault(problem => problem != null);
+    }
+
+    /// <summary>Returns why a field is not a valid POJO field, or null if it is one.</summary>
+    private static string? FindPojoFieldProblem(FieldInfo field)
+    {
+        if (field.IsPublic)
+        {
+            return null;
+        }
+        if (PojoFieldUtils.GetProperty(field) is not { } property)
+        {
+            return $"its field '{field.Name}' is neither public nor that of a property. Exclude it with"
+                + " [NonSerialized] if its value is not needed.";
+        }
+        string? missing = property.GetMethod is not { IsPublic: true } ? "getter"
+            : property.SetMethod is not { IsPublic: true } ? "setter"
+            : null;
+        return missing == null
+            ? null
+            : $"its property '{property.Name}' has no public {missing}. Exclude it with"
+                + " [field: NonSerialized] if its value is not needed.";
+    }
+
+    private static TypeInformation CreatePojoFieldTypeInfo(FieldInfo field, Position pojo)
+    {
+        Position position = Position.OfField(field.FieldType, PojoFieldUtils.GetName(field), pojo);
+        TypeInfoAttribute? attribute =
+            PojoFieldUtils.GetProperty(field)?.GetCustomAttribute<TypeInfoAttribute>()
+                ?? field.GetCustomAttribute<TypeInfoAttribute>();
+        return attribute == null
+            ? CreateTypeInfo(position)
+            : CreateTypeInfoFromFactory(attribute.Value, position.Type, position);
+    }
+
+    /// <summary>
+    /// Determine whether the given class is a record.
+    /// </summary>
+    /// <param name="type">class to check</param>
+    /// <returns>True if the class is a record</returns>
+    [PublicEvolving]
+    public static bool IsRecord(Type type) =>
+        type.IsClass && Array.Exists(type.GetMethods(), method => method.Name == "<Clone>$");
+
+    /// <summary>
+    /// Recursively determine all declared fields. This is required because
+    /// <see cref="Type.GetFields()"/> is not returning the private fields of base classes. Static fields
+    /// and those with <c>[NonSerialized]</c> are left out.
+    ///
+    /// <para>PORT NOTE: <c>[NonSerialized]</c> stands in for Java's <c>transient</c>. The name of a field
+    /// that holds the value of a property is that of the property.</para>
+    /// </summary>
+    /// <param name="type">class to be analyzed</param>
+    /// <param name="ignoreDuplicates">if true, in case of duplicate field names only the lowest one in a
+    /// hierarchy will be returned; throws an exception otherwise</param>
+    /// <returns>list of fields</returns>
+    [PublicEvolving]
+    public static List<FieldInfo> GetAllDeclaredFields(Type type, bool ignoreDuplicates)
+    {
+        var names = new HashSet<string>();
+        var result = new List<FieldInfo>();
+        foreach (FieldInfo field in GetFields(type))
+        {
+            if (names.Add(PojoFieldUtils.GetName(field)))
+            {
+                result.Add(field);
+            }
+            else if (!ignoreDuplicates)
+            {
+                throw new InvalidTypesException(CreateDuplicateFieldMessage(field, type));
+            }
+        }
+        return result;
+    }
+
+    private static string CreateDuplicateFieldMessage(FieldInfo field, Type type) =>
+        $"the field '{PojoFieldUtils.GetName(field)}' of {field.DeclaringType} is already contained in the"
+            + $" hierarchy of {type}. Please use unique field names through your class hierarchy.";
+
+    /// <summary>
+    /// Returns the field with the given name, or null if there is none.
+    /// </summary>
+    /// <param name="type">class to be analyzed</param>
+    /// <param name="name">name of the field or, if it holds the value of a property, of the
+    /// property</param>
+    [PublicEvolving]
+    public static FieldInfo? GetDeclaredField(Type type, string name) =>
+        GetAllDeclaredFields(type, ignoreDuplicates: true)
+            .Find(field => PojoFieldUtils.GetName(field) == name);
+
+    private static IEnumerable<FieldInfo> GetFields(Type type) =>
+        GetTypeHierarchy(type)
+            .SelectMany(declaringType => declaringType.GetFields(
+                BindingFlags.Instance
+                    | BindingFlags.Public
+                    | BindingFlags.NonPublic
+                    | BindingFlags.DeclaredOnly))
+            .Where(field => !field.IsDefined(typeof(NonSerializedAttribute)));
+
+    // --------------------------------------------------------------------------------------------
     //  Create type information with a factory
     // --------------------------------------------------------------------------------------------
 
@@ -271,14 +424,17 @@ public static class TypeExtractor
         {
             if (GetTypeInfoFactory(definingType) is { } factory)
             {
-                return InstantiateFactory(factory, position)
-                    .CreateTypeInfo(position.Type, CreateGenericParameters(definingType, position))
-                    ?? throw position.CreateException(
-                        "TypeInfoFactory returned invalid TypeInformation 'null'.");
+                return CreateTypeInfoFromFactory(factory, definingType, position);
             }
         }
         return null;
     }
+
+    private static TypeInformation CreateTypeInfoFromFactory(
+        Type factory, Type definingType, Position position) =>
+        InstantiateFactory(factory, position)
+            .CreateTypeInfo(position.Type, CreateGenericParameters(definingType, position))
+            ?? throw position.CreateException("TypeInfoFactory returned invalid TypeInformation 'null'.");
 
     /// <summary>Returns the class of the type information factory for a type, either registered or
     /// specified with an attribute. Returns null if there is none.</summary>
@@ -397,6 +553,11 @@ public static class TypeExtractor
     /// type.</param>
     private sealed record Position(Type Type, string Name = "", Position? Parent = null)
     {
+        /// <summary>The position of a field. If its type is <c>int?</c>, it has the type information of
+        /// <c>int</c>, as Java's <c>Integer</c>, which can be null.</summary>
+        public static Position OfField(Type type, string name, Position parent) =>
+            new(Nullable.GetUnderlyingType(type) ?? type, name, parent);
+
         public bool IsNestedInSameType => Ancestors.Any(ancestor => ancestor.Type == Type);
 
         private IEnumerable<Position> Ancestors

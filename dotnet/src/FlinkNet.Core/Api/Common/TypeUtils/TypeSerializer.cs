@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Reflection;
 using FlinkNet.Annotations;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
@@ -48,6 +49,16 @@ public abstract class TypeSerializer
     /// <summary>Creates a field of a tuple comparator, which deserializes the field at the given
     /// position of two records with this serializer.</summary>
     internal abstract SerializedFieldPair CreateFieldPair(int position);
+
+    /// <summary>Creates a field of a POJO serializer, which serializes the given field with this
+    /// serializer. The field is null if the POJO no longer has it.</summary>
+    internal abstract PojoFieldSerializer<TPojo> CreatePojoField<TPojo>(FieldInfo? field)
+        where TPojo : class;
+
+    /// <summary>Lets a POJO serializer serialize the objects of a subclass with this
+    /// serializer.</summary>
+    internal abstract PojoSubclassSerializer<TPojo> CreatePojoSubclass<TPojo>()
+        where TPojo : class;
 }
 
 /// <summary>
@@ -184,4 +195,10 @@ public abstract class TypeSerializer<T> : TypeSerializer
 
     internal sealed override SerializedFieldPair CreateFieldPair(int position) =>
         new SerializedFieldPair<T>(position, this);
+
+    internal sealed override PojoFieldSerializer<TPojo> CreatePojoField<TPojo>(FieldInfo? field) =>
+        new PojoFieldSerializer<TPojo, T>(field, this);
+
+    internal sealed override PojoSubclassSerializer<TPojo> CreatePojoSubclass<TPojo>() =>
+        new PojoSubclassSerializer<TPojo, T>(this);
 }

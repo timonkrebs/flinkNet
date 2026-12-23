@@ -55,9 +55,12 @@ public static class InstantiationUtil
     /// full assembly identities also resolve.
     /// </summary>
     /// <exception cref="IOException">If the type cannot be found in the current runtime.</exception>
-    public static Type ResolveTypeByName(IDataInputView input)
+    public static Type ResolveTypeByName(IDataInputView input) => ResolveTypeByName(input.ReadUTF());
+
+    /// <summary>Resolves a type name returned by <see cref="GetPortableTypeName"/>.</summary>
+    /// <exception cref="IOException">If the type cannot be found in the current runtime.</exception>
+    public static Type ResolveTypeByName(string typeName)
     {
-        string typeName = input.ReadUTF();
         try
         {
             return Type.GetType(typeName, throwOnError: true)!;
