@@ -156,4 +156,54 @@ public class TupleSerializerShapeTest
             () => outer.Serialize(new(1L, "a", new Tuple2<string, int?>("b", null)), output));
         Assert.Equal(1, nested.FieldPos);
     }
+
+    /// <summary>The mutable fields of a reused tuple are reused as well, also in nested
+    /// tuples.</summary>
+    [Fact]
+    public void TestFieldsOfAReusedTupleAreReused()
+    {
+        var inner = TupleSerializer<Tuple2<IntValue, string>>.ForFields(
+            IntValueSerializer.Instance, StringSerializer.Instance);
+        var serializer = TupleSerializer<Tuple2<Tuple2<IntValue, string>, long>>.ForFields(
+            inner, LongSerializer.Instance);
+        var source = Tuple2.Of(Tuple2.Of(new IntValue(5), "five"), 5L);
+        var output = new DataOutputSerializer(16);
+        serializer.Serialize(source, output);
+
+        AssertReused(reuse => serializer.Copy(source, reuse));
+        AssertReused(reuse =>
+            serializer.Deserialize(reuse, new DataInputDeserializer(output.GetCopyOfBuffer())));
+
+        void AssertReused(
+            Func<Tuple2<Tuple2<IntValue, string>, long>, Tuple2<Tuple2<IntValue, string>, long>> operation)
+        {
+            Tuple2<Tuple2<IntValue, string>, long> reuse = Tuple2.Of(Tuple2.Of(new IntValue(1), "one"), 1L);
+            Tuple2<IntValue, string>? nested = reuse.F0;
+            IntValue? value = nested!.F0;
+
+            Tuple2<Tuple2<IntValue, string>, long> result = operation(reuse);
+
+            Assert.Equal(source, result);
+            Assert.Same(reuse, result);
+            Assert.Same(nested, result.F0);
+            Assert.Same(value, result.F0!.F0);
+            Assert.NotSame(source.F0!.F0, value);
+        }
+    }
+
+    /// <summary>A tuple without field values, such as a new one, can be reused too.</summary>
+    [Fact]
+    public void TestReuseOfATupleWithNullFields()
+    {
+        var serializer = TupleSerializer<Tuple1<IntValue>>.ForFields(IntValueSerializer.Instance);
+        var source = Tuple1.Of(new IntValue(5));
+
+        Tuple1<IntValue> copy = serializer.Copy(source, new Tuple1<IntValue>());
+        Assert.Equal(source, copy);
+        Assert.NotSame(source.F0, copy.F0);
+
+        Assert.Equal(
+            source,
+            serializer.Deserialize(new Tuple1<IntValue>(), new DataInputDeserializer([0, 0, 0, 5])));
+    }
 }

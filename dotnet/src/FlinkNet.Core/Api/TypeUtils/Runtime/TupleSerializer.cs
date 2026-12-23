@@ -132,7 +132,7 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
 
         for (int i = 0; i < _arity; i++)
         {
-            object? copy = _fieldSerializers[i].Copy(from.GetField<object>(i));
+            object? copy = _fieldSerializers[i].Copy(from.GetField<object>(i), GetReusableField(reuse, i));
             reuse.SetField(copy, i);
         }
         return reuse;
@@ -196,10 +196,14 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
     {
         for (int i = 0; i < _arity; i++)
         {
-            reuse.SetField(_fieldSerializers[i].Deserialize(source), i);
+            reuse.SetField(_fieldSerializers[i].Deserialize(GetReusableField(reuse, i), source), i);
         }
         return reuse;
     }
+
+    // An immutable field cannot be reused, so there is no point in boxing it.
+    private object? GetReusableField(T reuse, int pos) =>
+        _fieldSerializers[pos].IsImmutableType ? null : reuse.GetField<object>(pos);
 
     public override void Copy(IDataInputView source, IDataOutputView target)
     {
@@ -286,7 +290,8 @@ public static class ObjectSerializerAdapter
         public override object? Copy(object? from) =>
             from is null && default(TField) is not null ? null : _inner.Copy((TField)from!);
 
-        public override object? Copy(object? from, object? reuse) => Copy(from);
+        public override object? Copy(object? from, object? reuse) =>
+            from is not null && reuse is TField reused ? _inner.Copy((TField)from, reused) : Copy(from);
 
         public override int Length => _inner.Length;
 
@@ -296,7 +301,7 @@ public static class ObjectSerializerAdapter
         public override object? Deserialize(IDataInputView source) => _inner.Deserialize(source);
 
         public override object? Deserialize(object? reuse, IDataInputView source) =>
-            Deserialize(source);
+            reuse is TField reused ? _inner.Deserialize(reused, source) : Deserialize(source);
 
         public override void Copy(IDataInputView source, IDataOutputView target) =>
             _inner.Copy(source, target);
