@@ -31,18 +31,31 @@ namespace FlinkNet.Configuration;
 /// standard yaml syntax.
 ///
 /// <para>PORT NOTE: Java builds on SnakeYAML Engine. The port parses with YamlDotNet's
-/// representation model (so the quoted-vs-plain distinction survives) and applies the YAML 1.2
+/// representation model (so the quoted-vs-plain distinction survives), with the line breaks of
+/// YAML 1.2 (<see cref="Yaml12Parser"/>), and applies the YAML 1.2
 /// core schema scalar resolution that SnakeYAML's <c>CoreSchema</c> provides; dumping is
 /// implemented directly to match SnakeYAML's flow/block output (including its single-quote
 /// preference). YamlDotNet error messages do not embed document snippets, so Java's
 /// sensitive-data sanitization wrapper is unnecessary.</para>
 ///
-/// <para>Known limitation: YamlDotNet takes the colon after a plain key for a part of the key if
-/// the last word of the key starts with an asterisk (<c>a *b: v</c>). Such keys have to be
-/// quoted.</para>
+/// <para>Known limitations of YamlDotNet:</para>
+/// <list type="bullet">
+///   <item><description>A plain key whose last word starts with an asterisk (<c>a *b: v</c>) has
+///   to be quoted, because the colon is taken for a part of the key.</description></item>
+///   <item><description>An explicit key in a flow collection needs its colon on the same line.
+///   Java writes keys of more than 128 characters on two lines.</description></item>
+///   <item><description>Double-quoted text and flow collections that continue on the next line
+///   have to be indented there, as YAML requires. Java also accepts them without
+///   indentation.</description></item>
+/// </list>
 /// </summary>
 public static partial class YamlParserUtils
 {
+    // The byte order mark has to be part of the encoding. Otherwise a StreamReader that finds one
+    // switches to its own UTF-8, which replaces invalid bytes.
+    private static readonly Encoding StrictUtf8 =
+        new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
+
     /// <summary>
     /// Loads the contents of the given YAML file into a map.
     /// </summary>
@@ -50,12 +63,12 @@ public static partial class YamlParserUtils
     /// <returns>a non-null map representing the YAML content. If the file is empty or only
     /// contains comments, an empty map is returned.</returns>
     /// <exception cref="FileNotFoundException">if the YAML file is not found.</exception>
-    /// <exception cref="YamlException">if the file cannot be parsed.</exception>
+    /// <exception cref="YamlException">if the file cannot be parsed or is not encoded in UTF-8 (or
+    /// in UTF-16 or UTF-32 with a byte order mark).</exception>
     /// <exception cref="IOException">if an I/O error occurs while reading from the file.</exception>
     public static IDictionary<string, object?> LoadYamlFile(string file)
     {
-        using StreamReader reader = File.OpenText(file);
-        object? root = LoadSingleDocument(reader);
+        object? root = LoadSingleDocument(ReadText(file));
         if (root is null)
         {
             return new Dictionary<string, object?>();
@@ -70,6 +83,19 @@ public static partial class YamlParserUtils
             result[Convert.ToString(entry.Key, CultureInfo.InvariantCulture)!] = entry.Value;
         }
         return result;
+    }
+
+    private static string ReadText(string file)
+    {
+        try
+        {
+            return File.ReadAllText(file, StrictUtf8);
+        }
+        catch (DecoderFallbackException e)
+        {
+            // replacing the bytes would change a value without anybody noticing
+            throw new YamlException($"The YAML file '{file}' is not encoded in UTF-8.", e);
+        }
     }
 
     /// <summary>
@@ -151,17 +177,18 @@ public static partial class YamlParserUtils
     /// <summary>Parses the given YAML string and casts the result to <typeparamref name="T"/>.</summary>
     public static T? ConvertToObject<T>(string value)
     {
-        object? root = LoadSingleDocument(new StringReader(value));
+        ArgumentNullException.ThrowIfNull(value);
+        object? root = LoadSingleDocument(value);
         return root is null ? default : (T?)root;
     }
 
     // Like snakeyaml-engine's single-document load (Load.loadFromString/InputStream): an empty
     // stream is null, and a second document, even an empty one, is an error rather than
     // silently dropped.
-    private static object? LoadSingleDocument(TextReader reader)
+    private static object? LoadSingleDocument(string text)
     {
         var stream = new YamlStream();
-        stream.Load(reader);
+        stream.Load(new Yaml12Parser(text));
         if (stream.Documents.Count > 1)
         {
             YamlNode second = stream.Documents[1].RootNode;

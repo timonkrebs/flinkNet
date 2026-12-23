@@ -18,6 +18,7 @@
 
 using System.Globalization;
 using System.Numerics;
+using System.Text;
 using FlinkNet.Configuration;
 using Xunit;
 using YamlDotNet.Core;
@@ -163,6 +164,103 @@ public class YamlParserUtilsTest : IDisposable
         // In YAML 1.2, the !!pairs, !!omap, !!set, !!timestamp and !!binary types are dropped.
         const string timestamp = "!!timestamp 2001-12-15T02:59:43.1Z";
         Assert.Throws<YamlException>(() => YamlParserUtils.ConvertToObject<object>(timestamp));
+    }
+
+    /// <summary>
+    /// U+0085, U+2028 and U+2029 are ordinary characters in YAML 1.2. They ended a line in YAML
+    /// 1.1 and still do in YamlDotNet, so that a file with one of them could not be loaded or a
+    /// value changed (outcomes verified with snakeyaml-engine 2.6, except where noted).
+    /// </summary>
+    [Theory]
+    [InlineData(0x85)]
+    [InlineData(0x2028)]
+    [InlineData(0x2029)]
+    public void TestLineBreaksOfYaml11AreOrdinaryCharacters(int lineBreak)
+    {
+        char c = (char)lineBreak;
+
+        AssertValue($"x{c}y", $"a: x{c}y");
+        AssertValue($"x{c}", $"a: x{c}");
+        AssertValue($"x{c}y", $"a: 'x{c}y'");
+        AssertValue($"x{c}y", $"a: \"x{c}y\"");
+        AssertValue($"x{c}y\n", $"a: |\n  x{c}y\n");
+        AssertValue($"x{c}y z", $"a: x{c}y\n  z\n");
+        AssertValue(new List<object?> { $"x{c}y", "z" }, $"a: [x{c}y, z]");
+        AssertValue(new Dictionary<object, object?> { { $"x{c}y", 1 } }, $"a:\n  x{c}y: 1\n");
+        AssertValue($"x{c}y", $"b: &anchor x{c}y\na: *anchor");
+
+        // in comments
+        AssertValue(1, $"# x{c}y\na: 1");
+        AssertValue(1, $"a: 1 # x {c} y");
+        AssertValue(1, $"a: 1\n# x{c}y");
+
+        // skipped at the start of a plain scalar
+        AssertValue(4, $"a: {c}4");
+        AssertValue(null, $"a: {c}");
+
+        // next to characters that the parser could mistake for them, as they are and escaped
+        AssertValue($"\ue000{c}\ue001\ue002{c}", $"a: \ue000{c}\ue001\ue002{c}");
+        AssertValue($"\ue000{c}\ue001\ue002", $"a: \"\\uE000{c}\\ue001\\U0000E002\"");
+        AssertValue("\ue000\ue001\ue002", "a: \"\\uE000\\ue001\\U0000e002\"");
+
+        // a long value that contains the codes of all private-use characters, but none of them
+        string codes = string.Concat(Enumerable.Range(0xE000, 0x1900).Select(code => $"{code:x4}"));
+        AssertValue($"{codes}{c}{codes}", $"a: {codes}{c}{codes}");
+
+        // kept after a space, where Java changes the text (see the PORT NOTE of Yaml12Parser)
+        AssertValue($"x {c} y", $"a: x {c} y");
+        AssertValue($"x {c} y", $"a: 'x {c} y'");
+
+        string confFile = Path.Combine(_tmpDir, "line-breaks.yaml");
+        File.WriteAllText(confFile, $"# pasted{c}comment\r\na: x{c}y\r\n");
+        Assert.Equal($"x{c}y", YamlParserUtils.LoadYamlFile(confFile)["a"]);
+
+        // they do not count as lines in the position of an error either
+        var duplicateKey = Assert.Throws<YamlException>(
+            () => YamlParserUtils.ConvertToObject<object>($"# x{c}y\na: 1\na: 2\n"));
+        Assert.Equal(3, duplicateKey.Start.Line);
+
+        static void AssertValue(object? expected, string yaml) =>
+            Assert.Equal(expected, YamlParserUtils.ConvertToObject<Dictionary<object, object?>>(yaml)!["a"]);
+    }
+
+    [Fact]
+    public void TestStandInsForLineBreaksOfYaml11()
+    {
+        const string three = "a\u2029b\u0085c\u2028";
+        Assert.Equal(three, YamlParserUtils.ConvertToObject<string>(three));
+
+        string all = string.Concat(Enumerable.Range(0xE000, 0x1900).Select(c => (char)c));
+        Assert.Equal(all, YamlParserUtils.ConvertToObject<string>(all));
+
+        // no character is left that the parser could use as a stand-in
+        Assert.Throws<YamlException>(() => YamlParserUtils.ConvertToObject<string>(all + '\u2028'));
+    }
+
+    /// <summary>
+    /// Java rejects a file with bytes that are not valid UTF-8. The port must not replace them
+    /// silently either, because that changes the value.
+    /// </summary>
+    [Fact]
+    public void TestLoadYamlFileChecksEncoding()
+    {
+        string confFile = Path.Combine(_tmpDir, "encoding.yaml");
+        const string yaml = "a: gr\u00fcn\n";
+
+        // UTF-8 with and without a byte order mark, and UTF-16, which needs one
+        foreach (Encoding encoding in
+            new[] { new UTF8Encoding(false), Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode })
+        {
+            File.WriteAllText(confFile, yaml, encoding);
+            Assert.Equal("gr\u00fcn", YamlParserUtils.LoadYamlFile(confFile)["a"]);
+        }
+
+        byte[] latin1 = Encoding.Latin1.GetBytes(yaml);
+        File.WriteAllBytes(confFile, latin1);
+        Assert.Throws<YamlException>(() => YamlParserUtils.LoadYamlFile(confFile));
+
+        File.WriteAllBytes(confFile, [.. Encoding.UTF8.GetPreamble(), .. latin1]);
+        Assert.Throws<YamlException>(() => YamlParserUtils.LoadYamlFile(confFile));
     }
 
     [Fact]
@@ -378,6 +476,8 @@ public class YamlParserUtilsTest : IDisposable
         const string s4 = "{k1: v1, k2: v2}";
         var map = new Dictionary<object, object?> { { "k1", "v1" }, { "k2", "v2" } };
         Assert.Equal(map, YamlParserUtils.ConvertToObject<Dictionary<object, object?>>(s4));
+
+        Assert.Throws<ArgumentNullException>(() => YamlParserUtils.ConvertToObject<object>(null!));
     }
 
     [Fact]
