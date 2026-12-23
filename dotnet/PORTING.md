@@ -278,8 +278,15 @@ has a native C# equivalent:
      (`Util.JavaPrimitives`: Java's `hashCode`, `Float/Double.compare`,
      canonical NaN bits; ordinal string order); the float/double
      serialized comparison keeps Java's IEEE-operator semantics.
-     Deferred: Date/BigInteger/... comparators, and composite
-     (tuple/array) comparators.
+     Deferred: Date/BigInteger/... comparators.
+   - ✅ composite comparators: `CompositeTypeComparator<T>` and
+     `TupleComparator<T>` (merged TupleComparatorBase/TupleComparator).
+     Java calls the comparators of the key fields with erased types;
+     the port reads each key with its own type (`TupleKey`), so keys
+     are not boxed. A null or missing key is a `NullKeyFieldException`
+     or `KeyFieldOutOfBoundsException` as in Java, but an error inside
+     the comparator of a field is not reported as one (PORT NOTE).
+     Deferred: array and pair comparators.
    - 🟨 Value types: the `IValue`/`ICopyableValue`/`IResettableValue`/
      `INormalizableKey` interfaces and all simple values
      (`BooleanValue`, `ByteValue` over `sbyte`, `CharValue`,
