@@ -25,18 +25,12 @@ namespace FlinkNet.Api.Common.TypeUtils.Base;
 
 /// <summary>
 /// Comparator for <c>string</c> values, ordered as Java's <c>String.compareTo</c>: ordinally by
-/// UTF-16 code unit, never by culture. The normalized key is an order-preserving variable-length
-/// encoding of the leading characters, so it is always only a prefix.
+/// UTF-16 code unit, never by culture. The normalized key encodes the leading characters, so it is
+/// always only a prefix.
 /// </summary>
 [Internal]
 public sealed class StringComparator : BasicTypeComparator<string>
 {
-    private const int HighBit = 0x1 << 7;
-
-    private const int HighBit2 = 0x1 << 13;
-
-    private const int HighBit2Mask = 0x3 << 6;
-
     public StringComparator(bool ascending)
         : base(ascending)
     {
@@ -66,42 +60,7 @@ public sealed class StringComparator : BasicTypeComparator<string>
     public override void PutNormalizedKey(string record, MemorySegment target, int offset, int numBytes)
     {
         ArgumentNullException.ThrowIfNull(record);
-        int limit = offset + numBytes;
-        int end = record.Length;
-        int pos = 0;
-
-        while (pos < end && offset < limit)
-        {
-            char c = record[pos++];
-            if (c < HighBit)
-            {
-                target.Put(offset++, (byte)c);
-            }
-            else if (c < HighBit2)
-            {
-                target.Put(offset++, unchecked((byte)((c >>> 7) | HighBit)));
-                if (offset < limit)
-                {
-                    target.Put(offset++, unchecked((byte)c));
-                }
-            }
-            else
-            {
-                target.Put(offset++, unchecked((byte)((c >>> 10) | HighBit2Mask)));
-                if (offset < limit)
-                {
-                    target.Put(offset++, unchecked((byte)(c >>> 2)));
-                }
-                if (offset < limit)
-                {
-                    target.Put(offset++, unchecked((byte)c));
-                }
-            }
-        }
-        while (offset < limit)
-        {
-            target.Put(offset++, 0);
-        }
+        NormalizedKeyUtil.PutStringNormalizedKey(record, target, offset, numBytes);
     }
 
     public override StringComparator Duplicate() => new(AscendingComparison);

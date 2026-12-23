@@ -34,128 +34,22 @@ public static class StringValue
 {
     private const int HighBit = 0x1 << 7;
 
-    private const int HighBit14 = 0x1 << 14;
-
-    private const int HighBit21 = 0x1 << 21;
-
-    private const int HighBit28 = 0x1 << 28;
-
     public static string? ReadString(IDataInputView input)
     {
         // the length we read is offset by one, because a length of zero indicates a null value
-        int len = input.ReadUnsignedByte();
-
-        if (len == 0)
-        {
-            return null;
-        }
-
-        if (len >= HighBit)
-        {
-            int shift = 7;
-            int curr;
-            len &= 0x7f;
-            while ((curr = input.ReadUnsignedByte()) >= HighBit)
-            {
-                len |= (curr & 0x7f) << shift;
-                shift += 7;
-            }
-            len |= curr << shift;
-        }
-
-        // subtract one for the null length
-        len -= 1;
-
-        char[] data = new char[len];
-
-        for (int i = 0; i < len; i++)
-        {
-            int c = input.ReadUnsignedByte();
-            if (c >= HighBit)
-            {
-                int shift = 7;
-                int curr;
-                c &= 0x7f;
-                while ((curr = input.ReadUnsignedByte()) >= HighBit)
-                {
-                    c |= (curr & 0x7f) << shift;
-                    shift += 7;
-                }
-                c |= curr << shift;
-            }
-            data[i] = (char)c;
-        }
-
-        return new string(data, 0, len);
+        int len = ReadVarInt(input);
+        return len == 0
+            ? null
+            : string.Create(len - 1, input, static (chars, source) => ReadChars(source, chars));
     }
 
     public static void WriteString(string? cs, IDataOutputView output)
     {
         if (cs != null)
         {
-            int strlen = cs.Length;
-
-            // the length we write is offset by one, because a length of zero indicates a null
-            // value
-            int lenToWrite = strlen + 1;
-            if (lenToWrite < 0)
-            {
-                throw new ArgumentException("CharSequence is too long.");
-            }
-
-            // string is prefixed by its variable length encoded size, which can take 1-5 bytes.
-            if (lenToWrite < HighBit)
-            {
-                output.Write((byte)lenToWrite);
-            }
-            else if (lenToWrite < HighBit14)
-            {
-                output.Write(lenToWrite | HighBit);
-                output.Write(lenToWrite >>> 7);
-            }
-            else if (lenToWrite < HighBit21)
-            {
-                output.Write(lenToWrite | HighBit);
-                output.Write((lenToWrite >>> 7) | HighBit);
-                output.Write(lenToWrite >>> 14);
-            }
-            else if (lenToWrite < HighBit28)
-            {
-                output.Write(lenToWrite | HighBit);
-                output.Write((lenToWrite >>> 7) | HighBit);
-                output.Write((lenToWrite >>> 14) | HighBit);
-                output.Write(lenToWrite >>> 21);
-            }
-            else
-            {
-                output.Write(lenToWrite | HighBit);
-                output.Write((lenToWrite >>> 7) | HighBit);
-                output.Write((lenToWrite >>> 14) | HighBit);
-                output.Write((lenToWrite >>> 21) | HighBit);
-                output.Write(lenToWrite >>> 28);
-            }
-
-            // write the char data, variable length encoded
-            for (int i = 0; i < strlen; i++)
-            {
-                int c = cs[i];
-
-                if (c < HighBit)
-                {
-                    output.Write(c);
-                }
-                else if (c < HighBit14)
-                {
-                    output.Write(c | HighBit);
-                    output.Write(c >>> 7);
-                }
-                else
-                {
-                    output.Write(c | HighBit);
-                    output.Write((c >>> 7) | HighBit);
-                    output.Write(c >>> 14);
-                }
-            }
+            // the length we write is offset by one, because a length of zero indicates a null value
+            WriteVarInt(cs.Length + 1, output);
+            WriteChars(cs, output);
         }
         else
         {
@@ -163,39 +57,86 @@ public static class StringValue
         }
     }
 
-    public static void CopyString(IDataInputView input, IDataOutputView output)
-    {
-        int len = input.ReadUnsignedByte();
-        output.WriteByte(len);
+    public static void CopyString(IDataInputView input, IDataOutputView output) =>
+        // note that the length is one larger than the actual length (length 0 is a null string,
+        // not a zero length string)
+        CopyChars(CopyVarInt(input, output) - 1, input, output);
 
-        if (len >= HighBit)
+    // --------------------------------------------------------------------------------------------
+    //  Lengths and chars are written in groups of 7 bits, the lowest first. The high bit of a byte
+    //  marks that another one follows.
+    // --------------------------------------------------------------------------------------------
+
+    private static int ReadVarInt(IDataInputView input)
+    {
+        int value = input.ReadUnsignedByte();
+        if (value >= HighBit)
         {
             int shift = 7;
             int curr;
-            len &= 0x7f;
+            value &= 0x7f;
+            while ((curr = input.ReadUnsignedByte()) >= HighBit)
+            {
+                value |= (curr & 0x7f) << shift;
+                shift += 7;
+            }
+            value |= curr << shift;
+        }
+        return value;
+    }
+
+    private static void ReadChars(IDataInputView input, Span<char> target)
+    {
+        for (int i = 0; i < target.Length; i++)
+        {
+            target[i] = (char)ReadVarInt(input);
+        }
+    }
+
+    private static void WriteVarInt(int value, IDataOutputView output)
+    {
+        while (value >= HighBit)
+        {
+            output.Write(value | HighBit);
+            value >>>= 7;
+        }
+        output.Write(value);
+    }
+
+    private static void WriteChars(ReadOnlySpan<char> chars, IDataOutputView output)
+    {
+        foreach (char c in chars)
+        {
+            WriteVarInt(c, output);
+        }
+    }
+
+    private static int CopyVarInt(IDataInputView input, IDataOutputView output)
+    {
+        int value = input.ReadUnsignedByte();
+        output.WriteByte(value);
+        if (value >= HighBit)
+        {
+            int shift = 7;
+            int curr;
+            value &= 0x7f;
             while ((curr = input.ReadUnsignedByte()) >= HighBit)
             {
                 output.WriteByte(curr);
-                len |= (curr & 0x7f) << shift;
+                value |= (curr & 0x7f) << shift;
                 shift += 7;
             }
             output.WriteByte(curr);
-            len |= curr << shift;
+            value |= curr << shift;
         }
+        return value;
+    }
 
-        // note that the length is one larger than the actual length (length 0 is a null string,
-        // not a zero length string)
-        len--;
-
-        for (int i = 0; i < len; i++)
+    private static void CopyChars(int count, IDataInputView input, IDataOutputView output)
+    {
+        for (int i = 0; i < count; i++)
         {
-            int c = input.ReadUnsignedByte();
-            output.WriteByte(c);
-            while (c >= HighBit)
-            {
-                c = input.ReadUnsignedByte();
-                output.WriteByte(c);
-            }
+            CopyVarInt(input, output);
         }
     }
 }

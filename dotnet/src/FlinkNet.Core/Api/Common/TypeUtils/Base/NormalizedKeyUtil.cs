@@ -23,9 +23,9 @@ namespace FlinkNet.Api.Common.TypeUtils.Base;
 
 /// <summary>
 /// Utilities related to <see cref="TypeComparator{T}"/>: they write the normalized keys of the
-/// primitive types, i.e. big-endian prefixes that compare byte-wise (as unsigned bytes) in the
-/// order of the values. A key shorter than the full width is the value's leading bytes, a longer
-/// one is padded with zeros, and a non-positive width writes nothing.
+/// primitive types and strings, i.e. big-endian prefixes that compare byte-wise (as unsigned
+/// bytes) in the order of the values. A key shorter than the full width is the value's leading
+/// bytes, a longer one is padded with zeros, and a non-positive width writes nothing.
 /// </summary>
 [Internal]
 public static class NormalizedKeyUtil
@@ -160,6 +160,54 @@ public static class NormalizedKeyUtil
                     target.Put(offset + i, 0);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Writes the normalized key of a string: an order-preserving encoding of its leading chars
+    /// with one to three bytes each, padded with zeros.
+    /// </summary>
+    public static void PutStringNormalizedKey(
+        ReadOnlySpan<char> value, MemorySegment target, int offset, int numBytes)
+    {
+        const int highBit = 0x1 << 7;
+        const int highBit2 = 0x1 << 13;
+        const int highBit2Mask = 0x3 << 6;
+
+        int limit = offset + numBytes;
+        int pos = 0;
+
+        while (pos < value.Length && offset < limit)
+        {
+            char c = value[pos++];
+            if (c < highBit)
+            {
+                target.Put(offset++, (byte)c);
+            }
+            else if (c < highBit2)
+            {
+                target.Put(offset++, unchecked((byte)((c >>> 7) | highBit)));
+                if (offset < limit)
+                {
+                    target.Put(offset++, unchecked((byte)c));
+                }
+            }
+            else
+            {
+                target.Put(offset++, unchecked((byte)((c >>> 10) | highBit2Mask)));
+                if (offset < limit)
+                {
+                    target.Put(offset++, unchecked((byte)(c >>> 2)));
+                }
+                if (offset < limit)
+                {
+                    target.Put(offset++, unchecked((byte)c));
+                }
+            }
+        }
+        while (offset < limit)
+        {
+            target.Put(offset++, 0);
         }
     }
 }
