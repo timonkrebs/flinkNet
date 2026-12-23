@@ -164,8 +164,8 @@ public static class TypeExtractor
         throw position.CreateException(
             Nullable.GetUnderlyingType(t) is { } underlyingType
                 ? $"Only a field of a tuple can be nullable. Use '{underlyingType}' instead."
-                : "Only basic types such as int and string, IValue types, tuples, and types with a"
-                    + " TypeInfoFactory are supported.");
+                : "Only basic types such as int and string, IValue types, tuples such as Tuple2, and"
+                    + " types with a TypeInfoFactory are supported.");
     }
 
     private static TypeInformation CreateTupleTypeInfo(Position position)

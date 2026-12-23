@@ -264,8 +264,8 @@ public class TypeExtractorTest
         {
             AssertUnsupported(
                 type,
-                $"type '{type}': Only basic types such as int and string, IValue types, tuples, and types"
-                    + " with a TypeInfoFactory are supported.");
+                $"type '{type}': Only basic types such as int and string, IValue types, tuples such as"
+                    + " Tuple2, and types with a TypeInfoFactory are supported.");
         }
     }
 
