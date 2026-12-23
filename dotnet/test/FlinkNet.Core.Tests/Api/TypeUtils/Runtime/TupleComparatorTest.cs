@@ -284,6 +284,7 @@ public class TupleComparatorTest
     [Theory]
     [InlineData(3)]
     [InlineData(-1)]
+    [InlineData(FlinkNet.Api.Tuples.Tuple.MaxArity)]
     public void TestMissingKeyField(int position)
     {
         TupleComparator<Tuple3<int?, string, long>> comparator = CreateComparator((position, Int()));
@@ -304,6 +305,40 @@ public class TupleComparatorTest
             Assert.Equal(
                 position, Assert.Throws<KeyFieldOutOfBoundsException>(operation).FieldNumber);
         }
+    }
+
+    /// <summary>A duplicate can be used by another thread, so it must not use the stateful serializers
+    /// of the original.</summary>
+    [Fact]
+    public void TestDuplicateHasItsOwnSerializers()
+    {
+        var serializer = new StatefulSerializer();
+        var original = new TupleComparator<Tuple1<int>>([0], [Int()], [serializer]);
+        TypeComparator<Tuple1<int>> duplicate = original.Duplicate();
+
+        Assert.True(duplicate.CompareSerialized(Input(1), Input(2)) < 0);
+        Assert.Equal(0, serializer.NumDeserialized);
+        Assert.True(original.CompareSerialized(Input(1), Input(2)) < 0);
+        Assert.Equal(2, serializer.NumDeserialized);
+
+        static IDataInputView Input(byte value) => new DataInputDeserializer([0, 0, 0, value]);
+    }
+
+    /// <summary>Serialized records can only be compared if there are serializers for all fields up to
+    /// the last key.</summary>
+    [Fact]
+    public void TestMissingSerializer()
+    {
+        var comparator = new TupleComparator<Tuple2<int, long>>(
+            [0, 1], [Int(), Long()], [IntSerializer.Instance]);
+
+        Assert.True(comparator.CompareSerialized(Input(1), Input(2)) < 0);
+        Assert.Equal(
+            1,
+            Assert.Throws<KeyFieldOutOfBoundsException>(
+                () => comparator.CompareSerialized(Input(1), Input(1))).FieldNumber);
+
+        static IDataInputView Input(byte value) => new DataInputDeserializer([0, 0, 0, value]);
     }
 
     // ------------------------------------------------------------------------
@@ -354,6 +389,43 @@ public class TupleComparatorTest
         TupleComparator<Tuple3<int?, string, long>> withoutReference = CreateComparator((1, String()));
         Assert.Throws<InvalidOperationException>(
             () => withoutReference.CompareToReference(withoutReference));
+    }
+
+    private sealed class StatefulSerializer : TypeSerializer<int>
+    {
+        public int NumDeserialized { get; private set; }
+
+        public override bool IsImmutableType => true;
+
+        public override TypeSerializer<int> Duplicate() => new StatefulSerializer();
+
+        public override int CreateInstance() => 0;
+
+        public override int Copy(int from) => from;
+
+        public override int Copy(int from, int reuse) => from;
+
+        public override int Length => 4;
+
+        public override void Serialize(int record, IDataOutputView target) => target.WriteInt(record);
+
+        public override int Deserialize(IDataInputView source)
+        {
+            NumDeserialized++;
+            return source.ReadInt();
+        }
+
+        public override int Deserialize(int reuse, IDataInputView source) => Deserialize(source);
+
+        public override void Copy(IDataInputView source, IDataOutputView target) =>
+            target.WriteInt(source.ReadInt());
+
+        public override bool Equals(object? obj) => obj is StatefulSerializer;
+
+        public override int GetHashCode() => 0;
+
+        public override TypeSerializerSnapshot<int> SnapshotConfiguration() =>
+            throw new NotSupportedException();
     }
 
     private sealed class FaultyComparator(int normalizeKeyLen) : BasicTypeComparator<int>(true)

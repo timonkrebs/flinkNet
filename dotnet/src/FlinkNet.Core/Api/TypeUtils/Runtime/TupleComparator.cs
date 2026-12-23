@@ -35,18 +35,18 @@ namespace FlinkNet.Api.TypeUtils.Runtime;
 /// <typeparam name="T">The tuple type.</typeparam>
 [Internal]
 public sealed class TupleComparator<T> : CompositeTypeComparator<T>
-    where T : Tuple
+    where T : Tuple, new()
 {
     // the key fields, in the order in which they are compared
-    private readonly TupleKey[] _keys;
+    private readonly TupleKey<T>[] _keys;
 
-    // serializers to deserialize the first n fields for comparison
-    private readonly TypeSerializer<object?>[] _serializers;
+    // the first n fields, to deserialize them for comparison
+    private readonly TupleFieldSerializer<T>[] _fields;
 
-    // cache for the deserialized field objects
-    private object?[]? _deserializedFields1;
+    // cache for the deserialized fields
+    private T? _deserializedFields1;
 
-    private object?[]? _deserializedFields2;
+    private T? _deserializedFields2;
 
     // the lengths of the leading keys that make up the normalized key
     private readonly int[] _normalizedKeyLengths;
@@ -67,8 +67,10 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
                 $"The number of key positions ({keyPositions.Length}) does not match the number of "
                     + $"comparators ({comparators.Length}).");
         }
-        _keys = comparators.Zip(keyPositions, (comparator, pos) => comparator.CreateTupleKey(pos)).ToArray();
-        _serializers = Array.ConvertAll(serializers, ObjectSerializerAdapter.Wrap);
+        _keys = comparators
+            .Zip(keyPositions, (comparator, pos) => comparator.CreateTupleKey<T>(pos))
+            .ToArray();
+        _fields = serializers.Select((serializer, pos) => serializer.CreateTupleField<T>(pos)).ToArray();
 
         // set up auxiliary fields for normalized key support
         var normalizedKeyLengths = new List<int>(comparators.Length);
@@ -117,8 +119,8 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
     private TupleComparator(TupleComparator<T> toClone)
     {
         _keys = Array.ConvertAll(
-            toClone._keys, key => key.Comparator.Duplicate().CreateTupleKey(key.Position));
-        _serializers = Array.ConvertAll(toClone._serializers, serializer => serializer.Duplicate());
+            toClone._keys, key => key.Comparator.Duplicate().CreateTupleKey<T>(key.Position));
+        _fields = Array.ConvertAll(toClone._fields, field => field.Duplicate());
 
         _normalizedKeyLengths = toClone._normalizedKeyLengths;
         _isNormalizedKeyIncomplete = toClone._isNormalizedKeyIncomplete;
@@ -132,7 +134,7 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
 
     public override void GetFlatComparator(List<TypeComparator> flatComparators)
     {
-        foreach (TupleKey key in _keys)
+        foreach (TupleKey<T> key in _keys)
         {
             flatComparators.AddRange(key.Comparator.GetFlatComparators());
         }
@@ -152,7 +154,7 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
 
     public override void SetReference(T toCompare)
     {
-        foreach (TupleKey key in _keys)
+        foreach (TupleKey<T> key in _keys)
         {
             key.SetReference(toCompare);
         }
@@ -160,7 +162,7 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
 
     public override bool EqualToReference(T candidate)
     {
-        foreach (TupleKey key in _keys)
+        foreach (TupleKey<T> key in _keys)
         {
             if (!key.EqualToReference(candidate))
             {
@@ -172,7 +174,7 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
 
     public override int CompareToReference(TypeComparator<T> referencedComparator)
     {
-        TupleKey[] otherKeys = ((TupleComparator<T>)referencedComparator)._keys;
+        TupleKey<T>[] otherKeys = ((TupleComparator<T>)referencedComparator)._keys;
         for (int i = 0; i < _keys.Length; i++)
         {
             int cmp = _keys[i].CompareToReference(otherKeys[i]);
@@ -186,7 +188,7 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
 
     public override int Compare(T first, T second)
     {
-        foreach (TupleKey key in _keys)
+        foreach (TupleKey<T> key in _keys)
         {
             int cmp = key.Compare(first, second);
             if (cmp != 0)
@@ -199,37 +201,28 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
 
     public override int CompareSerialized(IDataInputView firstSource, IDataInputView secondSource)
     {
-        object?[] firstFields = _deserializedFields1 ??= CreateFieldInstances();
-        object?[] secondFields = _deserializedFields2 ??= CreateFieldInstances();
+        T first = _deserializedFields1 ??= new T();
+        T second = _deserializedFields2 ??= new T();
 
-        for (int i = 0; i < _serializers.Length; i++)
+        foreach (TupleFieldSerializer<T> field in _fields)
         {
-            firstFields[i] = _serializers[i].Deserialize(firstFields[i], firstSource);
-            secondFields[i] = _serializers[i].Deserialize(secondFields[i], secondSource);
+            field.Deserialize(first, firstSource, reuse: true);
+            field.Deserialize(second, secondSource, reuse: true);
         }
 
-        foreach (TupleKey key in _keys)
+        foreach (TupleKey<T> key in _keys)
         {
-            int cmp = key.Comparator.UntypedCompare(
-                GetKey(firstFields, key.Position), GetKey(secondFields, key.Position));
+            if (key.Position >= _fields.Length)
+            {
+                throw new KeyFieldOutOfBoundsException(key.Position);
+            }
+            int cmp = key.Compare(first, second);
             if (cmp != 0)
             {
                 return cmp;
             }
         }
         return 0;
-    }
-
-    private object?[] CreateFieldInstances() =>
-        Array.ConvertAll(_serializers, serializer => serializer.CreateInstance());
-
-    private static object GetKey(object?[] fields, int position)
-    {
-        if ((uint)position >= (uint)fields.Length)
-        {
-            throw new KeyFieldOutOfBoundsException(position);
-        }
-        return fields[position] ?? throw new NullKeyFieldException(position);
     }
 
     public override bool SupportsNormalizedKey => _normalizedKeyLengths.Length > 0;
@@ -263,7 +256,7 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
     public override int ExtractKeys(object record, object?[] target, int index)
     {
         int localIndex = index;
-        foreach (TupleKey key in _keys)
+        foreach (TupleKey<T> key in _keys)
         {
             // unlike the methods above, this one accepts null keys
             object? field = ((Tuple)record).GetField<object>(key.Position);
