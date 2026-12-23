@@ -46,14 +46,23 @@ public interface ICompositeType
     /// <param name="result">The list into which all flat field descriptors are inserted.</param>
     void GetFlatFields(string fieldExpression, int offset, List<FlatFieldDescriptor> result);
 
-    /// <summary>Returns the type of the (nested) field at the given field expression position.
-    /// Wildcards are not allowed.</summary>
+    /// <summary>
+    /// Returns the type of the (nested) field at the given field expression position. Wildcards
+    /// are not allowed.
+    ///
+    /// <para>PORT NOTE: in Java, the caller chooses the type parameter of the result, and nothing
+    /// checks it. Here, the caller has to cast the result.</para>
+    /// </summary>
     /// <param name="fieldExpression">The field expression for the field of which the type is
     /// returned.</param>
     /// <returns>The type of the field at the given field expression.</returns>
     TypeInformation GetTypeAt(string fieldExpression);
 
-    /// <summary>Returns the type of the (unnested) field at the given field position.</summary>
+    /// <summary>
+    /// Returns the type of the (unnested) field at the given field position.
+    ///
+    /// <para>PORT NOTE: as above, the caller has to cast the result.</para>
+    /// </summary>
     /// <param name="pos">The position of the (unnested) field in this composite type.</param>
     /// <returns>The type of the field at the given position.</returns>
     TypeInformation GetTypeAt(int pos);
