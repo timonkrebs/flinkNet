@@ -39,6 +39,9 @@ internal abstract class PojoFieldSerializer<T>
     /// <summary>The field, or null if the POJO no longer has it.</summary>
     public abstract FieldInfo? Field { get; }
 
+    /// <summary>The name of the field, or null if the POJO no longer has it.</summary>
+    public string? Name => Field is null ? null : PojoFieldUtils.GetName(Field);
+
     public abstract TypeSerializer Serializer { get; }
 
     /// <summary>Returns itself if the serializer is not stateful.</summary>

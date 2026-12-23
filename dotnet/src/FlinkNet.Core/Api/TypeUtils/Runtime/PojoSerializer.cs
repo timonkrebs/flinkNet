@@ -435,24 +435,26 @@ public sealed class PojoSerializer<T> : TypeSerializer<T>
 
     // --------------------------------------------------------------------------------------------
 
+    /// <inheritdoc/>
+    /// <remarks>PORT NOTE: Java compares the serializers of the fields, but not the fields. A serializer that
+    /// has them in another order can thus be equal, although it writes other data.</remarks>
     public override bool Equals(object? obj) =>
         ReferenceEquals(obj, this)
             || (obj is PojoSerializer<T> other
-                && FieldSerializers.SequenceEqual(other.FieldSerializers)
+                && _fields.Select(field => (field.Name, field.Serializer))
+                    .SequenceEqual(other._fields.Select(field => (field.Name, field.Serializer)))
                 && _registeredSubclasses.Select(subclass => (subclass.Subclass, subclass.Serializer))
                     .SequenceEqual(
                         other._registeredSubclasses.Select(
                             subclass => (subclass.Subclass, subclass.Serializer))));
 
-    private IEnumerable<TypeSerializer> FieldSerializers => _fields.Select(field => field.Serializer);
-
     public override int GetHashCode()
     {
         var hash = default(HashCode);
         hash.Add(typeof(T));
-        foreach (TypeSerializer serializer in FieldSerializers)
+        foreach (PojoFieldSerializer<T> field in _fields)
         {
-            hash.Add(serializer);
+            hash.Add(field.Serializer);
         }
         foreach (PojoSubclassSerializer<T> subclass in _registeredSubclasses)
         {

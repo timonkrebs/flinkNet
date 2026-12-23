@@ -452,6 +452,12 @@ public class PojoSerializerTest : SerializerTestBase<PojoSerializerTest.TestUser
         Assert.NotEqual(serializer, CreateSerializer<Animal>(typeof(Dog), typeof(Cat)));
         Assert.NotEqual(
             CreateSerializer<Animal>(), CreatePojoSerializer<Animal>(("Id", IntSerializer.Instance)));
+        // the same serializers, but for other fields
+        Assert.NotEqual(
+            CreatePojoSerializer<Animal<int, int>>(
+                ("Extra1", IntSerializer.Instance), ("Extra2", IntSerializer.Instance)),
+            CreatePojoSerializer<Animal<int, int>>(
+                ("Extra2", IntSerializer.Instance), ("Extra1", IntSerializer.Instance)));
         Assert.False(serializer.Equals(CreateSerializer<Dog>()));
         Assert.False(serializer.Equals(null));
     }

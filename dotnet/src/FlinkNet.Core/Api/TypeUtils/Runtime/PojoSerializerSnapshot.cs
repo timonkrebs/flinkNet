@@ -83,9 +83,7 @@ public sealed class PojoSerializerSnapshot<T> : TypeSerializerSnapshot<T>
         foreach (PojoFieldSerializer<T> field in serializer.Fields)
         {
             // a restored serializer can have fields that the POJO no longer has
-            string name = field.Field is null
-                ? $"missing-field-at-{_fields.Count}"
-                : PojoFieldUtils.GetName(field.Field);
+            string name = field.Name ?? $"missing-field-at-{_fields.Count}";
             _fields.Put(name, field.Field, field.Serializer.UntypedSnapshotConfiguration());
         }
         PutSubclasses(serializer.RegisteredSubclasses, _registeredSubclasses);
@@ -190,8 +188,8 @@ public sealed class PojoSerializerSnapshot<T> : TypeSerializerSnapshot<T>
 
     /// <inheritdoc/>
     /// <remarks>
-    /// New and removed fields require a migration. The registered subclasses keep their tags, and new
-    /// ones are added after them.
+    /// New and removed fields require a migration. Otherwise, the fields keep their old order, and the
+    /// registered subclasses keep their tags. New subclasses are added after them.
     ///
     /// <para>PORT NOTE: Java continues to use the old serializer for the subclasses that were not
     /// registered, or are not registered any more. It never checks whether they have changed, so the
@@ -261,8 +259,13 @@ public sealed class PojoSerializerSnapshot<T> : TypeSerializerSnapshot<T>
             return TypeSerializerSchemaCompatibility<T>.CompatibleAfterMigration();
         }
 
+        // PORT NOTE: Java does not compare the order of the fields. PojoTypeInfo sorts them, but a serializer
+        // can also be created with another order, and would then read the values into the wrong fields.
+        IEnumerable<string> oldOrder = preexistingFields.Select(field => PojoFieldUtils.GetName(field.Key));
         IEnumerable<Type> oldTags = oldRegistrations.Select(subclass => subclass.Key);
-        if (oldTags.SequenceEqual(registrations.Take(oldRegistrations.Count).Select(subclass => subclass.Key))
+        if (oldOrder.SequenceEqual(_fields.Select(field => field.KeyName))
+            && oldTags.SequenceEqual(
+                registrations.Take(oldRegistrations.Count).Select(subclass => subclass.Key))
             && old._nonRegisteredSubclasses.Count == 0
             && fieldsResult.IsCompatibleAsIs()
             && registeredResult.IsCompatibleAsIs())

@@ -142,6 +142,22 @@ public class PojoSerializerSnapshotTest
         Assert.Same(reconfigured, serializer.Fields[1].Serializer);
     }
 
+    /// <summary><see cref="PojoTypeInfo{T}"/> sorts the fields, but a serializer can also be created with
+    /// another order.</summary>
+    [Fact]
+    public void TestResolveSchemaCompatibilityWithDifferentFieldOrder()
+    {
+        TestPojoField[] oldFields = [NameField, IdField, HeightField];
+        byte[] data = Write(CreateSerializer(oldFields), new TestPojo { Id = 1, Name = "a", Height = 2 });
+
+        TypeSerializerSchemaCompatibility<TestPojo> result =
+            Resolve(oldFields, [HeightField, IdField, NameField]);
+
+        Assert.True(result.IsCompatibleWithReconfiguredSerializer());
+        TestPojo pojo = Read(result.GetReconfiguredSerializer(), data);
+        Assert.Equal((1, "a", 2), (pojo.Id, pojo.Name, pojo.Height));
+    }
+
     /// <summary>The snapshot of another serializer for the same type.</summary>
     [Fact]
     public void TestResolveSchemaCompatibilityWithOtherSnapshot() =>
