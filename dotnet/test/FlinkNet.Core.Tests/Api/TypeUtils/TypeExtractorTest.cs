@@ -105,6 +105,31 @@ public class TypeExtractorTest
     }
 
     [Fact]
+    public void TestTupleWithPojo()
+    {
+        var expected = new TupleTypeInfo<Tuple2<long, CustomType>>(
+            BasicTypeInfo.LongTypeInfo,
+            Assert.IsType<PojoTypeInfo<CustomType>>(TypeInformation.Of<CustomType>()));
+
+        AssertTypeInfo(expected);
+        Assert.Equal(
+            expected,
+            TypeExtractor.GetForObject(
+                new Tuple2<long, CustomType>(1L, new CustomType { MyField1 = "Hello", MyField2 = 1 })));
+
+        AssertFlatField("f0", 0, typeof(long));
+        AssertFlatField("f1.MyField1", 1, typeof(string));
+        AssertFlatField("f1.MyField2", 2, typeof(int));
+
+        void AssertFlatField(string expression, int position, Type type)
+        {
+            FlatFieldDescriptor field = Assert.Single(expected.GetFlatFields(expression));
+            Assert.Equal(position, field.Position);
+            Assert.Equal(type, field.Type.TypeClass);
+        }
+    }
+
+    [Fact]
     public void TestValue()
     {
         AssertTypeInfo(ValueTypeInfo.StringValueTypeInfo);
@@ -353,6 +378,12 @@ public class TypeExtractorTest
         }
 
         public int MyField2 => F1;
+    }
+
+    public class CustomType
+    {
+        public string? MyField1;
+        public int MyField2;
     }
 
     private class LongKeyValue<V> : Tuple2<long, V>;

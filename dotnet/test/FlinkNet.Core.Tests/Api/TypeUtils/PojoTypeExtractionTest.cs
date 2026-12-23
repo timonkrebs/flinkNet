@@ -445,11 +445,16 @@ public class PojoTypeExtractionTest
     {
         PojoField[] fields = GetFields<PojoWithFactories>();
 
-        Assert.Equal(["Extra", "Field", "OwnField", "Property"], fields.Select(field => field.Name));
-        Assert.IsType<FactoryTypeInfo<int>>(fields[0].TypeInformation);
-        Assert.IsType<FactoryTypeInfo<string>>(fields[1].TypeInformation);
-        Assert.IsType<FactoryTypeInfo<TypeWithFactory>>(fields[2].TypeInformation);
-        Assert.IsType<FactoryTypeInfo<long>>(fields[3].TypeInformation);
+        Assert.Equal(
+            [
+                ("Extra", typeof(int), "Factory"),
+                ("Field", typeof(string), "Factory"),
+                ("OtherField", typeof(TypeWithFactory), "OtherFactory"),
+                ("OwnField", typeof(TypeWithFactory), "Factory"),
+                ("Property", typeof(long), "Factory"),
+            ],
+            fields.Select(
+                field => (field.Name, field.TypeInformation.TypeClass, field.TypeInformation.ToString())));
 
         AssertUnsupported(
             typeof(PojoWithWrongFactory),
@@ -974,6 +979,9 @@ public class PojoTypeExtractionTest
         [TypeInfo(typeof(Factory<>))]
         public string? Field;
 
+        [TypeInfo(typeof(OtherFactory))]
+        public TypeWithFactory? OtherField;
+
         public TypeWithFactory? OwnField;
 
         [TypeInfo(typeof(Factory<>))]
@@ -990,12 +998,19 @@ public class PojoTypeExtractionTest
     {
         public override TypeInformation<T> CreateTypeInfo(
             Type t, IReadOnlyDictionary<string, TypeInformation?> genericParameters) =>
-            new FactoryTypeInfo<T>();
+            new FactoryTypeInfo<T>("Factory");
     }
 
     private sealed class IntFactory : Factory<int>;
 
-    private sealed class FactoryTypeInfo<T> : TypeInformation<T>
+    private sealed class OtherFactory : TypeInfoFactory<TypeWithFactory>
+    {
+        public override TypeInformation<TypeWithFactory> CreateTypeInfo(
+            Type t, IReadOnlyDictionary<string, TypeInformation?> genericParameters) =>
+            new FactoryTypeInfo<TypeWithFactory>("OtherFactory");
+    }
+
+    private sealed class FactoryTypeInfo<T>(string factory) : TypeInformation<T>
     {
         public override bool IsBasicType => false;
 
@@ -1012,7 +1027,7 @@ public class PojoTypeExtractionTest
         public override TypeSerializer<T> CreateSerializer(ISerializerConfig config) =>
             throw new NotSupportedException();
 
-        public override string ToString() => "FactoryTypeInfo";
+        public override string ToString() => factory;
 
         public override bool Equals(object? obj) => obj is FactoryTypeInfo<T>;
 
