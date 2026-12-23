@@ -180,11 +180,7 @@ public static class TypeExtractor
         CheckForInstantiation(position);
 
         // the generic parameters of the immediate child of Tuple are the types of the fields
-        Type immediateChild = t;
-        while (immediateChild.BaseType != typeof(Tuple))
-        {
-            immediateChild = immediateChild.BaseType!;
-        }
+        Type immediateChild = GetTypeHierarchy(t).First(type => type.BaseType == typeof(Tuple));
         if (!immediateChild.IsGenericType && immediateChild != typeof(Tuple0))
         {
             throw position.CreateException(TupleWithoutGenerics);
@@ -269,9 +265,7 @@ public static class TypeExtractor
     /// Returns null if there is none.</summary>
     private static TypeInformation? CreateTypeInfoFromFactory(Position position)
     {
-        for (Type? definingType = position.Type;
-            definingType != null && definingType != typeof(object);
-            definingType = definingType.BaseType)
+        foreach (Type definingType in GetTypeHierarchy(position.Type))
         {
             if (GetTypeInfoFactory(definingType) is { } factory)
             {
@@ -299,16 +293,11 @@ public static class TypeExtractor
 
     /// <summary>Returns T of the base class TypeInfoFactory&lt;T&gt;, or null if the class is not a
     /// factory.</summary>
-    private static Type? GetTargetType(Type factory)
-    {
-        Type? type = factory;
-        while (type != null
-            && !(type.IsGenericType && type.GetGenericTypeDefinition() == typeof(TypeInfoFactory<>)))
-        {
-            type = type.BaseType;
-        }
-        return type?.GetGenericArguments()[0];
-    }
+    private static Type? GetTargetType(Type factory) =>
+        GetTypeHierarchy(factory)
+            .FirstOrDefault(
+                type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(TypeInfoFactory<>))
+            ?.GetGenericArguments()[0];
 
     private static TypeInfoFactory InstantiateFactory(Type factory, Position position)
     {
@@ -388,6 +377,15 @@ public static class TypeExtractor
     }
 
     // --------------------------------------------------------------------------------------------
+
+    /// <summary>Returns a type and its base classes, except for <c>object</c>.</summary>
+    private static IEnumerable<Type> GetTypeHierarchy(Type t)
+    {
+        for (Type? type = t; type != null && type != typeof(object); type = type.BaseType)
+        {
+            yield return type;
+        }
+    }
 
     /// <summary>A type to create type information for, and its position in the type that type
     /// information was requested for.</summary>
