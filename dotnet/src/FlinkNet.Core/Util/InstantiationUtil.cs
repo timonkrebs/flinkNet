@@ -70,6 +70,24 @@ public static class InstantiationUtil
     }
 
     /// <summary>
+    /// Reads a type name written by <see cref="WriteTypeName"/> and checks that it is the name of
+    /// the expected type. Snapshots of generic serializers use this for the type names that Java
+    /// restores its serializers from: here, the type is already known from the type parameter.
+    /// </summary>
+    /// <exception cref="IOException">If the name is that of another type, or if the type cannot be
+    /// found in the current runtime.</exception>
+    public static void CheckTypeName(IDataInputView input, Type expectedType)
+    {
+        Type type = ResolveTypeByName(input);
+        if (type != expectedType)
+        {
+            throw new IOException(
+                "The snapshot contains the type " + type + " instead of the expected type "
+                    + expectedType + ".");
+        }
+    }
+
+    /// <summary>
     /// Whether the exception is one of those that <see cref="Type.GetType(string, bool)"/> throws
     /// for a name that it cannot resolve (Java: <c>ClassNotFoundException</c>).
     /// </summary>

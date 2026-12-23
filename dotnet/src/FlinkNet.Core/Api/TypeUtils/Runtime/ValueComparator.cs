@@ -17,37 +17,38 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Core.Memory;
 using FlinkNet.Types;
 
-namespace FlinkNet.Api.Common.TypeUtils.Base;
+namespace FlinkNet.Api.TypeUtils.Runtime;
 
 /// <summary>
-/// Shared implementation of the comparators for mutable, copyable values. It compares with the
-/// value's own <c>CompareTo</c> and hashes with its <c>GetHashCode</c>. The reference is a
-/// private copy, so the caller may go on reusing the instance passed to
-/// <see cref="SetReference"/>.
+/// Comparator for all comparable <see cref="IValue"/> types. It compares with the value's own
+/// <c>CompareTo</c> and hashes with its <c>GetHashCode</c>. The reference is a private copy, so the
+/// caller may go on reusing the instance passed to <see cref="SetReference"/>.
 ///
-/// <para>PORT NOTE: Java repeats this code in every value comparator (<c>IntValueComparator</c>,
-/// <c>LongValueComparator</c>, ...) and once more generically in <c>CopyableValueComparator</c>.
-/// The port keeps the comparator classes, but shares one implementation.</para>
+/// <para>PORT NOTE: Java repeats this code in <c>CopyableValueComparator</c> and in the comparator
+/// of every standard value (<c>IntValueComparator</c>, <c>LongValueComparator</c>, ...). The port
+/// keeps these classes, but they inherit the code from this one.</para>
 /// </summary>
 /// <typeparam name="T">The value type.</typeparam>
 [Internal]
-public abstract class CopyableValueComparatorBase<T> : TypeComparator<T>
-    where T : class, IComparable<T>, ICopyableValue<T>, new()
+public class ValueComparator<T> : TypeComparator<T>
+    where T : class, IValue, IComparable<T>, new()
 {
-    private readonly T _reference = new();
+    // the two values that CompareSerialized reads, created on first use
+    private T? _first;
 
-    // the two values that CompareSerialized reads
-    private readonly T _first = new();
+    private T? _second;
 
-    private readonly T _second = new();
+    // copies the references, created on first use
+    private ValueSerializer<T>? _serializer;
 
     // For use by GetFlatComparators
     private readonly TypeComparator[] _comparators;
 
-    protected CopyableValueComparatorBase(bool ascending)
+    public ValueComparator(bool ascending)
     {
         AscendingComparison = ascending;
         _comparators = [this];
@@ -56,16 +57,20 @@ public abstract class CopyableValueComparatorBase<T> : TypeComparator<T>
     /// <summary>Whether this comparator orders ascending.</summary>
     protected bool AscendingComparison { get; }
 
+    /// <summary>The private copy of the reference, null if none has been set.</summary>
+    private protected T? Reference { get; set; }
+
     public override int Hash(T record) => record.GetHashCode();
 
-    public override void SetReference(T toCompare) => toCompare.CopyTo(_reference);
+    public override void SetReference(T toCompare) =>
+        Reference = (_serializer ??= new ValueSerializer<T>()).Copy(toCompare);
 
-    public override bool EqualToReference(T candidate) => candidate.Equals(_reference);
+    public override bool EqualToReference(T candidate) => candidate.Equals(Reference);
 
     public override int CompareToReference(TypeComparator<T> referencedComparator)
     {
-        T otherReference = ((CopyableValueComparatorBase<T>)referencedComparator)._reference;
-        int comp = otherReference.CompareTo(_reference);
+        T otherReference = RequireReference(((ValueComparator<T>)referencedComparator).Reference);
+        int comp = otherReference.CompareTo(RequireReference(Reference));
         return AscendingComparison ? comp : -comp;
     }
 
@@ -81,18 +86,22 @@ public abstract class CopyableValueComparatorBase<T> : TypeComparator<T>
     /// the reference stays as it was set.</remarks>
     public override int CompareSerialized(IDataInputView firstSource, IDataInputView secondSource)
     {
-        _first.Read(firstSource);
-        _second.Read(secondSource);
-        int comp = _first.CompareTo(_second);
+        T first = _first ??= new T();
+        T second = _second ??= new T();
+        first.Read(firstSource);
+        second.Read(secondSource);
+        int comp = first.CompareTo(second);
         return AscendingComparison ? comp : -comp;
     }
 
-    public override bool SupportsNormalizedKey => _reference is INormalizableKey<T>;
+    public override bool SupportsNormalizedKey =>
+        typeof(INormalizableKey<T>).IsAssignableFrom(typeof(T));
 
     // The casts below fail for values without a normalized key (FloatValue, DoubleValue), as in
     // Java; callers check SupportsNormalizedKey first.
 
-    public override int NormalizeKeyLen => ((INormalizableKey<T>)_reference).MaxNormalizedKeyLen;
+    public override int NormalizeKeyLen =>
+        ((INormalizableKey<T>)(Reference ?? (_first ??= new T()))).MaxNormalizedKeyLen;
 
     public override bool IsNormalizedKeyPrefixOnly(int keyBytes) => keyBytes < NormalizeKeyLen;
 
@@ -100,6 +109,8 @@ public abstract class CopyableValueComparatorBase<T> : TypeComparator<T>
         ((INormalizableKey<T>)record).CopyNormalizedKey(target, offset, numBytes);
 
     public override bool InvertNormalizedKey => !AscendingComparison;
+
+    public override TypeComparator<T> Duplicate() => new ValueComparator<T>(AscendingComparison);
 
     public override int ExtractKeys(object record, object?[] target, int index)
     {
@@ -120,4 +131,7 @@ public abstract class CopyableValueComparatorBase<T> : TypeComparator<T>
 
     public override T ReadWithKeyDenormalization(T reuse, IDataInputView source) =>
         throw new NotSupportedException();
+
+    private static T RequireReference(T? reference) =>
+        reference ?? throw new InvalidOperationException("No reference has been set.");
 }

@@ -32,9 +32,12 @@ namespace FlinkNet.Types;
 /// <para>The latter depends on whether the normalized key covers the entire key or is just a
 /// prefix of the key. A normalized key is considered a prefix, if its length is less than the
 /// maximal normalized key length.</para>
+///
+/// <para>PORT NOTE: the type parameter is contravariant like that of <see cref="IComparable{T}"/>,
+/// so that a subclass of a normalizable key is one itself. Java uses the raw type for this.</para>
 /// </summary>
 [Public]
-public interface INormalizableKey<T> : IComparable<T>
+public interface INormalizableKey<in T> : IComparable<T>
 {
     /// <summary>
     /// Gets the maximal length of normalized keys that the data type would produce to determine

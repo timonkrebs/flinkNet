@@ -17,13 +17,14 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Types;
 
 namespace FlinkNet.Api.Common.TypeUtils.Base;
 
 /// <summary>Specialized comparator for <see cref="LongValue"/>.</summary>
 [Internal]
-public class LongValueComparator : CopyableValueComparatorBase<LongValue>
+public class LongValueComparator : CopyableValueComparator<LongValue>
 {
     public LongValueComparator(bool ascending)
         : base(ascending)

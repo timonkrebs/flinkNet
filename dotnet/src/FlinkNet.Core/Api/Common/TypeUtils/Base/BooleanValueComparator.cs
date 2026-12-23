@@ -17,13 +17,14 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Types;
 
 namespace FlinkNet.Api.Common.TypeUtils.Base;
 
 /// <summary>Specialized comparator for <see cref="BooleanValue"/>.</summary>
 [Internal]
-public class BooleanValueComparator : CopyableValueComparatorBase<BooleanValue>
+public class BooleanValueComparator : CopyableValueComparator<BooleanValue>
 {
     public BooleanValueComparator(bool ascending)
         : base(ascending)

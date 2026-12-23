@@ -50,16 +50,8 @@ public sealed class GenericArraySerializerSnapshot<C>
     protected override void WriteOuterSnapshot(IDataOutputView output) =>
         InstantiationUtil.WriteTypeName(output, typeof(C));
 
-    protected override void ReadOuterSnapshot(int readOuterSnapshotVersion, IDataInputView input)
-    {
-        Type componentClass = InstantiationUtil.ResolveTypeByName(input);
-        if (componentClass != typeof(C))
-        {
-            throw new IOException(
-                "The array component class in the snapshot (" + componentClass
-                    + ") does not match the snapshot's component type " + typeof(C) + ".");
-        }
-    }
+    protected override void ReadOuterSnapshot(int readOuterSnapshotVersion, IDataInputView input) =>
+        InstantiationUtil.CheckTypeName(input, typeof(C));
 
     // both snapshots are validated against typeof(C), so equal snapshot types imply equal
     // component classes (Java compares the stored classes)

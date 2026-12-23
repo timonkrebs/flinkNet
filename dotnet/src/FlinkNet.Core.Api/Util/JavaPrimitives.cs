@@ -54,6 +54,12 @@ public static partial class JavaPrimitives
     public static int HashCode(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
+        return HashCode(value.AsSpan());
+    }
+
+    /// <summary>The hash of a string with the given chars, see <see cref="HashCode(string)"/>.</summary>
+    public static int HashCode(ReadOnlySpan<char> value)
+    {
         int hash = 0;
         foreach (char c in value)
         {

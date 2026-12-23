@@ -24,9 +24,6 @@ namespace FlinkNet.Tests.Types;
 /// <summary>
 /// Tests for the <see cref="ICopyableValue{T}"/> implementations (port of Flink's
 /// <c>CopyableValueTest</c>).
-///
-/// <para>PORT NOTE: the mutable <c>StringValue</c> class is not ported yet, so its cases are
-/// left out.</para>
 /// </summary>
 public class CopyableValueTest
 {
@@ -44,6 +41,7 @@ public class CopyableValueTest
             new LongValue(42L).Copy(), new LongValue(42L),
             new NullValue().Copy(), new NullValue(),
             new ShortValue(42).Copy(), new ShortValue(42),
+            new StringValue("QED").Copy(), new StringValue("QED"),
         ];
 
         for (int i = 0; i < valueTypes.Length; i += 2)
@@ -99,5 +97,10 @@ public class CopyableValueTest
         var shortTo = new ShortValue(127);
         shortFrom.CopyTo(shortTo);
         Assert.Equal(shortFrom, shortTo);
+
+        var stringFrom = new StringValue("2305843009213693951");
+        var stringTo = new StringValue("618970019642690137449562111");
+        stringFrom.CopyTo(stringTo);
+        Assert.Equal(stringFrom, stringTo);
     }
 }

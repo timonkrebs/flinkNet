@@ -21,13 +21,27 @@ using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
+using FlinkNet.Tests.Api.Common.TypeUtils;
 using Xunit;
 
 namespace FlinkNet.Tests.Api.Common.TypeInfo;
 
 /// <summary>Tests for <see cref="BasicTypeInfo"/>.</summary>
-public class BasicTypeInfoTest
+public class BasicTypeInfoTest : TypeInformationTestBase
 {
+    protected override TypeInformation[] GetTestData() =>
+    [
+        BasicTypeInfo.StringTypeInfo,
+        BasicTypeInfo.BooleanTypeInfo,
+        BasicTypeInfo.ByteTypeInfo,
+        BasicTypeInfo.ShortTypeInfo,
+        BasicTypeInfo.IntTypeInfo,
+        BasicTypeInfo.LongTypeInfo,
+        BasicTypeInfo.FloatTypeInfo,
+        BasicTypeInfo.DoubleTypeInfo,
+        BasicTypeInfo.CharTypeInfo,
+    ];
+
     [Fact]
     public void TestProperties()
     {

@@ -390,6 +390,11 @@ public abstract class ComparatorTestBase<T>
             int insertedKeys = comparator.ExtractKeys(value!, extractedKeys, 0);
             Assert.Equal(comparators.Length, insertedKeys);
 
+            // the caller decides where the keys go (not tested in Java)
+            object?[] shiftedKeys = new object?[comparators.Length + 1];
+            Assert.Equal(insertedKeys, comparator.ExtractKeys(value!, shiftedKeys, 1));
+            Assert.Equal([null, .. extractedKeys], shiftedKeys);
+
             for (int i = 0; i < insertedKeys; i++)
             {
                 // check if some keys are null, although this is not supported

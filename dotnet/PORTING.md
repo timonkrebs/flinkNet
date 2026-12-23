@@ -73,6 +73,7 @@ dotnet test
 | `org.apache.flink.api.connector.dsv2`     | `FlinkNet.Api.Connector.DsV2`     |
 | `org.apache.flink.api.java.functions`     | `FlinkNet.Api.Functions`          |
 | `org.apache.flink.api.java.tuple`         | `FlinkNet.Api.Tuples`             |
+| `org.apache.flink.api.java.typeutils`     | `FlinkNet.Api.TypeUtils`          |
 | `org.apache.flink.api.java.typeutils.runtime` | `FlinkNet.Api.TypeUtils.Runtime` |
 | `org.apache.flink.configuration`          | `FlinkNet.Configuration`          |
 | `org.apache.flink.datastream.api[.*]`     | `FlinkNet.DataStream.Api[.*]`     |
@@ -280,22 +281,33 @@ has a native C# equivalent:
      Deferred: Date/BigInteger/... comparators, and composite
      (tuple/array) comparators.
    - 🟨 Value types: the `IValue`/`ICopyableValue`/`IResettableValue`/
-     `INormalizableKey` interfaces and all primitive values
+     `INormalizableKey` interfaces and all simple values
      (`BooleanValue`, `ByteValue` over `sbyte`, `CharValue`,
      `ShortValue`, `IntValue`, `LongValue`, `FloatValue`,
-     `DoubleValue`, `NullValue`), incl. normalized-key writing on
-     MemorySegment. Float/Double values keep Java's split semantics
-     (IEEE `CompareTo`, bit-based `Equals`/hash) and print like
-     `Double.toString` (`JavaPrimitives.ToString`). Each value has its
-     serializer and snapshot (`IntValueSerializer`, ...), with the wire
-     format of the primitive; a `NullValue` takes no bytes. Each also
-     has its comparator (`IntValueComparator`, ...), all on one shared
-     `CopyableValueComparatorBase`, whose `CompareSerialized` does not
-     overwrite the reference as Java's does (PORT NOTE). Deferred: the
-     full mutable `StringValue` class (the static varint string I/O is
-     ported) with its serializer and comparator, `ListValue`/
-     `MapValue`, `Record`, and `ValueTypeInfo` with the generic
-     serializers and comparators (`CopyableValue*`, `Value*`).
+     `DoubleValue`, `StringValue`, `NullValue`), incl. normalized-key
+     writing on MemorySegment. Float/Double values keep Java's split
+     semantics (IEEE `CompareTo`, bit-based `Equals`/hash) and print
+     like `Double.toString` (`JavaPrimitives.ToString`). `StringValue`
+     takes strings and StringValues where Java takes a `CharSequence`,
+     and does not copy Java's bugs in `append`, `setLength` and
+     `substring` (wrong position, stale hash, characters of an earlier
+     value; PORT NOTEs). Each value has its serializer and snapshot
+     (`IntValueSerializer`, ...), with the wire format of the
+     primitive; a `NullValue` takes no bytes, and a `StringValue`
+     cannot be null, so it writes its length without an offset. Each
+     also has its comparator (`IntValueComparator`, ...). Custom
+     values use `CopyableValueSerializer`/`CopyableValueComparator` if
+     they are an `ICopyableValue`, else `ValueSerializer`/
+     `ValueComparator`; their snapshots persist the type name
+     (`GenericTypeSerializerSnapshot`). `ValueSerializer` copies a
+     value by writing and reading it, as there is no Kryo, so a copy
+     lacks fields that the value does not write (PORT NOTE). All
+     comparators inherit the code of `ValueComparator`, whose
+     `CompareSerialized` does not overwrite the reference as Java's
+     does (PORT NOTE). `ValueTypeInfo<T>` selects the serializer and
+     the comparator for a value; a subclass of a standard value gets
+     those of a custom value, where Java's selection does not work
+     (PORT NOTE). Deferred: `ListValue`/`MapValue` and `Record`.
    - ✅ execution config: `ExecutionConfig` with its
      `GlobalJobParameters` (which `Configuration` extends, as in Java),
      `ISerializerConfig`/`SerializerConfigImpl`, `TypeInfoFactory`, and
@@ -311,9 +323,9 @@ has a native C# equivalent:
      (`Example.Event, Example`). Deferred: `archive()` (feeds the web
      UI), and calling the registered factories (with `TypeExtractor`).
      The closure cleaner has no counterpart; its option has no effect.
-   - ⬜ next slices: type information for Value types, tuples and POJOs
-     on top of `ExecutionConfig`, the other options of the option
-     classes as their subsystems are ported,
+   - ⬜ next slices: type information for tuples and POJOs on top of
+     `ExecutionConfig`, the other options of the option classes as
+     their subsystems are ported,
      `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a
      C# pattern for the erased/raw `ConfigOption` type), remaining
      Value types.

@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Types;
 
 namespace FlinkNet.Api.Common.TypeUtils.Base;
@@ -24,7 +25,7 @@ namespace FlinkNet.Api.Common.TypeUtils.Base;
 /// <summary>Specialized comparator for <see cref="FloatValue"/>. It has no normalized
 /// key, and <see cref="FloatValue.CompareTo"/> uses the IEEE operators.</summary>
 [Internal]
-public class FloatValueComparator : CopyableValueComparatorBase<FloatValue>
+public class FloatValueComparator : CopyableValueComparator<FloatValue>
 {
     public FloatValueComparator(bool ascending)
         : base(ascending)
