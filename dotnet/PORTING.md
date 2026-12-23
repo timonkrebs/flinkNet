@@ -266,11 +266,8 @@ has a native C# equivalent:
      `TypeSerializerSnapshotSerializationUtil` (proxy on
      `VersionedIOReadableWritable`). Snapshot classes for all nine
      basic serializers, `ListSerializerSnapshot`,
-     `MapSerializerSnapshot`, and `TupleSerializerSnapshot` (nested
-     serializers are the unwrapped field serializers; object-boxing
-     adapters also snapshot themselves, delegating to the inner
-     serializer, for composites that do not unwrap). Persisted class
-     names are portable CLR type names (`InstantiationUtil`: simple
+     `MapSerializerSnapshot`, and `TupleSerializerSnapshot`. Persisted
+     class names are portable CLR type names (`InstantiationUtil`: simple
      assembly names, no version/culture/key token, recursive over
      generic arguments), so snapshots survive assembly and runtime
      upgrades and rollbacks; streams are structurally identical to

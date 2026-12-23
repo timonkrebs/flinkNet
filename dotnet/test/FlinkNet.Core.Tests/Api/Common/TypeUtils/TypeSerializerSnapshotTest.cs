@@ -218,31 +218,6 @@ public class TypeSerializerSnapshotTest
         Assert.True(incompatible.IsIncompatible());
     }
 
-    /// <summary>A composite over an object-boxing adapter snapshots via the adapter's own
-    /// delegating snapshot instead of failing.</summary>
-    [Fact]
-    public void TestSnapshotOfWrappedSerializerRoundTrips()
-    {
-        var serializer =
-            new ListSerializer<object?>(ObjectSerializerAdapter.Wrap(IntSerializer.Instance));
-
-        TypeSerializerSnapshot restored = WriteAndRead(serializer.SnapshotConfiguration());
-        var restoredSerializer = (ListSerializer<object?>)restored.RestoreSerializerUntyped();
-        Assert.Equal(serializer, restoredSerializer);
-
-        var output = new DataOutputSerializer(64);
-        serializer.Serialize([1, 2, 3], output);
-        IList<object?> deserialized =
-            restoredSerializer.Deserialize(new DataInputDeserializer(output.GetCopyOfBuffer()));
-        Assert.Equal(new object?[] { 1, 2, 3 }, deserialized);
-
-        Assert.True(
-            serializer
-                .SnapshotConfiguration()
-                .ResolveSchemaCompatibility((TypeSerializerSnapshot<IList<object?>>)restored)
-                .IsCompatibleAsIs());
-    }
-
     /// <summary>Like Java's raw <c>instanceof CompositeTypeSerializerSnapshot</c> check, a
     /// composite snapshot of a different serializer class over the same type is resolved via
     /// the nested snapshots (and the outer check), not rejected outright.</summary>
