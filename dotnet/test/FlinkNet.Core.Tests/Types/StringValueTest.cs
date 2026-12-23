@@ -57,8 +57,8 @@ public class StringValueTest
         Assert.Equal("an", value.GetValue());
         value.SetValue("characters".AsSpan(1, 4));
         Assert.Equal("hara", value.GetValue());
-        value.SetValue("characters".ToCharArray(), 5, 5);
-        Assert.Equal("cters", value.GetValue());
+        value.SetValue("characters".ToCharArray(), 5, 3);
+        Assert.Equal("cte", value.GetValue());
         value.SetValue("", 0, 0);
         Assert.Equal("", value.GetValue());
     }
@@ -260,6 +260,16 @@ public class StringValueTest
         Assert.Equal(96354, new StringValue("abc").GetHashCode());
         Assert.Equal(27236, new StringValue("\u00e9\u4e2d").GetHashCode());
         Assert.Equal(-1603267905, new StringValue("Lorem Ipsum Dolor Omit Longer").GetHashCode());
+    }
+
+    [Fact]
+    public void TestDifferentStringsWithTheSameHash()
+    {
+        var first = new StringValue("Aa");
+        var second = new StringValue("BB");
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
+        // not Assert.NotEqual, which would call CompareTo
+        Assert.False(first.Equals(second));
     }
 
     /// <summary>The hash is cached, so every change has to reset it. Java forgets this when it

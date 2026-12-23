@@ -79,6 +79,15 @@ public class ValueSerializerTest : ValueSerializerTestBase<StringValue>
         Assert.Equal(6, serializer.Copy(new PartlyWrittenValue { Written = 6 }).Written);
     }
 
+    /// <summary>The buffer for copying is longer than the value, but what follows the value does
+    /// not belong to it.</summary>
+    [Fact]
+    public void TestCopyOfAValueThatReadsMoreThanItWrites()
+    {
+        var serializer = new ValueSerializer<GreedyValue>();
+        Assert.Throws<EndOfStreamException>(() => serializer.Copy(new GreedyValue()));
+    }
+
     /// <summary>The serializer has state for copying, so threads need their own one.</summary>
     [Fact]
     public void TestDuplicateIsANewSerializer()
@@ -116,5 +125,12 @@ public class ValueSerializerTest : ValueSerializerTestBase<StringValue>
         }
 
         public void Read(IDataInputView input) => Written = input.ReadInt();
+    }
+
+    private sealed class GreedyValue : IValue
+    {
+        public void Write(IDataOutputView output) => output.WriteInt(1);
+
+        public void Read(IDataInputView input) => input.ReadLong();
     }
 }

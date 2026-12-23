@@ -52,11 +52,10 @@ public sealed class ValueSerializer<T> : TypeSerializer<T>
 
     public override T CreateInstance() => new();
 
+    public override T Copy(T from) => Copy(from, CreateInstance());
+
     /// <inheritdoc/>
     /// <remarks>Null stays null, as with Kryo.</remarks>
-    public override T Copy(T from) => from is null ? from! : Copy(from, CreateInstance());
-
-    /// <inheritdoc cref="Copy(T)"/>
     public override T Copy(T from, T reuse)
     {
         if (from is null)
