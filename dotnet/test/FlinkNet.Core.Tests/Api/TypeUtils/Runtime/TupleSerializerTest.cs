@@ -27,6 +27,27 @@ using Xunit;
 
 namespace FlinkNet.Tests.Api.TypeUtils.Runtime;
 
+/// <summary>A test for the <see cref="Tuple0Serializer"/>.</summary>
+public class Tuple0SerializerTest : SerializerTestBase<Tuple0>
+{
+    protected override TypeSerializer<Tuple0> CreateSerializer() => Tuple0Serializer.Instance;
+
+    protected override int ExpectedLength => 1;
+
+    protected override Tuple0[] GetTestData() => [Tuple0.Instance, Tuple0.Instance, Tuple0.Instance];
+
+    [Fact]
+    public void TestSerializedFormat()
+    {
+        var output = new DataOutputSerializer(16);
+
+        Tuple0Serializer.Instance.Serialize(Tuple0.Instance, output);
+
+        Assert.Equal(new byte[] { 42 }, output.GetCopyOfBuffer());
+        Assert.Throws<ArgumentNullException>(() => Tuple0Serializer.Instance.Serialize(null!, output));
+    }
+}
+
 /// <summary>A test for the <see cref="TupleSerializer{T}"/> with two fields.</summary>
 public class Tuple2SerializerTest : SerializerTestBase<Tuple2<int, string>>
 {

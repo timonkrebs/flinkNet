@@ -34,7 +34,7 @@ namespace FlinkNet.Api.TypeUtils.Runtime;
 /// </summary>
 /// <typeparam name="T">The tuple type.</typeparam>
 [Internal]
-public sealed class TupleSerializer<T> : TypeSerializer<T>
+public class TupleSerializer<T> : TypeSerializer<T>
     where T : Tuple, new()
 {
     private readonly TypeSerializer<object?>[] _fieldSerializers;
@@ -43,7 +43,7 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
 
     private int _length = -2;
 
-    private TupleSerializer(TypeSerializer<object?>[] fieldSerializers)
+    private protected TupleSerializer(TypeSerializer<object?>[] fieldSerializers)
     {
         ArgumentNullException.ThrowIfNull(fieldSerializers);
         _fieldSerializers = fieldSerializers;
@@ -75,7 +75,7 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
 
     public override bool IsImmutableType => false;
 
-    public override TypeSerializer<T> Duplicate()
+    public override TupleSerializer<T> Duplicate()
     {
         bool stateful = false;
         var duplicateFieldSerializers = new TypeSerializer<object?>[_fieldSerializers.Length];
