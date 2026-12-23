@@ -135,7 +135,9 @@ public static class TypeExtractor
                     : "Its generic parameters are not specified.");
         }
 
-        // PORT NOTE: Java fails with a StackOverflowError, which would end the process in .NET
+        // PORT NOTE: Java fails with a StackOverflowError, which would end the process in .NET.
+        // Types that get larger and larger need no check, because the runtime does not load such
+        // classes, for example Growing<T> : Tuple1<Growing<List<T>>>.
         if (position.IsNestedInSameType)
         {
             throw position.CreateException("The type contains itself.");
