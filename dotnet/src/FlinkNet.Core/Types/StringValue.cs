@@ -368,9 +368,10 @@ public class StringValue
     {
         int len = ReadVarInt(input);
         EnsureSize(len);
-        ReadChars(input, _value.AsSpan(0, len));
+        // before reading the characters, which can fail after some of them
         _len = len;
         _hashCode = 0;
+        ReadChars(input, _value.AsSpan(0, len));
     }
 
     public void Write(IDataOutputView output)

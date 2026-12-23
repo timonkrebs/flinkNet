@@ -272,6 +272,22 @@ public class StringValueTest
         Assert.False(first.Equals(second));
     }
 
+    /// <summary>A read that fails after some of the characters has changed the string, so it has
+    /// to reset the hash as well. The new length is the one that was read, as in Java.</summary>
+    [Fact]
+    public void TestHashAfterAFailedRead()
+    {
+        var value = new StringValue("abc");
+        _ = value.GetHashCode();
+
+        // announces five characters, but contains only two
+        var input = new DataInputDeserializer([5, (byte)'x', (byte)'y']);
+        Assert.Throws<EndOfStreamException>(() => value.Read(input));
+
+        Assert.Equal("xy\0\0\0", value.GetValue());
+        Assert.Equal(new StringValue(value).GetHashCode(), value.GetHashCode());
+    }
+
     /// <summary>The hash is cached, so every change has to reset it. Java forgets this when it
     /// appends to the string or shortens it.</summary>
     [Fact]
