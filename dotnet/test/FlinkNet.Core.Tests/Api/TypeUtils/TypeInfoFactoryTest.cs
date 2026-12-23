@@ -191,6 +191,17 @@ public class TypeInfoFactoryTest
     }
 
     [Fact]
+    public void TestFactoryForArray()
+    {
+        // there is no type information for the arrays yet
+        Assert.Equal("ArrayOption`1(T=null)", Extract<ArrayOption<int[]>>());
+        Assert.Equal("ArrayOption`1(T=null)", Extract<ArrayOption<string[][]>>());
+
+        AssertInvalid<ArrayOption<int>>("Its TypeInfoFactory ");
+        AssertInvalid<ArrayOption<int[,]>>("Its TypeInfoFactory ");
+    }
+
+    [Fact]
     public void TestInvalidFactory()
     {
         AssertInvalid<WithoutFactory>("TypeInfo attribute does not specify a valid TypeInfoFactory.");
@@ -393,6 +404,17 @@ public class TypeInfoFactoryTest
         public override TypeInformation<Edge<T, T>> CreateTypeInfo(
             Type t, IReadOnlyDictionary<string, TypeInformation?> genericParameters) =>
             new TestTypeInfo<Edge<T, T>>("", t, genericParameters);
+    }
+
+    [TypeInfo(typeof(ArrayOptionFactory<>))]
+    private sealed class ArrayOption<T>;
+
+    /// <summary>Only supports options of arrays.</summary>
+    private sealed class ArrayOptionFactory<T> : TypeInfoFactory<ArrayOption<T[]>>
+    {
+        public override TypeInformation<ArrayOption<T[]>> CreateTypeInfo(
+            Type t, IReadOnlyDictionary<string, TypeInformation?> genericParameters) =>
+            new TestTypeInfo<ArrayOption<T[]>>("", t, genericParameters);
     }
 
     [TypeInfo(typeof(string))]

@@ -335,8 +335,8 @@ public static class TypeExtractor
         return (TypeInfoFactory)Activator.CreateInstance(factory)!;
     }
 
-    /// <summary>Checks if a type is equal to a pattern, such as <c>Option&lt;T&gt;</c>, for some type
-    /// arguments, and determines them.</summary>
+    /// <summary>Checks if a type is equal to a pattern, such as <c>Option&lt;T&gt;</c> or
+    /// <c>Option&lt;T[]&gt;</c>, for some type arguments, and determines them.</summary>
     private static bool Match(Type pattern, Type type, Type?[] typeArguments)
     {
         if (pattern.IsGenericParameter)
@@ -344,6 +344,11 @@ public static class TypeExtractor
             ref Type? typeArgument = ref typeArguments[pattern.GenericParameterPosition];
             typeArgument ??= type;
             return typeArgument == type;
+        }
+        if (pattern.IsArray && type.IsArray)
+        {
+            return pattern.GetArrayRank() == type.GetArrayRank()
+                && Match(pattern.GetElementType()!, type.GetElementType()!, typeArguments);
         }
         return pattern == type
             || (pattern.IsGenericType
