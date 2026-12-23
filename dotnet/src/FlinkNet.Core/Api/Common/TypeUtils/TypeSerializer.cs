@@ -17,7 +17,9 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
+using Tuple = FlinkNet.Api.Tuples.Tuple;
 
 namespace FlinkNet.Api.Common.TypeUtils;
 
@@ -37,6 +39,15 @@ public abstract class TypeSerializer
     /// <summary>Untyped variant of <see cref="TypeSerializer{T}.SnapshotConfiguration"/>
     /// (see the class PORT NOTE).</summary>
     public abstract TypeSerializerSnapshot UntypedSnapshotConfiguration();
+
+    /// <summary>Creates a field of a tuple serializer, which serializes the field at the given
+    /// position with this serializer.</summary>
+    internal abstract TupleFieldSerializer<TTuple> CreateTupleField<TTuple>(int position)
+        where TTuple : Tuple;
+
+    /// <summary>Creates a field of a tuple comparator, which deserializes the field at the given
+    /// position of two records with this serializer.</summary>
+    internal abstract SerializedFieldPair CreateFieldPair(int position);
 }
 
 /// <summary>
@@ -167,4 +178,10 @@ public abstract class TypeSerializer<T> : TypeSerializer
 
     public sealed override TypeSerializerSnapshot UntypedSnapshotConfiguration() =>
         SnapshotConfiguration();
+
+    internal sealed override TupleFieldSerializer<TTuple> CreateTupleField<TTuple>(int position) =>
+        new TupleFieldSerializer<TTuple, T>(position, this);
+
+    internal sealed override SerializedFieldPair CreateFieldPair(int position) =>
+        new SerializedFieldPair<T>(position, this);
 }

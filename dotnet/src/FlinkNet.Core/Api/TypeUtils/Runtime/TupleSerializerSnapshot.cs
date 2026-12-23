@@ -30,8 +30,7 @@ namespace FlinkNet.Api.TypeUtils.Runtime;
 /// <para>PORT NOTE: Java's erased snapshot persists the tuple class in the outer snapshot and
 /// needs it to recreate the serializer. The port's snapshot class is a closed generic (the type
 /// name written by <c>WriteVersionedSnapshot</c> pins <typeparamref name="T"/> already), so the
-/// persisted tuple class name doubles as an integrity check on read. The nested serializers are
-/// the unwrapped typed field serializers, not the object-boxing adapters.</para>
+/// persisted tuple class name doubles as an integrity check on read.</para>
 /// </summary>
 [Internal]
 public sealed class TupleSerializerSnapshot<T> : CompositeTypeSerializerSnapshot<T, TupleSerializer<T>>
@@ -53,7 +52,7 @@ public sealed class TupleSerializerSnapshot<T> : CompositeTypeSerializerSnapshot
     protected override int CurrentOuterSnapshotVersion => SnapshotVersion;
 
     protected override TypeSerializer[] GetNestedSerializers(TupleSerializer<T> outerSerializer) =>
-        outerSerializer.FieldSerializers.Select(ObjectSerializerAdapter.Unwrap).ToArray();
+        outerSerializer.FieldSerializers.ToArray();
 
     protected override TupleSerializer<T> CreateOuterSerializerWithNestedSerializers(
         TypeSerializer[] nestedSerializers) =>

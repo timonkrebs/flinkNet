@@ -19,6 +19,7 @@
 using FlinkNet.Annotations;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
+using Tuple = FlinkNet.Api.Tuples.Tuple;
 
 namespace FlinkNet.Api.Common.TypeUtils;
 
@@ -92,7 +93,8 @@ public abstract class TypeComparator
 
     /// <summary>Creates a key of a tuple comparator, which compares the field at the given position
     /// with this comparator.</summary>
-    internal abstract TupleKey CreateTupleKey(int position);
+    internal abstract TupleKey<TTuple> CreateTupleKey<TTuple>(int position)
+        where TTuple : Tuple;
 }
 
 /// <summary>
@@ -182,5 +184,6 @@ public abstract class TypeComparator<T> : TypeComparator
     public virtual int CompareAgainstReference(IComparable[] keys) =>
         throw new NotSupportedException("Workaround hack.");
 
-    internal sealed override TupleKey CreateTupleKey(int position) => new TupleKey<T>(position, this);
+    internal sealed override TupleKey<TTuple> CreateTupleKey<TTuple>(int position) =>
+        new TupleKey<TTuple, T>(position, this);
 }

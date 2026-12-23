@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Diagnostics.CodeAnalysis;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Core.Memory;
 using FlinkNet.Types;
@@ -30,65 +31,72 @@ namespace FlinkNet.Api.TypeUtils.Runtime;
 /// comparators. In .NET, that would box every key that is a value type. This class knows the type
 /// of its key instead.</para>
 /// </summary>
-internal abstract class TupleKey(int position)
+/// <typeparam name="T">The tuple type.</typeparam>
+internal abstract class TupleKey<T>(int position)
+    where T : Tuple
 {
     public int Position { get; } = position;
 
     public abstract TypeComparator Comparator { get; }
 
-    public abstract int Hash(Tuple record);
+    public abstract int Hash(T record);
 
-    public abstract void SetReference(Tuple toCompare);
+    public abstract void SetReference(T toCompare);
 
-    public abstract bool EqualToReference(Tuple candidate);
+    public abstract bool EqualToReference(T candidate);
 
-    public abstract int CompareToReference(TupleKey referencedKey);
+    public abstract int CompareToReference(TupleKey<T> referencedKey);
 
-    public abstract int Compare(Tuple first, Tuple second);
+    public abstract int Compare(T first, T second);
 
-    public abstract void PutNormalizedKey(Tuple record, MemorySegment target, int offset, int numBytes);
+    public abstract void PutNormalizedKey(T record, MemorySegment target, int offset, int numBytes);
 }
 
 /// <inheritdoc/>
+/// <typeparam name="T">The tuple type.</typeparam>
 /// <typeparam name="TKey">The type that the comparator works on.</typeparam>
-internal sealed class TupleKey<TKey>(int position, TypeComparator<TKey> comparator) : TupleKey(position)
+internal sealed class TupleKey<T, TKey>(int position, TypeComparator<TKey> comparator)
+    : TupleKey<T>(position)
+    where T : Tuple
 {
     private readonly TypeComparator<TKey> _comparator = comparator;
 
+    private readonly TupleFieldAccessor<T, TKey> _field = TupleFieldAccessor<T, TKey>.ForField(position);
+
     public override TypeComparator Comparator => _comparator;
 
-    public override int Hash(Tuple record) => _comparator.Hash(GetKey(record));
+    public override int Hash(T record) => _comparator.Hash(GetKey(record));
 
-    public override void SetReference(Tuple toCompare) => _comparator.SetReference(GetKey(toCompare));
+    public override void SetReference(T toCompare) => _comparator.SetReference(GetKey(toCompare));
 
-    public override bool EqualToReference(Tuple candidate) =>
+    public override bool EqualToReference(T candidate) =>
         _comparator.EqualToReference(GetKey(candidate));
 
-    public override int CompareToReference(TupleKey referencedKey) =>
-        _comparator.CompareToReference(((TupleKey<TKey>)referencedKey)._comparator);
+    public override int CompareToReference(TupleKey<T> referencedKey) =>
+        _comparator.CompareToReference(((TupleKey<T, TKey>)referencedKey)._comparator);
 
-    public override int Compare(Tuple first, Tuple second) =>
-        _comparator.Compare(GetKey(first), GetKey(second));
+    public override int Compare(T first, T second) => _comparator.Compare(GetKey(first), GetKey(second));
 
-    public override void PutNormalizedKey(
-        Tuple record, MemorySegment target, int offset, int numBytes) =>
+    public override void PutNormalizedKey(T record, MemorySegment target, int offset, int numBytes) =>
         _comparator.PutNormalizedKey(GetKey(record), target, offset, numBytes);
 
-    private TKey GetKey(Tuple record)
+    private TKey GetKey(T record)
     {
         ArgumentNullException.ThrowIfNull(record);
-        try
+        if (!_field.TryGet(record, out TKey? key))
         {
-            return record.GetFieldNotNull<TKey>(Position);
+            ThrowMissingKey(record);
         }
-        catch (Exception e) when (e is NullFieldException or NullReferenceException)
+        return key;
+    }
+
+    [DoesNotReturn]
+    private void ThrowMissingKey(T record)
+    {
+        if ((uint)Position >= (uint)record.Arity)
         {
-            // a NullReferenceException if the key is a value type, but the field is nullable
-            throw new NullKeyFieldException(Position);
+            throw new KeyFieldOutOfBoundsException(Position);
         }
-        catch (IndexOutOfRangeException e)
-        {
-            throw new KeyFieldOutOfBoundsException(Position, e);
-        }
+        throw new NullKeyFieldException(Position);
     }
 }

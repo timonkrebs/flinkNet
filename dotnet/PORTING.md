@@ -217,9 +217,11 @@ has a native C# equivalent:
      non-generic base for Java's `TypeInformation<?>`), `BasicTypeInfo`
      for the nine basic types incl. Java's auto-cast tables and
      `IAtomicType<T>.CreateComparator`, and
-     `TupleSerializer<T>` (merged TupleSerializerBase/TupleSerializer;
-     Java's erased `TypeSerializer<Object>[]` becomes reflective
-     object-boxing adapters). `CompositeType<T>` creates the comparator
+     `TupleSerializer<T>` (merged TupleSerializerBase/TupleSerializer).
+     Java reads and writes the fields as objects. The port accesses the
+     members `F0`, `F1`, ... with compiled functions
+     (`TupleFieldAccessor`), so fields are not boxed.
+     `CompositeType<T>` creates the comparator
      for any fields, also nested ones, and `TupleTypeInfo<T>` resolves
      field expressions such as `f1.f0`; the names stay `f0`, `f1`, ...
      The type information of the fields has to match the tuple class
@@ -264,11 +266,8 @@ has a native C# equivalent:
      `TypeSerializerSnapshotSerializationUtil` (proxy on
      `VersionedIOReadableWritable`). Snapshot classes for all nine
      basic serializers, `ListSerializerSnapshot`,
-     `MapSerializerSnapshot`, and `TupleSerializerSnapshot` (nested
-     serializers are the unwrapped field serializers; object-boxing
-     adapters also snapshot themselves, delegating to the inner
-     serializer, for composites that do not unwrap). Persisted class
-     names are portable CLR type names (`InstantiationUtil`: simple
+     `MapSerializerSnapshot`, and `TupleSerializerSnapshot`. Persisted
+     class names are portable CLR type names (`InstantiationUtil`: simple
      assembly names, no version/culture/key token, recursive over
      generic arguments), so snapshots survive assembly and runtime
      upgrades and rollbacks; streams are structurally identical to

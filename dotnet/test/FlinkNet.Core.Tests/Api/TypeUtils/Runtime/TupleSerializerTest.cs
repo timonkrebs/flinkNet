@@ -134,6 +134,41 @@ public class TupleSerializerShapeTest
         Assert.Same(serializer, serializer.Duplicate());
     }
 
+    /// <summary>Stateful serializers must not be shared between threads, so a duplicate has its
+    /// own.</summary>
+    [Fact]
+    public void TestDuplicateOfStatefulFieldSerializers()
+    {
+        var serializer = TupleSerializer<Tuple2<int, StringValue>>.ForFields(
+            IntSerializer.Instance, new ValueSerializer<StringValue>());
+
+        TupleSerializer<Tuple2<int, StringValue>> duplicate = serializer.Duplicate();
+
+        Assert.Equal(serializer, duplicate);
+        Assert.NotSame(serializer, duplicate);
+        Assert.Same(serializer.FieldSerializers[0], duplicate.FieldSerializers[0]);
+        Assert.NotSame(serializer.FieldSerializers[1], duplicate.FieldSerializers[1]);
+    }
+
+    /// <summary>A copy does not share its mutable fields with the original, also in nested
+    /// tuples.</summary>
+    [Fact]
+    public void TestCopyOfMutableFields()
+    {
+        var inner = TupleSerializer<Tuple2<IntValue, string>>.ForFields(
+            IntValueSerializer.Instance, StringSerializer.Instance);
+        var serializer = TupleSerializer<Tuple2<Tuple2<IntValue, string>, long>>.ForFields(
+            inner, LongSerializer.Instance);
+        var source = Tuple2.Of(Tuple2.Of(new IntValue(5), "five"), 5L);
+
+        Tuple2<Tuple2<IntValue, string>, long> copy = serializer.Copy(source);
+
+        Assert.Equal(source, copy);
+        Assert.NotSame(source, copy);
+        Assert.NotSame(source.F0, copy.F0);
+        Assert.NotSame(source.F0!.F0, copy.F0!.F0);
+    }
+
     /// <summary>A deep copy of a tuple with a list field is a new list with equal elements, so
     /// it must equal its source, as in Java, where list fields compare structurally.</summary>
     [Fact]
@@ -192,6 +227,9 @@ public class TupleSerializerShapeTest
         var nullTuple = Assert.Throws<NullFieldException>(
             () => outer.Serialize(new Tuple3<long, string, Tuple2<string, int?>>(1L, "a", null), output));
         Assert.Equal(2, nullTuple.FieldPos);
+
+        // a null record is a mistake of the caller, not a null field
+        Assert.Throws<ArgumentNullException>(() => inner.Serialize(null!, output));
 
         var nullTuple0 = Assert.Throws<NullFieldException>(
             () => TupleSerializer<Tuple1<Tuple0>>.ForFields(Tuple0Serializer.Instance)

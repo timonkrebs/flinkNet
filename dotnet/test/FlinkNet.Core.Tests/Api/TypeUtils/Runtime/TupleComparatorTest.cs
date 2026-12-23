@@ -284,6 +284,7 @@ public class TupleComparatorTest
     [Theory]
     [InlineData(3)]
     [InlineData(-1)]
+    [InlineData(FlinkNet.Api.Tuples.Tuple.MaxArity)]
     public void TestMissingKeyField(int position)
     {
         TupleComparator<Tuple3<int?, string, long>> comparator = CreateComparator((position, Int()));
@@ -304,6 +305,75 @@ public class TupleComparatorTest
             Assert.Equal(
                 position, Assert.Throws<KeyFieldOutOfBoundsException>(operation).FieldNumber);
         }
+    }
+
+    /// <summary>A duplicate can be used by another thread, so it must not use the stateful serializers
+    /// of the original.</summary>
+    [Fact]
+    public void TestDuplicateHasItsOwnSerializers()
+    {
+        var serializer = new RecordingSerializer();
+        var original = new TupleComparator<Tuple1<IntValue>>(
+            [0], [new IntValueComparator(true)], [serializer]);
+        TypeComparator<Tuple1<IntValue>> duplicate = original.Duplicate();
+
+        Assert.True(duplicate.CompareSerialized(Input(1), Input(2)) < 0);
+        Assert.Empty(serializer.Calls);
+        Assert.True(original.CompareSerialized(Input(1), Input(2)) < 0);
+        Assert.NotEmpty(serializer.Calls);
+    }
+
+    /// <summary>Sorting compares many serialized records, so the comparator always reads them into the
+    /// same objects. A null cannot be reused.</summary>
+    [Fact]
+    public void TestCompareSerializedReusesObjects()
+    {
+        var serializer = new RecordingSerializer();
+        var comparator = new TupleComparator<Tuple1<IntValue>>(
+            [0], [new IntValueComparator(true)], [serializer]);
+
+        Assert.True(comparator.CompareSerialized(Input(1), Input(2)) < 0);
+        Assert.True(comparator.CompareSerialized(Input(3), Input(2)) > 0);
+        Assert.Equal(["create", "create", "reuse", "reuse", "reuse", "reuse"], serializer.Calls);
+
+        Assert.Throws<NullKeyFieldException>(() => comparator.CompareSerialized(Input(0), Input(2)));
+        Assert.Throws<NullKeyFieldException>(() => comparator.CompareSerialized(Input(1), Input(0)));
+        serializer.Calls.Clear();
+        Assert.True(comparator.CompareSerialized(Input(1), Input(2)) < 0);
+        Assert.Equal(["reuse", "new"], serializer.Calls);
+    }
+
+    private static IDataInputView Input(byte value) => new DataInputDeserializer([0, 0, 0, value]);
+
+    /// <summary>Serialized records can only be compared if there are serializers for all fields up to
+    /// the last key.</summary>
+    [Fact]
+    public void TestMissingSerializer()
+    {
+        var comparator = new TupleComparator<Tuple2<int, long>>(
+            [0, 1], [Int(), Long()], [IntSerializer.Instance]);
+
+        Assert.True(comparator.CompareSerialized(Input(1), Input(2)) < 0);
+        Assert.Equal(
+            1,
+            Assert.Throws<KeyFieldOutOfBoundsException>(
+                () => comparator.CompareSerialized(Input(1), Input(1))).FieldNumber);
+    }
+
+    /// <summary>The comparator of a base class can compare what the serializer of a subclass reads. As in
+    /// Java, it is an error if the types do not fit at all.</summary>
+    [Fact]
+    public void TestSerializerOfAnotherType()
+    {
+        TypeSerializer serializer = TupleSerializer<NamedTuple>.ForFields(IntSerializer.Instance);
+        var ofBaseClass = new TupleComparator<Tuple1<int>>([0], [Int()], []);
+        var comparator = new TupleComparator<Tuple1<NamedTuple>>([0], [ofBaseClass], [serializer]);
+        var mismatch = new TupleComparator<Tuple1<NamedTuple>>([0], [Long()], [serializer]);
+
+        Assert.True(comparator.CompareSerialized(Input(1), Input(2)) < 0);
+        Assert.True(comparator.CompareSerialized(Input(2), Input(1)) > 0);
+        Assert.Equal(0, comparator.CompareSerialized(Input(2), Input(2)));
+        Assert.Throws<InvalidCastException>(() => mismatch.CompareSerialized(Input(1), Input(2)));
     }
 
     // ------------------------------------------------------------------------
@@ -354,6 +424,61 @@ public class TupleComparatorTest
         TupleComparator<Tuple3<int?, string, long>> withoutReference = CreateComparator((1, String()));
         Assert.Throws<InvalidOperationException>(
             () => withoutReference.CompareToReference(withoutReference));
+    }
+
+    private sealed class NamedTuple : Tuple1<int>;
+
+    /// <summary>Records how it creates and reads values. A zero is read as null.</summary>
+    private sealed class RecordingSerializer : TypeSerializer<IntValue?>
+    {
+        public List<string> Calls { get; } = [];
+
+        public override bool IsImmutableType => false;
+
+        public override TypeSerializer<IntValue?> Duplicate() => new RecordingSerializer();
+
+        public override IntValue CreateInstance()
+        {
+            Calls.Add("create");
+            return new IntValue();
+        }
+
+        public override IntValue? Copy(IntValue? from) => throw new NotSupportedException();
+
+        public override IntValue? Copy(IntValue? from, IntValue? reuse) => throw new NotSupportedException();
+
+        public override int Length => 4;
+
+        public override void Serialize(IntValue? record, IDataOutputView target) =>
+            throw new NotSupportedException();
+
+        public override IntValue? Deserialize(IDataInputView source)
+        {
+            Calls.Add("new");
+            return Read(new IntValue(), source);
+        }
+
+        public override IntValue? Deserialize(IntValue? reuse, IDataInputView source)
+        {
+            Calls.Add("reuse");
+            return Read(reuse!, source);
+        }
+
+        private static IntValue? Read(IntValue value, IDataInputView source)
+        {
+            value.Read(source);
+            return value.GetValue() == 0 ? null : value;
+        }
+
+        public override void Copy(IDataInputView source, IDataOutputView target) =>
+            throw new NotSupportedException();
+
+        public override bool Equals(object? obj) => obj is RecordingSerializer;
+
+        public override int GetHashCode() => 0;
+
+        public override TypeSerializerSnapshot<IntValue?> SnapshotConfiguration() =>
+            throw new NotSupportedException();
     }
 
     private sealed class FaultyComparator(int normalizeKeyLen) : BasicTypeComparator<int>(true)
