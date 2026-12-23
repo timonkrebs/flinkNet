@@ -46,6 +46,9 @@ public class SerializerConfigImplTest
     private const string FactoryClass =
         "FlinkNet.Tests.Api.Common.Serialization.SerializerConfigImplTest+TestTypeInfoFactory, FlinkNet.Core.Tests";
 
+    private const string OtherFactoryClass =
+        "FlinkNet.Tests.Api.Common.Serialization.SerializerConfigImplTest+OtherTypeInfoFactory, FlinkNet.Core.Tests";
+
     [Fact]
     public void TestReadingDefaultConfig()
     {
@@ -118,6 +121,25 @@ public class SerializerConfigImplTest
         Assert.Equal(
             $"A TypeInfoFactory for type '{typeof(SerializerConfigImplTest)}' is already registered.",
             Assert.IsType<InvalidTypesException>(exception.InnerException).Message);
+    }
+
+    /// <summary>
+    /// The type extraction uses the configured factories. In Java, only one config per process can
+    /// contain them.
+    /// </summary>
+    [Fact]
+    public void TestTypeExtractionUsesConfiguredTypeInfoFactories()
+    {
+        string serializationConfig = $"{{'{TestClass}': {{type: typeinfo, class: '{FactoryClass}'}}}}";
+        GetConfiguredSerializerConfig(serializationConfig);
+        GetConfiguredSerializerConfig(serializationConfig);
+
+        // thrown by the factory
+        Assert.Throws<NotSupportedException>(TypeInformation.Of<SerializerConfigImplTest>);
+
+        AssertIllegal(
+            $"{{'{TestClass}': {{type: typeinfo, class: '{OtherFactoryClass}'}}}}",
+            $"A TypeInfoFactory for type '{typeof(SerializerConfigImplTest)}' is already registered.");
     }
 
     [Fact]
@@ -258,10 +280,12 @@ public class SerializerConfigImplTest
 
     private sealed class TestType2;
 
-    private sealed class TestTypeInfoFactory : TypeInfoFactory<SerializerConfigImplTest>
+    private class TestTypeInfoFactory : TypeInfoFactory<SerializerConfigImplTest>
     {
         public override TypeInformation<SerializerConfigImplTest> CreateTypeInfo(
             Type t, IReadOnlyDictionary<string, TypeInformation?> genericParameters) =>
             throw new NotSupportedException();
     }
+
+    private sealed class OtherTypeInfoFactory : TestTypeInfoFactory;
 }

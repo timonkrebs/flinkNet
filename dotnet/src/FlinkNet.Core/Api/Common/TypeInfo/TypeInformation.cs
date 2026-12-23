@@ -20,6 +20,7 @@ using System.Collections.ObjectModel;
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeUtils;
+using FlinkNet.Api.TypeUtils;
 
 namespace FlinkNet.Api.Common.TypeInfo;
 
@@ -37,6 +38,19 @@ public abstract class TypeInformation
     private protected TypeInformation()
     {
     }
+
+    /// <summary>
+    /// Creates the type information of a type: a basic type, an <see cref="FlinkNet.Types.IValue"/>
+    /// type, a tuple of supported types, or a type with a <see cref="TypeInfoFactory{T}"/>.
+    ///
+    /// <para>PORT NOTE: Java needs a <c>TypeHint</c> for generic types, because they are erased at
+    /// runtime. In .NET, <c>TypeInformation.Of&lt;Tuple2&lt;int, string&gt;&gt;()</c> is enough. For
+    /// the same reason, the exception is that of the type extraction, and not one that asks for a
+    /// <c>TypeHint</c>.</para>
+    /// </summary>
+    /// <typeparam name="T">The type.</typeparam>
+    /// <exception cref="Functions.InvalidTypesException">If the type is not supported.</exception>
+    public static TypeInformation<T> Of<T>() => TypeExtractor.CreateTypeInfo<T>();
 
     /// <summary>
     /// Checks if this type information represents a basic type. Basic types are defined in
@@ -70,7 +84,9 @@ public abstract class TypeInformation
     /// <summary>
     /// Returns the type information of the type parameters of a generic type, by the name of the
     /// parameter. For example, <c>Tuple2</c> returns its field types as <c>T0</c> and <c>T1</c>.
-    /// Type extraction needs this to deduce type information from an input type.
+    ///
+    /// <para>PORT NOTE: Java's type extraction needs this to deduce type information from an input
+    /// type. The port does not, because generic types exist at runtime.</para>
     /// </summary>
     /// <returns>The type parameters. Parameters can be missing, or be null if their type is not
     /// known.</returns>

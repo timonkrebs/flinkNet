@@ -172,7 +172,10 @@ public static class ValueTypeInfo
     /// <summary>Returns the type information of the given value for a basic type, or null if the
     /// type is not one of these.</summary>
     internal static TypeInformation? GetInfoForBasicValue(Type type) =>
-        BasicValues.ContainsKey(type)
-            ? (TypeInformation)Activator.CreateInstance(typeof(ValueTypeInfo<>).MakeGenericType(type))!
-            : null;
+        BasicValues.ContainsKey(type) ? GetValueTypeInfo(type) : null;
+
+    /// <summary>Creates the type information of an <see cref="IValue"/> type, which has to be a class
+    /// with a public parameterless constructor.</summary>
+    internal static TypeInformation GetValueTypeInfo(Type type) =>
+        (TypeInformation)Activator.CreateInstance(typeof(ValueTypeInfo<>).MakeGenericType(type))!;
 }

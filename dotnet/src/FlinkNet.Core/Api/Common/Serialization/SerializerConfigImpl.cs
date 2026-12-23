@@ -18,7 +18,7 @@
 
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.Functions;
-using FlinkNet.Api.Common.TypeInfo;
+using FlinkNet.Api.TypeUtils;
 using FlinkNet.Configuration;
 using FlinkNet.Util;
 
@@ -212,18 +212,10 @@ public sealed class SerializerConfigImpl : ISerializerConfig
     private void ParseAndRegisterTypeFactory(Type type, IDictionary<string, string> config)
     {
         config.TryGetValue("class", out string? factoryName);
-        // PORT NOTE: Java also registers the factory in the static map of TypeExtractor, which is
-        // not ported yet
-        RegisterTypeWithTypeInfoFactory(
-            type, LoadClass(factoryName, "Could not load TypeInfoFactory's class"));
-    }
+        Type factory = LoadClass(factoryName, "Could not load TypeInfoFactory's class");
 
-    private void RegisterTypeWithTypeInfoFactory(Type type, Type factory)
-    {
-        if (!typeof(TypeInfoFactory).IsAssignableFrom(factory))
-        {
-            throw new ArgumentException("Class is not a TypeInfoFactory.");
-        }
+        // the type extraction has no access to this config, so it needs a global registration
+        TypeExtractor.RegisterFactory(type, factory);
         if (!_registeredTypeInfoFactories.TryAdd(type, factory))
         {
             throw new InvalidTypesException(
