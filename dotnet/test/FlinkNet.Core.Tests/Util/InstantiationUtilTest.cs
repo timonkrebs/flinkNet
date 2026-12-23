@@ -88,6 +88,21 @@ public class InstantiationUtilTest
             () => InstantiationUtil.ResolveTypeByName(new DataInputDeserializer(output.GetCopyOfBuffer())));
     }
 
+    [Fact]
+    public void TestCheckTypeName()
+    {
+        var output = new DataOutputSerializer(128);
+        InstantiationUtil.WriteTypeName(output, typeof(List<string>));
+        byte[] name = output.GetCopyOfBuffer();
+
+        InstantiationUtil.CheckTypeName(new DataInputDeserializer(name), typeof(List<string>));
+
+        Exception error = Assert.Throws<IOException>(
+            () => InstantiationUtil.CheckTypeName(new DataInputDeserializer(name), typeof(List<int>)));
+        Assert.Contains(typeof(List<string>).ToString(), error.Message);
+        Assert.Contains(typeof(List<int>).ToString(), error.Message);
+    }
+
     /// <summary>The versioned snapshot envelope persists the portable name.</summary>
     [Fact]
     public void TestVersionedSnapshotPersistsPortableName()

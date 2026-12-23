@@ -62,14 +62,6 @@ public sealed class TupleSerializerSnapshot<T> : CompositeTypeSerializerSnapshot
     protected override void WriteOuterSnapshot(IDataOutputView output) =>
         InstantiationUtil.WriteTypeName(output, typeof(T));
 
-    protected override void ReadOuterSnapshot(int readOuterSnapshotVersion, IDataInputView input)
-    {
-        Type tupleClass = InstantiationUtil.ResolveTypeByName(input);
-        if (tupleClass != typeof(T))
-        {
-            throw new IOException(
-                "The tuple class in the snapshot (" + tupleClass
-                    + ") does not match the snapshot's tuple type " + typeof(T) + ".");
-        }
-    }
+    protected override void ReadOuterSnapshot(int readOuterSnapshotVersion, IDataInputView input) =>
+        InstantiationUtil.CheckTypeName(input, typeof(T));
 }
