@@ -340,20 +340,33 @@ has a native C# equivalent:
      UI). The closure cleaner has no counterpart; its option has no
      effect.
    - ✅ type extraction: `TypeInformation.Of<T>()` and `TypeExtractor`
-     create the type information of basic types, Value types and
-     tuples, also of nested tuples and of subclasses. A type can have a
+     create the type information of basic types, Value types, tuples
+     and POJOs, also of nested ones and of subclasses. A type can have a
      `TypeInfoFactory`, specified with the `[TypeInfo]` attribute or in
-     `pipeline.serialization-config`. .NET knows generic types at
-     runtime, so `TypeHint` and the methods that work out the types of
-     a function are left out (PORT NOTE). There is no Kryo as a
-     fallback, so every other type is an error that names the type and
-     the field (PORT NOTE); for now, this includes POJOs, arrays, enums
-     and collections. A factory for a generic type, or for a class and
-     its subclasses, is generic itself (PORT NOTE on
-     `TypeInfoFactory<T>`).
-   - ⬜ next slices: type information for POJOs (with `[TypeInfo]` on
-     fields), arrays, enums and collections, the other options of the
-     option classes as their subsystems are ported, `DescribedEnum` and
+     `pipeline.serialization-config`. The attribute also works on a
+     field or property of a POJO. .NET knows generic types at runtime,
+     so `TypeHint` and the methods that work out the types of a function
+     are left out (PORT NOTE). There is no Kryo as a fallback, so every
+     other type is an error that names the type and the field (PORT
+     NOTE); for now, this includes arrays, enums and collections. A
+     factory for a generic type, or for a class and its subclasses, is
+     generic itself (PORT NOTE on `TypeInfoFactory<T>`).
+   - 🟨 POJOs: `PojoTypeInfo<T>`, and `PojoSerializer<T>` with its
+     snapshot. The data of a POJO is in public fields and in properties
+     with a getter and a setter, which take the place of Java's getter
+     and setter methods (PORT NOTE on `PojoFieldUtils`). Records are
+     created with their constructor. A class that is not a POJO is an
+     error that names the reason. The port accesses the fields with
+     compiled functions (`PojoFieldAccessor`), so they are not boxed.
+     Fields can be added to and removed from a class without losing
+     saved state, as in Java. The port also covers changes for which
+     Java fails or loses values (PORT NOTEs on
+     `PojoSerializerSnapshot<T>`, `PojoFieldUtils` and
+     `PojoRecordFactory<T>`). Deferred: the comparator, so a POJO cannot
+     be a key yet.
+   - ⬜ next slices: the comparator of POJOs, type information for
+     arrays, enums and collections, the other options of the option
+     classes as their subsystems are ported, `DescribedEnum` and
      `ConfigUtils.getAllConfigOptions` (both need a C# pattern for the
      erased/raw `ConfigOption` type), remaining Value types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,

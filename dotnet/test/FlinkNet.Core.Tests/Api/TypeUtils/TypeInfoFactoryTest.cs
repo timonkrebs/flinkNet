@@ -93,13 +93,13 @@ public class TypeInfoFactoryTest
 
         // only the hierarchy of classes is considered
         Assert.Equal("Interface()", Extract<Interface>());
-        AssertInvalid<Implementation>("Only basic types such as int and string");
+        AssertInvalid<Implementation>("It cannot be used as a POJO");
     }
 
     [Fact]
     public void TestRegisterFactory()
     {
-        AssertInvalid<Registered>("Only basic types such as int and string");
+        AssertInvalid<Registered>("It cannot be used as a POJO");
 
         TypeExtractor.RegisterFactory(typeof(Registered), typeof(TestFactory<>));
         Assert.Equal("Registered()", Extract<Registered>());

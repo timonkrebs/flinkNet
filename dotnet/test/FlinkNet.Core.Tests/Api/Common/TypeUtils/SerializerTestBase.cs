@@ -36,6 +36,9 @@ public abstract class SerializerTestBase<T>
     protected virtual bool DeepEquals(T expected, T actual) =>
         EqualityComparer<T>.Default.Equals(expected, actual);
 
+    /// <summary>Whether <see cref="TypeSerializer{T}.CreateInstance"/> can return null.</summary>
+    protected virtual bool AllowNullInstances => false;
+
     // --------------------------------------------------------------------------------------------
 
     [Fact]
@@ -43,7 +46,7 @@ public abstract class SerializerTestBase<T>
     {
         TypeSerializer<T> serializer = CreateSerializer();
         T instance = serializer.CreateInstance();
-        if (default(T) is null)
+        if (default(T) is null && !AllowNullInstances)
         {
             Assert.NotNull(instance);
         }

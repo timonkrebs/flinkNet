@@ -27,14 +27,15 @@ namespace FlinkNet.Api.Common.TypeInfo;
 /// attribute that defines a factory will be chosen while traversing upwards, however, a globally
 /// registered factory has highest precedence (see <see cref="TypeExtractor.RegisterFactory"/>).
 ///
-/// <para>PORT NOTE: Java's <c>@TypeInfo</c> can also annotate a field of a POJO, to override the
-/// factory of the field's type. POJOs are not ported yet.</para>
+/// <para>The attribute can also be put on a field or property of a POJO. Its factory then takes
+/// precedence over any factory for the type of the field.</para>
 /// </summary>
 /// <param name="value">The class of the factory. The factory of a generic type is generic itself, for
 /// example <c>[TypeInfo(typeof(OptionFactory&lt;&gt;))]</c>, see <see cref="TypeInfoFactory{T}"/>.</param>
 [Public]
 [AttributeUsage(
-    AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Interface | AttributeTargets.Enum,
+    AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Interface | AttributeTargets.Enum
+        | AttributeTargets.Field | AttributeTargets.Property,
     Inherited = false)]
 public sealed class TypeInfoAttribute(Type value) : Attribute
 {

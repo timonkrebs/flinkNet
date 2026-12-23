@@ -18,6 +18,7 @@
 
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.TypeInfo;
+using FlinkNet.Api.TypeUtils;
 
 namespace FlinkNet.Api.Common.TypeUtils;
 
@@ -54,6 +55,49 @@ public abstract class CompositeType<T> : TypeInformation<T>, ICompositeType
     /// <inheritdoc/>
     [PublicEvolving]
     public abstract TypeInformation GetTypeAt(int pos);
+
+    /// <summary>Computes the flat field descriptors of a field of this type.</summary>
+    /// <param name="fieldType">The type of the field.</param>
+    /// <param name="tail">The expression for a field inside this field, or null for the field
+    /// itself.</param>
+    /// <param name="offset">The flat position of the field.</param>
+    /// <param name="result">The list into which all flat field descriptors are inserted.</param>
+    private protected static void GetFlatFields(
+        TypeInformation fieldType, string? tail, int offset, List<FlatFieldDescriptor> result)
+    {
+        if (fieldType is ICompositeType compositeType)
+        {
+            compositeType.GetFlatFields(tail ?? TupleFieldExpression.SelectAll, offset, result);
+        }
+        else if (tail is null)
+        {
+            result.Add(new FlatFieldDescriptor(offset, fieldType));
+        }
+        else
+        {
+            throw NestedFieldOfAtomicType(tail, fieldType);
+        }
+    }
+
+    /// <summary>Returns the type of a field, or of a field inside it.</summary>
+    /// <param name="fieldType">The type of the field.</param>
+    /// <param name="tail">The expression for a field inside this field, or null for the field
+    /// itself.</param>
+    private protected static TypeInformation GetTypeAt(TypeInformation fieldType, string? tail)
+    {
+        if (tail is null)
+        {
+            // we found the type
+            return fieldType;
+        }
+        return fieldType is ICompositeType compositeType
+            ? compositeType.GetTypeAt(tail)
+            : throw NestedFieldOfAtomicType(tail, fieldType);
+    }
+
+    private static InvalidFieldReferenceException NestedFieldOfAtomicType(
+        string tail, TypeInformation fieldType) =>
+        new($"Nested field expression \"{tail}\" not possible on atomic type {fieldType}.");
 
     [PublicEvolving]
     protected abstract ITypeComparatorBuilder CreateTypeComparatorBuilder();

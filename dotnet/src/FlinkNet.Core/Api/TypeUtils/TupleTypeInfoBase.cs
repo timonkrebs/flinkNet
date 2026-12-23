@@ -96,19 +96,7 @@ public abstract class TupleTypeInfoBase<T> : CompositeType<T>
 
         // compute the flat field position by adding skipped fields
         offset += _types.Take(pos).Sum(type => type.TotalFields);
-
-        if (fieldType is ICompositeType compositeType)
-        {
-            compositeType.GetFlatFields(tail ?? TupleFieldExpression.SelectAll, offset, result);
-        }
-        else if (tail is null)
-        {
-            result.Add(new FlatFieldDescriptor(offset, fieldType));
-        }
-        else
-        {
-            throw NestedFieldOfAtomicType(tail, fieldType);
-        }
+        GetFlatFields(fieldType, tail, offset, result);
     }
 
     /// <summary>Returns the type of the (nested) field at the given field expression
@@ -129,16 +117,7 @@ public abstract class TupleTypeInfoBase<T> : CompositeType<T>
             throw new InvalidFieldReferenceException(
                 $"Invalid format of tuple field expression \"{fieldExpression}\".");
         }
-        TypeInformation fieldType = GetFieldType(field, pos);
-
-        if (tail is null)
-        {
-            // we found the type
-            return fieldType;
-        }
-        return fieldType is ICompositeType compositeType
-            ? compositeType.GetTypeAt(tail)
-            : throw NestedFieldOfAtomicType(tail, fieldType);
+        return GetTypeAt(GetFieldType(field, pos), tail);
     }
 
     /// <inheritdoc/>
@@ -151,10 +130,6 @@ public abstract class TupleTypeInfoBase<T> : CompositeType<T>
             ? GetTypeAt(pos)
             : throw new InvalidFieldReferenceException(
                 $"Tuple field expression \"{field}\" out of bounds of {this}.");
-
-    private static InvalidFieldReferenceException NestedFieldOfAtomicType(
-        string tail, TypeInformation fieldType) =>
-        new($"Nested field expression \"{tail}\" not possible on atomic type {fieldType}.");
 
     // --------------------------------------------------------------------------------------------
 

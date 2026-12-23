@@ -57,6 +57,12 @@ public class CompositeTypeTest
         _deepNestedTupleTypeInfo =
             new(BasicTypeInfo.IntTypeInfo, InNestedTuple3, BasicTypeInfo.IntTypeInfo);
 
+    private static readonly PojoTypeInfo<MyPojo> MyPojoTypeInfo =
+        (PojoTypeInfo<MyPojo>)TypeInformation.Of<MyPojo>();
+
+    private readonly TupleTypeInfo<Tuple2<int, MyPojo>> _pojoInTupleTypeInfo =
+        new(BasicTypeInfo.IntTypeInfo, MyPojoTypeInfo);
+
     [Fact]
     public void TestGetFlatFields()
     {
@@ -93,6 +99,18 @@ public class CompositeTypeTest
         // Scala's wildcard
         AssertPositions([0, 1, 2, 3, 4], _deepNestedTupleTypeInfo.GetFlatFields("_"));
         AssertPositions([2, 3], _deepNestedTupleTypeInfo.GetFlatFields("f1.f1._"));
+
+        AssertPositions([0], MyPojoTypeInfo.GetFlatFields("A"));
+        AssertPositions([1], MyPojoTypeInfo.GetFlatFields("B"));
+        AssertPositions([0, 1], MyPojoTypeInfo.GetFlatFields("*"));
+
+        AssertPositions([1], _pojoInTupleTypeInfo.GetFlatFields("f1.A"));
+        AssertPositions([2], _pojoInTupleTypeInfo.GetFlatFields("1.B"));
+        AssertPositions([1, 2], _pojoInTupleTypeInfo.GetFlatFields("1"));
+        AssertPositions([1, 2], _pojoInTupleTypeInfo.GetFlatFields("1.*"));
+        AssertPositions([1, 2], _pojoInTupleTypeInfo.GetFlatFields("f1"));
+        AssertPositions([1, 2], _pojoInTupleTypeInfo.GetFlatFields("f1.*"));
+        AssertPositions([0, 1, 2], _pojoInTupleTypeInfo.GetFlatFields("*"));
 
         static void AssertPositions(int[] expected, List<FlatFieldDescriptor> fields) =>
             Assert.Equal(expected, fields.Select(field => field.Position));
@@ -135,6 +153,14 @@ public class CompositeTypeTest
         Assert.Equal(InNestedTuple2, _nestedTypeInfo.GetTypeAt("f3"));
 
         Assert.Equal(InNestedTuple3, _deepNestedTupleTypeInfo.GetTypeAt("1"));
+
+        Assert.Equal(BasicTypeInfo.StringTypeInfo, MyPojoTypeInfo.GetTypeAt("A"));
+        Assert.Equal(BasicTypeInfo.IntTypeInfo, MyPojoTypeInfo.GetTypeAt("B"));
+
+        Assert.Equal(BasicTypeInfo.StringTypeInfo, _pojoInTupleTypeInfo.GetTypeAt("f1.A"));
+        Assert.Equal(BasicTypeInfo.IntTypeInfo, _pojoInTupleTypeInfo.GetTypeAt("1.B"));
+        Assert.Equal(MyPojoTypeInfo, _pojoInTupleTypeInfo.GetTypeAt("1"));
+        Assert.Equal(MyPojoTypeInfo, _pojoInTupleTypeInfo.GetTypeAt("f1"));
     }
 
     [Fact]
@@ -287,6 +313,32 @@ public class CompositeTypeTest
         }
     }
 
+    /// <summary>The fields of a POJO cannot be keys yet, but those around it can.</summary>
+    [Fact]
+    public void TestCreateComparatorForTupleWithPojo()
+    {
+        var info = new TupleTypeInfo<Tuple3<int, MyPojo, string>>(
+            BasicTypeInfo.IntTypeInfo, MyPojoTypeInfo, BasicTypeInfo.StringTypeInfo);
+        TypeSerializer<Tuple3<int, MyPojo, string>> serializer =
+            info.CreateSerializer(_config.SerializerConfig);
+        TypeComparator<Tuple3<int, MyPojo, string>> comparator =
+            info.CreateComparator([3], [true], 0, _config);
+        var first = new Tuple3<int, MyPojo, string>(2, new MyPojo { A = "z", B = 5 }, "a");
+        var second = new Tuple3<int, MyPojo, string>(1, new MyPojo { A = "y", B = 4 }, "b");
+
+        Assert.True(comparator.Compare(first, second) < 0);
+        Assert.True(comparator.CompareSerialized(Serialize(first), Serialize(second)) < 0);
+        Assert.True(info.CreateComparator([0], [true], 0, _config).Compare(first, second) > 0);
+        Assert.Throws<NotSupportedException>(() => info.CreateComparator([1], [true], 0, _config));
+
+        IDataInputView Serialize(Tuple3<int, MyPojo, string> record)
+        {
+            var output = new DataOutputSerializer(16);
+            serializer.Serialize(record, output);
+            return new DataInputDeserializer(output.GetCopyOfBuffer());
+        }
+    }
+
     /// <summary>A nested tuple without fields has no logical field, so it is skipped.</summary>
     [Fact]
     public void TestCreateComparatorSkipsTuple0()
@@ -297,5 +349,11 @@ public class CompositeTypeTest
             info.CreateComparator([0], [true], 0, _config);
         Assert.True(
             comparator.Compare(new(Tuple0.Instance, 1, "b"), new(Tuple0.Instance, 2, "a")) < 0);
+    }
+
+    public class MyPojo
+    {
+        public string? A;
+        public int B;
     }
 }
