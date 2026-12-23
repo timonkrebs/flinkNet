@@ -47,6 +47,12 @@ public class Tuple0SerializerTest : SerializerTestBase<Tuple0>
         Assert.Throws<ArgumentNullException>(() => Tuple0Serializer.Instance.Serialize(null!, output));
     }
 
+    /// <summary>There is no other serializer for Tuple0. One without the marker byte would have a
+    /// different format, although it is a serializer for the same fields.</summary>
+    [Fact]
+    public void TestForFields() =>
+        Assert.Same(Tuple0Serializer.Instance, TupleSerializer<Tuple0>.ForFields());
+
     [Fact]
     public void TestReuse()
     {

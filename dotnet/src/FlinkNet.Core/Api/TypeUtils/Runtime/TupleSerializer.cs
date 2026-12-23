@@ -18,6 +18,7 @@
 
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.TypeUtils;
+using FlinkNet.Api.Tuples;
 using FlinkNet.Core.Memory;
 using FlinkNet.Types;
 using Tuple = FlinkNet.Api.Tuples.Tuple;
@@ -53,6 +54,9 @@ public class TupleSerializer<T> : TypeSerializer<T>
     /// <summary>
     /// Creates a tuple serializer from the typed field serializers (each must be a
     /// <c>TypeSerializer&lt;TField&gt;</c> for the corresponding tuple field).
+    ///
+    /// <para>PORT NOTE: for <see cref="Tuple0"/>, this is the <see cref="Tuple0Serializer"/>. Java
+    /// also allows a <c>TupleSerializer</c>, which writes no bytes but claims to be equal.</para>
     /// </summary>
     public static TupleSerializer<T> ForFields(params object[] fieldSerializers)
     {
@@ -63,8 +67,9 @@ public class TupleSerializer<T> : TypeSerializer<T>
                 $"Tuple arity ({arity}) does not match the number of field serializers "
                     + $"({fieldSerializers.Length}).");
         }
-        return new TupleSerializer<T>(
-            fieldSerializers.Select(ObjectSerializerAdapter.Wrap).ToArray());
+        return typeof(T) == typeof(Tuple0)
+            ? (TupleSerializer<T>)(object)Tuple0Serializer.Instance
+            : new TupleSerializer<T>(fieldSerializers.Select(ObjectSerializerAdapter.Wrap).ToArray());
     }
 
     public IReadOnlyList<TypeSerializer<object?>> FieldSerializers => _fieldSerializers;

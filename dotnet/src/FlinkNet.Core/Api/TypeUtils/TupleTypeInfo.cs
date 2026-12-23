@@ -21,7 +21,6 @@ using FlinkNet.Api.Common;
 using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
-using FlinkNet.Api.Tuples;
 using FlinkNet.Api.TypeUtils.Runtime;
 using Tuple = FlinkNet.Api.Tuples.Tuple;
 
@@ -81,10 +80,7 @@ public sealed class TupleTypeInfo<T> : TupleTypeInfoBase<T>
 
     [PublicEvolving]
     public override TupleSerializer<T> CreateSerializer(ISerializerConfig config) =>
-        typeof(T) == typeof(Tuple0)
-            ? (TupleSerializer<T>)(object)Tuple0Serializer.Instance
-            : TupleSerializer<T>.ForFields(
-                FieldTypes.Select(type => type.CreateSerializer(config)).ToArray());
+        TupleSerializer<T>.ForFields(FieldTypes.Select(type => type.CreateSerializer(config)).ToArray());
 
     protected override ITypeComparatorBuilder CreateTypeComparatorBuilder() =>
         new TupleTypeComparatorBuilder(this);
