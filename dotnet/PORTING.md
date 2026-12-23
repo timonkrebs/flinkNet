@@ -217,9 +217,11 @@ has a native C# equivalent:
      non-generic base for Java's `TypeInformation<?>`), `BasicTypeInfo`
      for the nine basic types incl. Java's auto-cast tables and
      `IAtomicType<T>.CreateComparator`, and
-     `TupleSerializer<T>` (merged TupleSerializerBase/TupleSerializer;
-     Java's erased `TypeSerializer<Object>[]` becomes reflective
-     object-boxing adapters). `CompositeType<T>` creates the comparator
+     `TupleSerializer<T>` (merged TupleSerializerBase/TupleSerializer).
+     Java reads and writes the fields as objects. The port accesses the
+     members `F0`, `F1`, ... with compiled functions
+     (`TupleFieldAccessor`), so fields are not boxed.
+     `CompositeType<T>` creates the comparator
      for any fields, also nested ones, and `TupleTypeInfo<T>` resolves
      field expressions such as `f1.f0`; the names stay `f0`, `f1`, ...
      The type information of the fields has to match the tuple class

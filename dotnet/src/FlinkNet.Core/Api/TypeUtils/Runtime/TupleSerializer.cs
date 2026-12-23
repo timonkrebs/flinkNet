@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Linq.Expressions;
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Tuples;
@@ -28,27 +29,43 @@ namespace FlinkNet.Api.TypeUtils.Runtime;
 /// <summary>
 /// A serializer for Flink tuples, delegating each field to a field serializer.
 ///
-/// <para>PORT NOTE: Java's <c>TupleSerializerBase</c>/<c>TupleSerializer</c> pair is merged, and
-/// Java's erased <c>TypeSerializer&lt;Object&gt;[]</c> field array maps to object-boxing adapter
-/// serializers built reflectively from the typed field serializers (see
-/// <see cref="ForFields"/>).</para>
+/// <para>PORT NOTE: Java's <c>TupleSerializerBase</c>/<c>TupleSerializer</c> pair is merged. Java's
+/// erased <c>TypeSerializer&lt;Object&gt;[]</c> field array maps to
+/// <see cref="TupleFieldSerializer{T}"/>s, which know the types of their fields.</para>
 /// </summary>
 /// <typeparam name="T">The tuple type.</typeparam>
 [Internal]
 public class TupleSerializer<T> : TypeSerializer<T>
     where T : Tuple, new()
 {
-    private readonly TypeSerializer<object?>[] _fieldSerializers;
+    // "new T()" would call Activator.CreateInstance, which is slow
+    private static readonly Func<T> Constructor =
+        Expression.Lambda<Func<T>>(Expression.New(typeof(T))).Compile();
+
+    private readonly Func<T> _createTuple = Constructor;
+
+    private readonly TupleFieldSerializer<T>[] _fields;
+
+    // the fields that a shallow copy of a tuple must not share with the original
+    private readonly TupleFieldSerializer<T>[] _mutableFields;
+
+    // the type of the tuples whose shallow copy is a T: only Tuple1, Tuple2, ... themselves, since the
+    // Copy method of a subclass can return anything
+    private readonly Type? _shallowCopyType =
+        typeof(T).Assembly == typeof(Tuple).Assembly ? typeof(T) : null;
+
+    private readonly TypeSerializer[] _fieldSerializers;
 
     private readonly int _arity;
 
     private int _length = -2;
 
-    private protected TupleSerializer(TypeSerializer<object?>[] fieldSerializers)
+    private protected TupleSerializer(TupleFieldSerializer<T>[] fields)
     {
-        ArgumentNullException.ThrowIfNull(fieldSerializers);
-        _fieldSerializers = fieldSerializers;
-        _arity = fieldSerializers.Length;
+        _fields = fields;
+        _mutableFields = Array.FindAll(fields, field => !field.IsImmutableType);
+        _fieldSerializers = Array.ConvertAll(fields, field => field.Serializer);
+        _arity = fields.Length;
     }
 
     /// <summary>
@@ -69,10 +86,19 @@ public class TupleSerializer<T> : TypeSerializer<T>
         }
         return typeof(T) == typeof(Tuple0)
             ? (TupleSerializer<T>)(object)Tuple0Serializer.Instance
-            : new TupleSerializer<T>(fieldSerializers.Select(ObjectSerializerAdapter.Wrap).ToArray());
+            : new TupleSerializer<T>(fieldSerializers.Select(CreateField).ToArray());
     }
 
-    public IReadOnlyList<TypeSerializer<object?>> FieldSerializers => _fieldSerializers;
+    private static TupleFieldSerializer<T> CreateField(object fieldSerializer, int position)
+    {
+        ArgumentNullException.ThrowIfNull(fieldSerializer);
+        return fieldSerializer is TypeSerializer serializer
+            ? serializer.CreateTupleField<T>(position)
+            : throw new ArgumentException(
+                $"The given object of type {fieldSerializer.GetType()} is not a TypeSerializer.");
+    }
+
+    public IReadOnlyList<TypeSerializer> FieldSerializers => _fieldSerializers;
 
     public int Arity => _arity;
 
@@ -83,27 +109,27 @@ public class TupleSerializer<T> : TypeSerializer<T>
     public override TupleSerializer<T> Duplicate()
     {
         bool stateful = false;
-        var duplicateFieldSerializers = new TypeSerializer<object?>[_fieldSerializers.Length];
+        var duplicateFields = new TupleFieldSerializer<T>[_fields.Length];
 
-        for (int i = 0; i < _fieldSerializers.Length; i++)
+        for (int i = 0; i < _fields.Length; i++)
         {
-            duplicateFieldSerializers[i] = _fieldSerializers[i].Duplicate();
-            if (!ReferenceEquals(duplicateFieldSerializers[i], _fieldSerializers[i]))
+            duplicateFields[i] = _fields[i].Duplicate();
+            if (!ReferenceEquals(duplicateFields[i], _fields[i]))
             {
                 // at least one of the serializers is stateful
                 stateful = true;
             }
         }
 
-        return stateful ? new TupleSerializer<T>(duplicateFieldSerializers) : this;
+        return stateful ? new TupleSerializer<T>(duplicateFields) : this;
     }
 
     public override T CreateInstance()
     {
-        var tuple = new T();
-        for (int i = 0; i < _arity; i++)
+        T tuple = _createTuple();
+        foreach (TupleFieldSerializer<T> field in _fields)
         {
-            tuple.SetField(_fieldSerializers[i].CreateInstance(), i);
+            field.CreateInstance(tuple);
         }
         return tuple;
     }
@@ -117,11 +143,22 @@ public class TupleSerializer<T> : TypeSerializer<T>
             return from!;
         }
 
-        var target = new T();
-        for (int i = 0; i < _arity; i++)
+        T target;
+        TupleFieldSerializer<T>[] fieldsToCopy;
+        if (from.GetType() == _shallowCopyType)
         {
-            object? copy = _fieldSerializers[i].Copy(from.GetField<object>(i));
-            target.SetField(copy, i);
+            // much faster than copying the immutable fields one by one
+            target = (T)from.Copy();
+            fieldsToCopy = _mutableFields;
+        }
+        else
+        {
+            target = _createTuple();
+            fieldsToCopy = _fields;
+        }
+        foreach (TupleFieldSerializer<T> field in fieldsToCopy)
+        {
+            field.Copy(from, target, reuse: false);
         }
         return target;
     }
@@ -135,10 +172,9 @@ public class TupleSerializer<T> : TypeSerializer<T>
             return from!;
         }
 
-        for (int i = 0; i < _arity; i++)
+        foreach (TupleFieldSerializer<T> field in _fields)
         {
-            object? copy = _fieldSerializers[i].Copy(from.GetField<object>(i), GetReusableField(reuse, i));
-            reuse.SetField(copy, i);
+            field.Copy(from, reuse, reuse: true);
         }
         return reuse;
     }
@@ -150,11 +186,11 @@ public class TupleSerializer<T> : TypeSerializer<T>
             if (_length == -2)
             {
                 int sum = 0;
-                foreach (TypeSerializer<object?> serializer in _fieldSerializers)
+                foreach (TupleFieldSerializer<T> field in _fields)
                 {
-                    if (serializer.Length > 0)
+                    if (field.Length > 0)
                     {
-                        sum += serializer.Length;
+                        sum += field.Length;
                     }
                     else
                     {
@@ -173,48 +209,46 @@ public class TupleSerializer<T> : TypeSerializer<T>
     /// null.</exception>
     public override void Serialize(T record, IDataOutputView target)
     {
-        for (int i = 0; i < _arity; i++)
+        ArgumentNullException.ThrowIfNull(record);
+
+        int i = 0;
+        try
         {
-            object? value = record.GetField<object>(i);
-            try
+            for (; i < _fields.Length; i++)
             {
-                _fieldSerializers[i].Serialize(value, target);
+                _fields[i].Serialize(record, target);
             }
-            catch (Exception e) when (e is NullReferenceException or ArgumentNullException)
-            {
-                throw new NullFieldException(i, e);
-            }
+        }
+        catch (Exception e) when (e is NullReferenceException or ArgumentNullException)
+        {
+            throw new NullFieldException(i, e);
         }
     }
 
     public override T Deserialize(IDataInputView source)
     {
-        var tuple = new T();
-        for (int i = 0; i < _arity; i++)
+        T tuple = _createTuple();
+        foreach (TupleFieldSerializer<T> field in _fields)
         {
-            tuple.SetField(_fieldSerializers[i].Deserialize(source), i);
+            field.Deserialize(tuple, source, reuse: false);
         }
         return tuple;
     }
 
     public override T Deserialize(T reuse, IDataInputView source)
     {
-        for (int i = 0; i < _arity; i++)
+        foreach (TupleFieldSerializer<T> field in _fields)
         {
-            reuse.SetField(_fieldSerializers[i].Deserialize(GetReusableField(reuse, i), source), i);
+            field.Deserialize(reuse, source, reuse: true);
         }
         return reuse;
     }
 
-    // An immutable field cannot be reused, so there is no point in boxing it.
-    private object? GetReusableField(T reuse, int pos) =>
-        _fieldSerializers[pos].IsImmutableType ? null : reuse.GetField<object>(pos);
-
     public override void Copy(IDataInputView source, IDataOutputView target)
     {
-        for (int i = 0; i < _arity; i++)
+        foreach (TupleFieldSerializer<T> field in _fields)
         {
-            _fieldSerializers[i].Copy(source, target);
+            field.Copy(source, target);
         }
     }
 
