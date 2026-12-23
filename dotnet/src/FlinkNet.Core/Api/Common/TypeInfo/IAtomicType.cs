@@ -22,6 +22,19 @@ using FlinkNet.Api.Common.TypeUtils;
 namespace FlinkNet.Api.Common.TypeInfo;
 
 /// <summary>
+/// Non-generic base of <see cref="IAtomicType{T}"/>.
+///
+/// <para>PORT NOTE: stands in for Java's wildcard <c>AtomicType&lt;?&gt;</c>, with which composite
+/// types create the comparators of their fields.</para>
+/// </summary>
+[Public]
+public interface IAtomicType
+{
+    /// <inheritdoc cref="IAtomicType{T}.CreateComparator"/>
+    TypeComparator CreateComparator(bool sortOrderAscending, ExecutionConfig executionConfig);
+}
+
+/// <summary>
 /// An atomic type is a type that is treated as one indivisible unit and where the entire type acts
 /// as a key. The atomic type defines the method to create a comparator for this type as a key.
 /// Example atomic types are the basic types (int, long, String, ...) and comparable custom
@@ -32,7 +45,7 @@ namespace FlinkNet.Api.Common.TypeInfo;
 /// </summary>
 /// <typeparam name="T">The type that is treated as one unit.</typeparam>
 [Public]
-public interface IAtomicType<T>
+public interface IAtomicType<T> : IAtomicType
 {
     /// <summary>Creates a comparator for this type.</summary>
     /// <param name="sortOrderAscending">True, if the comparator should define the order to be
@@ -41,5 +54,9 @@ public interface IAtomicType<T>
     /// Parametrization includes for example registration of class tags for frameworks like
     /// Kryo.</param>
     /// <returns>A comparator for this type.</returns>
-    TypeComparator<T> CreateComparator(bool sortOrderAscending, ExecutionConfig executionConfig);
+    new TypeComparator<T> CreateComparator(bool sortOrderAscending, ExecutionConfig executionConfig);
+
+    TypeComparator IAtomicType.CreateComparator(
+        bool sortOrderAscending, ExecutionConfig executionConfig) =>
+        CreateComparator(sortOrderAscending, executionConfig);
 }

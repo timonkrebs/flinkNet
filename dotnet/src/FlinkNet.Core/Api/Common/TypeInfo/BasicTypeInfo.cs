@@ -181,8 +181,8 @@ public static class BasicTypeInfo
 
     // --------------------------------------------------------------------------------------------
 
-    private static readonly IReadOnlyDictionary<Type, object> Types =
-        new Dictionary<Type, object>
+    private static readonly IReadOnlyDictionary<Type, TypeInformation> Types =
+        new Dictionary<Type, TypeInformation>
         {
             { typeof(string), StringTypeInfo },
             { typeof(bool), BooleanTypeInfo },
@@ -199,6 +199,8 @@ public static class BasicTypeInfo
     /// Returns the basic type information for the given type, or null if the type is not a
     /// basic type.
     /// </summary>
-    public static BasicTypeInfo<T>? GetInfoFor<T>() =>
-        Types.TryGetValue(typeof(T), out object? info) ? (BasicTypeInfo<T>)info : null;
+    public static BasicTypeInfo<T>? GetInfoFor<T>() => (BasicTypeInfo<T>?)GetInfoFor(typeof(T));
+
+    /// <inheritdoc cref="GetInfoFor{T}"/>
+    internal static TypeInformation? GetInfoFor(Type type) => Types.GetValueOrDefault(type);
 }

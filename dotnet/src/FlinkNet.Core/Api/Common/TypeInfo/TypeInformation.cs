@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Collections.ObjectModel;
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeUtils;
@@ -62,10 +63,33 @@ public abstract class TypeInformation
     public abstract Type TypeClass { get; }
 
     /// <summary>
+    /// Returns the type information of the type parameters of a generic type, by the name of the
+    /// parameter. For example, <c>Tuple2</c> returns its field types as <c>T0</c> and <c>T1</c>.
+    /// Type extraction needs this to deduce type information from an input type.
+    /// </summary>
+    /// <returns>The type parameters. Parameters can be missing, or be null if their type is not
+    /// known.</returns>
+    [PublicEvolving]
+    public virtual IReadOnlyDictionary<string, TypeInformation?> GetGenericParameters() =>
+        ReadOnlyDictionary<string, TypeInformation?>.Empty;
+
+    /// <summary>
     /// Checks whether this type can be used as a key. As a bare minimum, types have to be
     /// hashable and comparable to be keys.
     /// </summary>
     public abstract bool IsKeyType { get; }
+
+    /// <summary>
+    /// Checks whether this type can be used as a key for sorting. The order produced by sorting
+    /// this type must be meaningful.
+    /// </summary>
+    [PublicEvolving]
+    public virtual bool IsSortKeyType => IsKeyType;
+
+    /// <summary>Creates a serializer for the type.</summary>
+    /// <param name="config">The config used to parameterize the serializer.</param>
+    /// <returns>A serializer for this type.</returns>
+    public abstract TypeSerializer CreateSerializer(ISerializerConfig config);
 
     public abstract override string ToString();
 
@@ -97,10 +121,6 @@ public abstract class TypeInformation
 [Public]
 public abstract class TypeInformation<T> : TypeInformation
 {
-    /// <summary>
-    /// Creates a serializer for the type.
-    /// </summary>
-    /// <param name="config">The config used to parameterize the serializer.</param>
-    /// <returns>A serializer for this type.</returns>
-    public abstract TypeSerializer<T> CreateSerializer(ISerializerConfig config);
+    /// <inheritdoc/>
+    public abstract override TypeSerializer<T> CreateSerializer(ISerializerConfig config);
 }

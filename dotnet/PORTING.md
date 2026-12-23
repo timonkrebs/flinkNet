@@ -219,8 +219,15 @@ has a native C# equivalent:
      `IAtomicType<T>.CreateComparator`, and
      `TupleSerializer<T>` (merged TupleSerializerBase/TupleSerializer;
      Java's erased `TypeSerializer<Object>[]` becomes reflective
-     object-boxing adapters). Deferred: TypeExtractor,
-     `TupleTypeInfo`, Date/BigInteger/... infos.
+     object-boxing adapters). `CompositeType<T>` creates the comparator
+     for any fields, also nested ones, and `TupleTypeInfo<T>` resolves
+     field expressions such as `f1.f0`; the names stay `f0`, `f1`, ...
+     The type information of the fields has to match the tuple class
+     (PORT NOTE), since .NET has a class per combination of field
+     types. `IAtomicType` and `ICompositeType` stand in for Java's
+     `AtomicType<?>` and `CompositeType<?>`; `GetTypeAt` returns a
+     `TypeInformation`, which the caller casts. Deferred:
+     TypeExtractor, Date/BigInteger/... infos.
    - ✅ core.fs foundation: `Path` (URI semantics incl. Windows
      drives, normalization and dot-segment handling as in
      `URI.normalize()`, which keeps unmatched `..`; equality, hashing
@@ -330,12 +337,11 @@ has a native C# equivalent:
      (`Example.Event, Example`). Deferred: `archive()` (feeds the web
      UI), and calling the registered factories (with `TypeExtractor`).
      The closure cleaner has no counterpart; its option has no effect.
-   - ⬜ next slices: type information for tuples and POJOs on top of
-     `ExecutionConfig`, the other options of the option classes as
-     their subsystems are ported,
-     `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a
-     C# pattern for the erased/raw `ConfigOption` type), remaining
-     Value types.
+   - ⬜ next slices: type information for POJOs and `TypeExtractor`,
+     the other options of the option classes as their subsystems are
+     ported, `DescribedEnum` and `ConfigUtils.getAllConfigOptions`
+     (both need a C# pattern for the erased/raw `ConfigOption` type),
+     remaining Value types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,
