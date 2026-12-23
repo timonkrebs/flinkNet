@@ -168,4 +168,11 @@ public static class ValueTypeInfo
             [typeof(StringValue)] =
                 (StringValueSerializer.Instance, ascending => new StringValueComparator(ascending)),
         };
+
+    /// <summary>Returns the type information of the given value for a basic type, or null if the
+    /// type is not one of these.</summary>
+    internal static TypeInformation? GetInfoForBasicValue(Type type) =>
+        BasicValues.ContainsKey(type)
+            ? (TypeInformation)Activator.CreateInstance(typeof(ValueTypeInfo<>).MakeGenericType(type))!
+            : null;
 }

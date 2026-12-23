@@ -18,7 +18,9 @@
 
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.TypeUtils;
+using FlinkNet.Api.Tuples;
 using FlinkNet.Core.Memory;
+using FlinkNet.Types;
 using Tuple = FlinkNet.Api.Tuples.Tuple;
 
 namespace FlinkNet.Api.TypeUtils.Runtime;
@@ -33,7 +35,7 @@ namespace FlinkNet.Api.TypeUtils.Runtime;
 /// </summary>
 /// <typeparam name="T">The tuple type.</typeparam>
 [Internal]
-public sealed class TupleSerializer<T> : TypeSerializer<T>
+public class TupleSerializer<T> : TypeSerializer<T>
     where T : Tuple, new()
 {
     private readonly TypeSerializer<object?>[] _fieldSerializers;
@@ -42,7 +44,7 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
 
     private int _length = -2;
 
-    private TupleSerializer(TypeSerializer<object?>[] fieldSerializers)
+    private protected TupleSerializer(TypeSerializer<object?>[] fieldSerializers)
     {
         ArgumentNullException.ThrowIfNull(fieldSerializers);
         _fieldSerializers = fieldSerializers;
@@ -52,6 +54,9 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
     /// <summary>
     /// Creates a tuple serializer from the typed field serializers (each must be a
     /// <c>TypeSerializer&lt;TField&gt;</c> for the corresponding tuple field).
+    ///
+    /// <para>PORT NOTE: for <see cref="Tuple0"/>, this is the <see cref="Tuple0Serializer"/>. Java
+    /// also allows a <c>TupleSerializer</c>, which writes no bytes but claims to be equal.</para>
     /// </summary>
     public static TupleSerializer<T> ForFields(params object[] fieldSerializers)
     {
@@ -62,8 +67,9 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
                 $"Tuple arity ({arity}) does not match the number of field serializers "
                     + $"({fieldSerializers.Length}).");
         }
-        return new TupleSerializer<T>(
-            fieldSerializers.Select(ObjectSerializerAdapter.Wrap).ToArray());
+        return typeof(T) == typeof(Tuple0)
+            ? (TupleSerializer<T>)(object)Tuple0Serializer.Instance
+            : new TupleSerializer<T>(fieldSerializers.Select(ObjectSerializerAdapter.Wrap).ToArray());
     }
 
     public IReadOnlyList<TypeSerializer<object?>> FieldSerializers => _fieldSerializers;
@@ -74,7 +80,7 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
 
     public override bool IsImmutableType => false;
 
-    public override TypeSerializer<T> Duplicate()
+    public override TupleSerializer<T> Duplicate()
     {
         bool stateful = false;
         var duplicateFieldSerializers = new TypeSerializer<object?>[_fieldSerializers.Length];
@@ -102,8 +108,15 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
         return tuple;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>Null stays null, also in the fields.</remarks>
     public override T Copy(T from)
     {
+        if (from is null)
+        {
+            return from!;
+        }
+
         var target = new T();
         for (int i = 0; i < _arity; i++)
         {
@@ -113,11 +126,18 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
         return target;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>Null stays null, also in the fields.</remarks>
     public override T Copy(T from, T reuse)
     {
+        if (from is null)
+        {
+            return from!;
+        }
+
         for (int i = 0; i < _arity; i++)
         {
-            object? copy = _fieldSerializers[i].Copy(from.GetField<object>(i));
+            object? copy = _fieldSerializers[i].Copy(from.GetField<object>(i), GetReusableField(reuse, i));
             reuse.SetField(copy, i);
         }
         return reuse;
@@ -148,12 +168,22 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
         }
     }
 
+    /// <inheritdoc/>
+    /// <exception cref="NullFieldException">If a field is null, but its serializer cannot write
+    /// null.</exception>
     public override void Serialize(T record, IDataOutputView target)
     {
         for (int i = 0; i < _arity; i++)
         {
             object? value = record.GetField<object>(i);
-            _fieldSerializers[i].Serialize(value, target);
+            try
+            {
+                _fieldSerializers[i].Serialize(value, target);
+            }
+            catch (Exception e) when (e is NullReferenceException or ArgumentNullException)
+            {
+                throw new NullFieldException(i, e);
+            }
         }
     }
 
@@ -171,10 +201,14 @@ public sealed class TupleSerializer<T> : TypeSerializer<T>
     {
         for (int i = 0; i < _arity; i++)
         {
-            reuse.SetField(_fieldSerializers[i].Deserialize(source), i);
+            reuse.SetField(_fieldSerializers[i].Deserialize(GetReusableField(reuse, i), source), i);
         }
         return reuse;
     }
+
+    // An immutable field cannot be reused, so there is no point in boxing it.
+    private object? GetReusableField(T reuse, int pos) =>
+        _fieldSerializers[pos].IsImmutableType ? null : reuse.GetField<object>(pos);
 
     public override void Copy(IDataInputView source, IDataOutputView target)
     {
@@ -257,9 +291,15 @@ public static class ObjectSerializerAdapter
 
         public override object? CreateInstance() => _inner.CreateInstance();
 
-        public override object? Copy(object? from) => _inner.Copy((TField)from!);
+        // the serializer of a value type cannot take the null of a nullable field
+        public override object? Copy(object? from) =>
+            from is null && default(TField) is not null ? null : _inner.Copy((TField)from!);
 
-        public override object? Copy(object? from, object? reuse) => Copy(from);
+        // PORT NOTE: if the tuple to reuse has a null field, Java's serializers for values fail. Here,
+        // the field gets a new object. If the copied field is null, Java's Tuple0Serializer returns
+        // the object to reuse. Here, null stays null.
+        public override object? Copy(object? from, object? reuse) =>
+            from is not null && reuse is TField reused ? _inner.Copy((TField)from, reused) : Copy(from);
 
         public override int Length => _inner.Length;
 
@@ -269,7 +309,7 @@ public static class ObjectSerializerAdapter
         public override object? Deserialize(IDataInputView source) => _inner.Deserialize(source);
 
         public override object? Deserialize(object? reuse, IDataInputView source) =>
-            Deserialize(source);
+            reuse is TField reused ? _inner.Deserialize(reused, source) : Deserialize(source);
 
         public override void Copy(IDataInputView source, IDataOutputView target) =>
             _inner.Copy(source, target);

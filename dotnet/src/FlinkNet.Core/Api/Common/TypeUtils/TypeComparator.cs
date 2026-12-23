@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
 
 namespace FlinkNet.Api.Common.TypeUtils;
@@ -59,6 +60,39 @@ public abstract class TypeComparator
     /// </summary>
     /// <exception cref="InvalidCastException">If a key is not of the comparator's type.</exception>
     public abstract int UntypedCompare(object first, object second);
+
+    /// <summary>Whether the data type supports the creation of a normalized key for
+    /// comparison.</summary>
+    public abstract bool SupportsNormalizedKey { get; }
+
+    /// <summary>
+    /// The number of bytes that the normalized key would maximally take. A value of
+    /// <see cref="int.MaxValue"/> is interpreted as infinite.
+    /// </summary>
+    public abstract int NormalizeKeyLen { get; }
+
+    /// <summary>
+    /// Checks, whether the given number of bytes for a normalized is only a prefix to
+    /// determine the order of elements of the data type for which this comparator provides the
+    /// comparison methods. For example, if the data type is ordered with respect to an integer
+    /// value it contains, then this method would return true, if the number of key bytes is
+    /// smaller than four.
+    /// </summary>
+    public abstract bool IsNormalizedKeyPrefixOnly(int keyBytes);
+
+    /// <summary>Flag whether normalized key comparisons should be inverted key should be
+    /// interpreted inverted, i.e. descending.</summary>
+    public abstract bool InvertNormalizedKey { get; }
+
+    /// <summary>
+    /// Creates a copy of this class. The copy must be deep such that no state set in the copy
+    /// affects this instance of the comparator class.
+    /// </summary>
+    public abstract TypeComparator Duplicate();
+
+    /// <summary>Creates a key of a tuple comparator, which compares the field at the given position
+    /// with this comparator.</summary>
+    internal abstract TupleKey CreateTupleKey(int position);
 }
 
 /// <summary>
@@ -71,7 +105,7 @@ public abstract class TypeComparator
 ///
 /// <para>PORT NOTE: Java's boolean getters (<c>supportsNormalizedKey()</c>,
 /// <c>getNormalizeKeyLen()</c>, ...) are properties; <c>invertNormalizedKey()</c> becomes
-/// <see cref="InvertNormalizedKey"/>.</para>
+/// <see cref="TypeComparator.InvertNormalizedKey"/>.</para>
 /// </summary>
 /// <typeparam name="T">The data type that the comparator works on.</typeparam>
 [PublicEvolving]
@@ -119,28 +153,9 @@ public abstract class TypeComparator<T> : TypeComparator
 
     // --------------------------------------------------------------------------------------------
 
-    /// <summary>Whether the data type supports the creation of a normalized key for
-    /// comparison.</summary>
-    public abstract bool SupportsNormalizedKey { get; }
-
     /// <summary>Whether the comparator supports serializing the record in a format that replaces
     /// its keys by a normalized key.</summary>
     public abstract bool SupportsSerializationWithKeyNormalization { get; }
-
-    /// <summary>
-    /// The number of bytes that the normalized key would maximally take. A value of
-    /// <see cref="int.MaxValue"/> is interpreted as infinite.
-    /// </summary>
-    public abstract int NormalizeKeyLen { get; }
-
-    /// <summary>
-    /// Checks, whether the given number of bytes for a normalized is only a prefix to
-    /// determine the order of elements of the data type for which this comparator provides the
-    /// comparison methods. For example, if the data type is ordered with respect to an integer
-    /// value it contains, then this method would return true, if the number of key bytes is
-    /// smaller than four.
-    /// </summary>
-    public abstract bool IsNormalizedKeyPrefixOnly(int keyBytes);
 
     /// <summary>
     /// Writes a normalized key for the given record into the target byte array, starting at the
@@ -158,20 +173,14 @@ public abstract class TypeComparator<T> : TypeComparator
     /// used when <see cref="WriteWithKeyNormalization"/> was used for serialization.</summary>
     public abstract T ReadWithKeyDenormalization(T reuse, IDataInputView source);
 
-    /// <summary>Flag whether normalized key comparisons should be inverted key should be
-    /// interpreted inverted, i.e. descending.</summary>
-    public abstract bool InvertNormalizedKey { get; }
-
     // --------------------------------------------------------------------------------------------
 
-    /// <summary>
-    /// Creates a copy of this class. The copy must be deep such that no state set in the copy
-    /// affects this instance of the comparator class.
-    /// </summary>
-    public abstract TypeComparator<T> Duplicate();
+    public abstract override TypeComparator<T> Duplicate();
 
     /// <summary>A workaround hack of the Java runtime for the comparison against extracted
     /// keys.</summary>
     public virtual int CompareAgainstReference(IComparable[] keys) =>
         throw new NotSupportedException("Workaround hack.");
+
+    internal sealed override TupleKey CreateTupleKey(int position) => new TupleKey<T>(position, this);
 }
