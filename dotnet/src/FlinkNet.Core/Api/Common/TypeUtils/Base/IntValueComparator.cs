@@ -17,13 +17,14 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Types;
 
 namespace FlinkNet.Api.Common.TypeUtils.Base;
 
 /// <summary>Specialized comparator for <see cref="IntValue"/>.</summary>
 [Internal]
-public class IntValueComparator : CopyableValueComparatorBase<IntValue>
+public class IntValueComparator : CopyableValueComparator<IntValue>
 {
     public IntValueComparator(bool ascending)
         : base(ascending)

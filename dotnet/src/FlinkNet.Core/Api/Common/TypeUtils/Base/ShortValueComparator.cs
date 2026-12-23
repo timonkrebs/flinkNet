@@ -17,13 +17,14 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Types;
 
 namespace FlinkNet.Api.Common.TypeUtils.Base;
 
 /// <summary>Specialized comparator for <see cref="ShortValue"/>.</summary>
 [Internal]
-public class ShortValueComparator : CopyableValueComparatorBase<ShortValue>
+public class ShortValueComparator : CopyableValueComparator<ShortValue>
 {
     public ShortValueComparator(bool ascending)
         : base(ascending)

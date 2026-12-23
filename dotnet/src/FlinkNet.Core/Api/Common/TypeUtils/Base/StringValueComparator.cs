@@ -17,13 +17,14 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Types;
 
 namespace FlinkNet.Api.Common.TypeUtils.Base;
 
 /// <summary>Specialized comparator for <see cref="StringValue"/>.</summary>
 [Internal]
-public class StringValueComparator : CopyableValueComparatorBase<StringValue>
+public class StringValueComparator : CopyableValueComparator<StringValue>
 {
     public StringValueComparator(bool ascending)
         : base(ascending)

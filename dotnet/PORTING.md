@@ -294,12 +294,17 @@ has a native C# equivalent:
      (`IntValueSerializer`, ...), with the wire format of the
      primitive; a `NullValue` takes no bytes, and a `StringValue`
      cannot be null, so it writes its length without an offset. Each
-     also has its comparator (`IntValueComparator`, ...), all on one
-     shared `CopyableValueComparatorBase`, whose `CompareSerialized`
-     does not overwrite the reference as Java's does (PORT NOTE).
-     Deferred: `ListValue`/`MapValue`, `Record`, and `ValueTypeInfo`
-     with the generic serializers and comparators (`CopyableValue*`,
-     `Value*`).
+     also has its comparator (`IntValueComparator`, ...). Custom
+     values use `CopyableValueSerializer`/`CopyableValueComparator` if
+     they are an `ICopyableValue`, else `ValueSerializer`/
+     `ValueComparator`; their snapshots persist the type name
+     (`GenericTypeSerializerSnapshot`). `ValueSerializer` copies a
+     value by writing and reading it, as there is no Kryo, so a copy
+     lacks fields that the value does not write (PORT NOTE). All
+     comparators inherit the code of `ValueComparator`, whose
+     `CompareSerialized` does not overwrite the reference as Java's
+     does (PORT NOTE). Deferred: `ListValue`/`MapValue`, `Record`, and
+     `ValueTypeInfo`.
    - ✅ execution config: `ExecutionConfig` with its
      `GlobalJobParameters` (which `Configuration` extends, as in Java),
      `ISerializerConfig`/`SerializerConfigImpl`, `TypeInfoFactory`, and

@@ -17,13 +17,14 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Types;
 
 namespace FlinkNet.Api.Common.TypeUtils.Base;
 
 /// <summary>Specialized comparator for <see cref="ByteValue"/>.</summary>
 [Internal]
-public class ByteValueComparator : CopyableValueComparatorBase<ByteValue>
+public class ByteValueComparator : CopyableValueComparator<ByteValue>
 {
     public ByteValueComparator(bool ascending)
         : base(ascending)
