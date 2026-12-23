@@ -290,6 +290,9 @@ public static class ObjectSerializerAdapter
         public override object? Copy(object? from) =>
             from is null && default(TField) is not null ? null : _inner.Copy((TField)from!);
 
+        // PORT NOTE: if the tuple to reuse has a null field, Java's serializers for values fail. Here,
+        // the field gets a new object. If the copied field is null, Java's Tuple0Serializer returns
+        // the object to reuse. Here, null stays null.
         public override object? Copy(object? from, object? reuse) =>
             from is not null && reuse is TField reused ? _inner.Copy((TField)from, reused) : Copy(from);
 
