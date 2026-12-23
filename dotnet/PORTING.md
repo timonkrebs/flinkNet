@@ -290,15 +290,16 @@ has a native C# equivalent:
      takes strings and StringValues where Java takes a `CharSequence`,
      and does not copy Java's bugs in `append`, `setLength` and
      `substring` (wrong position, stale hash, characters of an earlier
-     value; PORT NOTEs). Each value except `StringValue` has its
-     serializer and snapshot (`IntValueSerializer`, ...), with the wire
-     format of the primitive; a `NullValue` takes no bytes. Each also
-     has its comparator (`IntValueComparator`, ...), all on one shared
-     `CopyableValueComparatorBase`, whose `CompareSerialized` does not
-     overwrite the reference as Java's does (PORT NOTE). Deferred: the
-     serializer and comparator of `StringValue`, `ListValue`/
-     `MapValue`, `Record`, and `ValueTypeInfo` with the generic
-     serializers and comparators (`CopyableValue*`, `Value*`).
+     value; PORT NOTEs). Each value has its serializer and snapshot
+     (`IntValueSerializer`, ...), with the wire format of the
+     primitive; a `NullValue` takes no bytes, and a `StringValue`
+     cannot be null, so it writes its length without an offset. Each
+     also has its comparator (`IntValueComparator`, ...), all on one
+     shared `CopyableValueComparatorBase`, whose `CompareSerialized`
+     does not overwrite the reference as Java's does (PORT NOTE).
+     Deferred: `ListValue`/`MapValue`, `Record`, and `ValueTypeInfo`
+     with the generic serializers and comparators (`CopyableValue*`,
+     `Value*`).
    - ✅ execution config: `ExecutionConfig` with its
      `GlobalJobParameters` (which `Configuration` extends, as in Java),
      `ISerializerConfig`/`SerializerConfigImpl`, `TypeInfoFactory`, and
