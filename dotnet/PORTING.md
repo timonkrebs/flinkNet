@@ -285,6 +285,11 @@ has a native C# equivalent:
      canonical NaN bits; ordinal string order); the float/double
      serialized comparison keeps Java's IEEE-operator semantics.
      Deferred: Date/BigInteger/... comparators.
+   - ✅ enums: `EnumTypeInfo<T>`, `EnumSerializer<T>` with its snapshot,
+     and `EnumComparator<T>`. As in Java, an enum is serialized as the
+     position of its constant, so constants can be added and reordered
+     without losing saved state. A value without a constant, such as
+     `Read | Write`, is an error (PORT NOTE).
    - ✅ composite comparators: `CompositeTypeComparator<T>`,
      `TupleComparator<T>` and `PojoComparator<T>`. The last two share
      `KeyFieldsComparator<T>` (Java's `TupleComparatorBase`, whose code
@@ -344,17 +349,17 @@ has a native C# equivalent:
      UI). The closure cleaner has no counterpart; its option has no
      effect.
    - ✅ type extraction: `TypeInformation.Of<T>()` and `TypeExtractor`
-     create the type information of basic types, Value types, tuples
-     and POJOs, also of nested ones and of subclasses. A type can have a
-     `TypeInfoFactory`, specified with the `[TypeInfo]` attribute or in
-     `pipeline.serialization-config`. The attribute also works on a
-     field or property of a POJO. .NET knows generic types at runtime,
+     create the type information of basic types, enums, Value types,
+     tuples and POJOs, also of nested ones and of subclasses. A type can
+     have a `TypeInfoFactory`, specified with the `[TypeInfo]` attribute
+     or in `pipeline.serialization-config`. The attribute also works on
+     a field or property of a POJO. .NET knows generic types at runtime,
      so `TypeHint` and the methods that work out the types of a function
      are left out (PORT NOTE). There is no Kryo as a fallback, so every
      other type is an error that names the type and the field (PORT
-     NOTE); for now, this includes arrays, enums and collections. A
-     factory for a generic type, or for a class and its subclasses, is
-     generic itself (PORT NOTE on `TypeInfoFactory<T>`).
+     NOTE); for now, this includes arrays and collections. A factory for
+     a generic type, or for a class and its subclasses, is generic
+     itself (PORT NOTE on `TypeInfoFactory<T>`).
    - ✅ POJOs: `PojoTypeInfo<T>`, `PojoSerializer<T>` with its snapshot,
      and `PojoComparator<T>`, so the fields of a POJO can be keys. The
      data of a POJO is in public fields and in properties
@@ -368,12 +373,12 @@ has a native C# equivalent:
      Java fails or loses values (PORT NOTEs on
      `PojoSerializerSnapshot<T>`, `PojoFieldUtils` and
      `PojoRecordFactory<T>`).
-   - ⬜ next slices: type information for arrays, enums and
-     collections, `Keys` (selects the key fields by expressions), the
-     other options of the option classes as their subsystems are
-     ported, `DescribedEnum` and
-     `ConfigUtils.getAllConfigOptions` (both need a C# pattern for the
-     erased/raw `ConfigOption` type), remaining Value types.
+   - ⬜ next slices: type information for arrays and collections,
+     `Keys` (selects the key fields by expressions), the other options
+     of the option classes as their subsystems are ported,
+     `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a
+     C# pattern for the erased/raw `ConfigOption` type), remaining Value
+     types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,

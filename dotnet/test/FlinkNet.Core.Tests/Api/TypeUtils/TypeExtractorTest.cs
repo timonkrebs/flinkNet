@@ -152,6 +152,28 @@ public class TypeExtractorTest
     }
 
     [Fact]
+    public void TestEnumType()
+    {
+        AssertTypeInfo(new EnumTypeInfo<MyEnum>());
+        AssertTypeInfo(new TupleTypeInfo<Tuple2<MyEnum, MyEnum?>>(
+            new EnumTypeInfo<MyEnum>(), new EnumTypeInfo<MyEnum>()));
+        Assert.Equal(new EnumTypeInfo<MyEnum>(), TypeExtractor.GetForObject(MyEnum.One));
+    }
+
+    [Fact]
+    public void TestEnumAsKey()
+    {
+        var typeInfo = Assert.IsType<TupleTypeInfo<Tuple2<MyEnum?, int>>>(
+            TypeInformation.Of<Tuple2<MyEnum?, int>>());
+        TypeComparator<Tuple2<MyEnum?, int>> comparator =
+            typeInfo.CreateComparator([0], [true], 0, new ExecutionConfig());
+
+        Assert.True(comparator.Compare(new(MyEnum.One, 2), new(MyEnum.Two, 1)) < 0);
+        Assert.Equal(0, comparator.Compare(new(MyEnum.Two, 2), new(MyEnum.Two, 1)));
+        Assert.Throws<NullKeyFieldException>(() => comparator.Hash(new(null, 1)));
+    }
+
+    [Fact]
     public void TestGenericsNotInSuperclass() =>
         AssertTypeInfo(
             new TupleTypeInfo<LongKeyValue<string>>(
@@ -283,7 +305,7 @@ public class TypeExtractorTest
     {
         Type[] types =
         [
-            typeof(object), typeof(ITestable), typeof(StructType), typeof(int[]), typeof(DayOfWeek),
+            typeof(object), typeof(ITestable), typeof(StructType), typeof(int[]), typeof(Enum),
             typeof(List<int>), typeof(DateTime), typeof(byte), typeof((int, int)), typeof(Uri),
             typeof(Action), typeof(System.Text.StringBuilder), typeof(int).MakePointerType(),
             typeof(TypeExtractorTest[]),
@@ -292,9 +314,9 @@ public class TypeExtractorTest
         {
             AssertUnsupported(
                 type,
-                $"type '{type}': Only basic types such as int and string, IValue types, tuples such as"
-                    + " Tuple2, POJOs, which are public classes or records, and types with a TypeInfoFactory"
-                    + " are supported.");
+                $"type '{type}': Only basic types such as int and string, enums, IValue types, tuples such"
+                    + " as Tuple2, POJOs, which are public classes or records, and types with a"
+                    + " TypeInfoFactory are supported.");
         }
     }
 
@@ -402,6 +424,12 @@ public class TypeExtractorTest
     {
         public string? MyField1;
         public int MyField2;
+    }
+
+    private enum MyEnum
+    {
+        One,
+        Two,
     }
 
     private class LongKeyValue<V> : Tuple2<long, V>;

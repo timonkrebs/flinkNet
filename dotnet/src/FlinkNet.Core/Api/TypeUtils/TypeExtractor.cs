@@ -30,12 +30,12 @@ namespace FlinkNet.Api.TypeUtils;
 
 /// <summary>
 /// A utility for reflection analysis on types, to create their type information. It supports basic
-/// types, <see cref="IValue"/> types, tuples of supported types, POJOs (see
+/// types, enums, <see cref="IValue"/> types, tuples of supported types, POJOs (see
 /// <see cref="PojoTypeInfo{T}"/>), and all types with a <see cref="TypeInfoFactory{T}"/>.
 ///
 /// <para>PORT NOTE: Java uses Kryo for every type that it does not know. Kryo is a Java library
-/// without a .NET counterpart, so these types are an error here. For now, this includes arrays, enums
-/// and collections, whose type information is not ported yet.</para>
+/// without a .NET counterpart, so these types are an error here. For now, this includes arrays and
+/// collections, whose type information is not ported yet.</para>
 ///
 /// <para>PORT NOTE: Java's generic types are erased at runtime, so most of Java's class works out
 /// the types that a function returns. In .NET, the type is all that is needed, also for a generic
@@ -92,8 +92,8 @@ public static class TypeExtractor
     private const string TupleWithoutGenerics = "Tuple needs to be parameterized by using generics.";
 
     private const string UnsupportedType =
-        "Only basic types such as int and string, IValue types, tuples such as Tuple2, POJOs, which are"
-            + " public classes or records, and types with a TypeInfoFactory are supported.";
+        "Only basic types such as int and string, enums, IValue types, tuples such as Tuple2, POJOs, which"
+            + " are public classes or records, and types with a TypeInfoFactory are supported.";
 
     /// <inheritdoc cref="CreateTypeInfo(Type)"/>
     /// <typeparam name="T">The type.</typeparam>
@@ -168,6 +168,10 @@ public static class TypeExtractor
             CheckForInstantiation(position);
             return ValueTypeInfo.GetValueTypeInfo(t);
         }
+        if (t.IsEnum)
+        {
+            return Instantiate(typeof(EnumTypeInfo<>).MakeGenericType(t));
+        }
 
         if (Nullable.GetUnderlyingType(t) is { } underlyingType)
         {
@@ -211,7 +215,7 @@ public static class TypeExtractor
             .ToArray();
         try
         {
-            return Instantiate(typeof(TupleTypeInfo<>).MakeGenericType(t), fieldTypeInfos);
+            return Instantiate(typeof(TupleTypeInfo<>).MakeGenericType(t), [fieldTypeInfos]);
         }
         catch (ArgumentException e)
         {
@@ -220,12 +224,12 @@ public static class TypeExtractor
         }
     }
 
-    private static TypeInformation Instantiate(Type typeInfo, object fields) =>
+    private static TypeInformation Instantiate(Type typeInfo, params object[] arguments) =>
         (TypeInformation)Activator.CreateInstance(
             typeInfo,
             BindingFlags.CreateInstance | BindingFlags.DoNotWrapExceptions,
             binder: null,
-            [fields],
+            arguments,
             culture: null)!;
 
     /// <summary>
@@ -277,7 +281,7 @@ public static class TypeExtractor
         PojoField[] fields = GetFields(t)
             .Select(field => new PojoField(field, CreatePojoFieldTypeInfo(field, position)))
             .ToArray();
-        return Instantiate(typeof(PojoTypeInfo<>).MakeGenericType(t), fields);
+        return Instantiate(typeof(PojoTypeInfo<>).MakeGenericType(t), [fields]);
     }
 
     /// <summary>
