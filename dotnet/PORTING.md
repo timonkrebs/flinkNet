@@ -82,6 +82,7 @@ dotnet test
 | `org.apache.flink.core.fs`                | `FlinkNet.Core.Fs`                |
 | `org.apache.flink.core.io`                | `FlinkNet.Core.Io`                |
 | `org.apache.flink.metrics`                | `FlinkNet.Metrics`                |
+| `org.apache.flink.metrics.groups`         | `FlinkNet.Metrics.Groups`         |
 | `org.apache.flink.core.memory`            | `FlinkNet.Core.Memory`            |
 | `org.apache.flink.types`                  | `FlinkNet.Types`                  |
 | `org.apache.flink.util`                   | `FlinkNet.Util`                   |
@@ -465,12 +466,13 @@ has a native C# equivalent:
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,
-   IMetricGroup + UnregisteredMetricsGroup, MetricConfig, and the
+   IMetricGroup + UnregisteredMetricsGroup, the groups of operators
+   (IOperatorMetricGroup, IOperatorIOMetricGroup), MetricConfig, and the
    reporter interfaces (IReporter/IMetricReporter/IScheduled/
    AbstractReporter/IMetricReporterFactory). Deferred: events/ and
    traces/ observability packages, LogicalScopeProvider consumers, and
-   the specialized operator/source/sink group interfaces (they follow
-   their subsystems).
+   the specialized source/sink group interfaces (they follow their
+   subsystems).
 4. 🟨 `flink-datastream-api` — ✅ core programming model: the process
    functions (one-input, two-output, two-input broadcast/non-broadcast,
    apply-partition), the context hierarchy (runtime/partitioned/

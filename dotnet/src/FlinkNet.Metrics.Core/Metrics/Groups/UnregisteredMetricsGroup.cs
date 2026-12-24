@@ -24,8 +24,8 @@ namespace FlinkNet.Metrics.Groups;
 /// A special <see cref="IMetricGroup"/> that does not register any metrics at the metrics
 /// registry and any reporters.
 ///
-/// <para>PORT NOTE: the specialized factory methods (operator/source/sink groups) follow with
-/// their subsystems.</para>
+/// <para>PORT NOTE: the factory methods for the groups of sources, sinks and caches follow with their
+/// subsystems.</para>
 /// </summary>
 [Internal]
 public class UnregisteredMetricsGroup : IMetricGroup
@@ -57,4 +57,25 @@ public class UnregisteredMetricsGroup : IMetricGroup
     public string GetMetricIdentifier(string metricName) => metricName;
 
     public string GetMetricIdentifier(string metricName, ICharacterFilter filter) => metricName;
+
+    public static IOperatorMetricGroup CreateOperatorMetricGroup() => new UnregisteredOperatorMetricGroup();
+
+    public static IOperatorIOMetricGroup CreateOperatorIOMetricGroup() =>
+        new UnregisteredOperatorIOMetricGroup();
+
+    private sealed class UnregisteredOperatorMetricGroup : UnregisteredMetricsGroup, IOperatorMetricGroup
+    {
+        public IOperatorIOMetricGroup IOMetricGroup => new UnregisteredOperatorIOMetricGroup();
+    }
+
+    private sealed class UnregisteredOperatorIOMetricGroup : UnregisteredMetricsGroup, IOperatorIOMetricGroup
+    {
+        public ICounter NumRecordsInCounter => new SimpleCounter();
+
+        public ICounter NumRecordsOutCounter => new SimpleCounter();
+
+        public ICounter NumBytesInCounter => new SimpleCounter();
+
+        public ICounter NumBytesOutCounter => new SimpleCounter();
+    }
 }
