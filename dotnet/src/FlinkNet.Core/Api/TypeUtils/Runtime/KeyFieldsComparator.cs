@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Globalization;
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Core.Memory;
@@ -65,8 +66,9 @@ public abstract class KeyFieldsComparator<T> : CompositeTypeComparator<T>
             int len = k.NormalizeKeyLen;
             if (len < 0)
             {
-                throw new ArgumentException(
-                    $"Comparator {k.GetType()} specifies an invalid length for the normalized key: {len}");
+                throw new ArgumentException(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Comparator {k.GetType()} specifies an invalid length for the normalized key: {len}"));
             }
             normalizedKeyLengths.Add(len);
 
