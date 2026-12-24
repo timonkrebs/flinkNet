@@ -183,6 +183,24 @@ public class DataInputOutputSerializationTest
         Assert.Equal(0x4CD55DE6, input.ReadInt());
     }
 
+    /// <summary>Copying from another view lets the buffer grow, like all other methods. Java
+    /// fails.</summary>
+    [Fact]
+    public void TestCopyFromViewGrowsBuffer()
+    {
+        byte[] data = [.. Enumerable.Range(0, 100).Select(i => (byte)i)];
+        var source = new DataInputDeserializer(data);
+        var target = new DataOutputSerializer(3);
+
+        target.Write(source, 1);
+        target.Write(source, 0);
+        target.Write(source, 2);
+        target.Write(source, 97);
+
+        Assert.Equal(data, target.GetCopyOfBuffer());
+        Assert.Equal(0, source.Available);
+    }
+
     [Fact]
     public void TestStreamWrappersRoundTrip()
     {
