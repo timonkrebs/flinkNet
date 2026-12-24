@@ -1,0 +1,112 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+using FlinkNet.Annotations;
+using FlinkNet.Util;
+
+namespace FlinkNet.Api.Common.Accumulators;
+
+/// <summary>
+/// Helper functions for the interaction with <see cref="IAccumulator{TValue, TResult}"/>.
+///
+/// <para>PORT NOTE: the methods that read and print the results of a job follow together with the
+/// result.</para>
+/// </summary>
+[Internal]
+public static class AccumulatorHelper
+{
+    /// <summary>Merge two collections of accumulators. The second will be merged into the
+    /// first.</summary>
+    /// <param name="target">The collection of accumulators that will be updated</param>
+    /// <param name="toMerge">The collection of accumulators that will be merged into the other</param>
+    public static void MergeInto(
+        IDictionary<string, OptionalFailure<IAccumulator>> target,
+        IReadOnlyDictionary<string, IAccumulator> toMerge)
+    {
+        foreach ((string name, IAccumulator other) in toMerge)
+        {
+            if (!target.TryGetValue(name, out OptionalFailure<IAccumulator>? own))
+            {
+                // Create initial counter (copy!)
+                target[name] = CatchFailure(name, other.CloneUntyped);
+            }
+            else if (!own.IsFailure)
+            {
+                IAccumulator accumulator = own.GetUnchecked();
+                // Both should have the same type
+                CompareAccumulatorTypes(name, accumulator.GetType(), other.GetType());
+                // Merge target counter with other counter
+                target[name] = CatchFailure(name, () =>
+                {
+                    accumulator.MergeUntyped(other.CloneUntyped());
+                    return accumulator;
+                });
+            }
+        }
+    }
+
+    /// <summary>
+    /// Compare both types and throw <see cref="NotSupportedException"/> if they differ.
+    ///
+    /// <para>PORT NOTE: this includes the types of the elements. Java does not know them at runtime, so a
+    /// list of strings and a list of numbers with the same name are merged there. For two types with the same
+    /// name, Java names their class loaders and the port their assemblies.</para>
+    /// </summary>
+    public static void CompareAccumulatorTypes(string name, Type first, Type second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+
+        if (first != second)
+        {
+            // types of two assemblies can have the same name
+            bool sameName = first.ToString() == second.ToString();
+            throw new NotSupportedException(
+                "The accumulator object '" + name + "' was created with two different types: "
+                    + (sameName ? first.AssemblyQualifiedName : first) + " and "
+                    + (sameName ? second.AssemblyQualifiedName : second));
+        }
+    }
+
+    /// <summary>Transform the dictionary with accumulators into a dictionary containing only the
+    /// results.</summary>
+    public static IDictionary<string, OptionalFailure<object?>> ToResultMap(
+        IReadOnlyDictionary<string, IAccumulator> accumulators) =>
+        accumulators.ToDictionary(
+            entry => entry.Key,
+            entry => CatchFailure(entry.Key, entry.Value.GetUntypedLocalValue));
+
+    // PORT NOTE: Java logs the message with the name of the accumulator. Until the port has a logging
+    // abstraction, the exception has it.
+    private static OptionalFailure<T> CatchFailure<T>(string name, Func<T> supplier) =>
+        OptionalFailure<T>.CreateFrom(() =>
+        {
+            try
+            {
+                return supplier();
+            }
+            catch (Exception e)
+            {
+                throw new FlinkException("Unexpected error while handling accumulator [" + name + "]", e);
+            }
+        });
+
+    public static IDictionary<string, IAccumulator> Copy(
+        IReadOnlyDictionary<string, IAccumulator> accumulators) =>
+        accumulators.ToDictionary(entry => entry.Key, entry => entry.Value.CloneUntyped());
+}

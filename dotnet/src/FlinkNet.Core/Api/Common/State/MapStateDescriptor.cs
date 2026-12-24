@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.Common.Functions;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
@@ -33,7 +34,7 @@ namespace FlinkNet.Api.Common.State;
 /// then replacing the full map on write.</para>
 ///
 /// <para>To create keyed map state (on a KeyedStream), use
-/// <see cref="IKeyedStateStore.GetMapState{TKey, TValue}(MapStateDescriptor{TKey, TValue})"/>.</para>
+/// <see cref="IRuntimeContext.GetMapState{TKey, TValue}(MapStateDescriptor{TKey, TValue})"/>.</para>
 ///
 /// <para>Note: The map state with TTL currently supports <c>null</c> user values only if the user value
 /// serializer can handle <c>null</c> values. If the serializer does not support <c>null</c> values, it

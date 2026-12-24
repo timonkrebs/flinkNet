@@ -76,6 +76,24 @@ public class GlobalConfigurationTest : IDisposable
             conf.Get(ConfigOptions.Key("Key11").MapType().AsList().NoDefaultValue()));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TestSaveAndLoadBytes(bool flattenYaml)
+    {
+        var conf = new FlinkNet.Configuration.Configuration();
+        conf.SetBytes("some.bytes", [0, 1, 255]);
+        conf.SetBytes("no.bytes", []);
+        File.WriteAllLines(
+            Path.Combine(_tmpDir, GlobalConfiguration.FlinkConfFilename),
+            ConfigurationUtils.ConvertConfigToWritableLines(conf, flattenYaml));
+
+        var loaded = GlobalConfiguration.LoadConfiguration(_tmpDir);
+
+        Assert.Equal([0, 1, 255], loaded.GetBytes("some.bytes", null));
+        Assert.Equal([], loaded.GetBytes("no.bytes", null));
+    }
+
     [Fact]
     public void TestFailIfNull()
     {

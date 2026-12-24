@@ -113,6 +113,29 @@ public class ReducingStateDescriptorTest
             "reduceFunction", () => new ReducingStateDescriptor<int>("testName", lambda));
     }
 
+    /// <summary>In Java, only the constructor with a class checks this.</summary>
+    [Fact]
+    public void TestRichFunctionIsRejected()
+    {
+        var reducer = new RichFirstValue();
+
+        AssertRejected(() => new ReducingStateDescriptor<int>("testName", reducer));
+        AssertRejected(
+            () => new ReducingStateDescriptor<int>("testName", reducer, BasicTypeInfo.IntTypeInfo));
+        AssertRejected(
+            () => new ReducingStateDescriptor<int>("testName", reducer, IntSerializer.Instance));
+    }
+
+    internal static void AssertRejected(Func<object> createDescriptor) =>
+        Assert.Equal(
+            "ReduceFunction of ReducingState can not be a RichFunction.",
+            Assert.Throws<NotSupportedException>(createDescriptor).Message);
+
+    internal sealed class RichFirstValue : RichReduceFunction<int>
+    {
+        public override int Reduce(int value1, int value2) => value1;
+    }
+
     internal sealed class FirstValue<T> : IReduceFunction<T>
     {
         public T Reduce(T value1, T value2) => value1;

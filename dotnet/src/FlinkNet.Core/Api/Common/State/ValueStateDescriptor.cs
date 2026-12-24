@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.Common.Functions;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 
@@ -25,7 +26,7 @@ namespace FlinkNet.Api.Common.State;
 /// <summary>
 /// <see cref="StateDescriptor{TState, T}"/> for <see cref="IValueState{T}"/>. This can be used to create
 /// partitioned value state using
-/// <see cref="IKeyedStateStore.GetState{T}(ValueStateDescriptor{T})"/>.
+/// <see cref="IRuntimeContext.GetState{T}(ValueStateDescriptor{T})"/>.
 ///
 /// <para>PORT NOTE: without a value, <see cref="IValueState{T}.Value"/> returns null in Java. Here, that
 /// takes a class or a nullable type such as <c>int?</c>. For an <c>int</c>, it returns 0, like for a

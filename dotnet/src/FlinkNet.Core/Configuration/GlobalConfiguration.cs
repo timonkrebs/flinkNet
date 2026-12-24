@@ -213,7 +213,7 @@ public static class GlobalConfiguration
                 }
                 Flatten(stringKeyed, flattenedKey + KeySeparator, flattenedMap);
             }
-            else if (entry.Value is System.Collections.IList)
+            else if (entry.Value is System.Collections.IList and not byte[])
             {
                 flattenedMap[flattenedKey] = YamlParserUtils.ToYamlString(entry.Value);
             }

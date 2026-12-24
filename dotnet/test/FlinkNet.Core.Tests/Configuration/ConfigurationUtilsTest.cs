@@ -55,6 +55,60 @@ public class ConfigurationUtilsTest
             configuration.Get(ConfigOptions.Key("mapKey").MapType().NoDefaultValue()));
     }
 
+    /// <summary>Some legacy values are valid YAML with a null, but not meant as such. As in Java, a list or
+    /// map with a null is therefore read with the legacy pattern.</summary>
+    [Fact]
+    public void TestLegacyPatternWithNullInYaml()
+    {
+        ConfigOption<IList<string>> list = ConfigOptions.Key("key").StringType().AsList().NoDefaultValue();
+        ConfigOption<IDictionary<string, string>> map = ConfigOptions.Key("key").MapType().NoDefaultValue();
+
+        Assert.Equal(["-"], Read(list, "-"));
+        Assert.Equal(["[a, null]"], Read(list, "[a, null]"));
+        Assert.Equal(new Dictionary<string, string> { ["a"] = "null" }, Read(map, "a: null"));
+        Assert.Equal(
+            new Dictionary<string, string> { ["a"] = "1", ["b"] = "null" }, Read(map, "a:1,b: null"));
+        Assert.Throws<ArgumentException>(() => Read(map, "a:1,b:"));
+    }
+
+    /// <summary>The last two maps have a number and a string as keys, but both have the same text.</summary>
+    [Theory]
+    [InlineData("a:1,a:2")]
+    [InlineData("a:1,b:1,a:1")]
+    [InlineData("{1: a, '1': b}")]
+    [InlineData("{0x1: a, '1': b}")]
+    public void TestDuplicateKey(string value)
+    {
+        ConfigOption<IDictionary<string, string>> map = ConfigOptions.Key("key").MapType().NoDefaultValue();
+
+        Assert.Throws<ArgumentException>(() => Read(map, value));
+    }
+
+    /// <summary>As in Java, a YAML list of maps contains YAML maps, not maps in the legacy
+    /// pattern.</summary>
+    [Fact]
+    public void TestListOfMaps()
+    {
+        ConfigOption<IList<IDictionary<string, string>>> maps =
+            ConfigOptions.Key("key").MapType().AsList().NoDefaultValue();
+
+        Assert.Equal(
+            [
+                new Dictionary<string, string> { ["a"] = "1", ["b"] = "2" },
+                new Dictionary<string, string> { ["c"] = "3" },
+            ],
+            Read(maps, "[{a: 1, b: 2}, {c: 3}]"));
+        Assert.Equal(Read(maps, "[{a: 1, b: 2}, {c: 3}]"), Read(maps, "a:1,b:2;c:3"));
+        Assert.Equal([new Dictionary<string, string> { ["[a"] = "1]" }], Read(maps, "[a:1]"));
+    }
+
+    private static T Read<T>(ConfigOption<T> option, string value)
+    {
+        var configuration = new Configuration();
+        configuration.SetString("key", value);
+        return configuration.Get(option)!;
+    }
+
     /// <summary>PORT NOTE: the order of the lines is not defined, also not in Java. The lines of a nested
     /// map stay together, which the test checks by comparing the whole text for each order of the
     /// keys.</summary>

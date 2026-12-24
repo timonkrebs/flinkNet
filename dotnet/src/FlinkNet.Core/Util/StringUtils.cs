@@ -76,13 +76,15 @@ public static class StringUtils
     /// </summary>
     /// <param name="hex">the hex String array</param>
     /// <returns>a byte array that is a hex string representation of the given string.</returns>
+    /// <remarks>PORT NOTE: Java also accepts a sign in place of the first digit of a byte.</remarks>
     public static byte[] HexStringToByte(string hex)
     {
         byte[] bytes = new byte[hex.Length / 2];
         for (int i = 0; i < bytes.Length; i++)
         {
+            // HexNumber would also allow white space
             bytes[i] = byte.Parse(
-                hex.AsSpan(2 * i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                hex.AsSpan(2 * i, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
         }
         return bytes;
     }
