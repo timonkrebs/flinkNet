@@ -144,6 +144,10 @@ public class PathTest
             new Path("/my/fancy/fancy/fancy/fancy/fancy/fancy/fancy/fancy/fancy/fancy/path").Depth());
         Assert.Equal(0, new Path("/").Depth());
         Assert.Equal(4, new Path("C:/my/windows/path").Depth());
+
+        // paths without any name
+        Assert.Equal(1, new Path(".").Depth());
+        Assert.Equal(1, new Path("hdfs://host").Depth());
     }
 
     [Fact]
@@ -182,6 +186,27 @@ public class PathTest
         // hdfs:////test/test
         u = new Path(scheme + ":///" + path).ToUri();
         Assert.Equal("hdfs", u.Scheme);
+        Assert.Null(u.Authority);
+        Assert.Equal(path, u.UriPath);
+    }
+
+    [Fact]
+    public void TestMakeQualified()
+    {
+        // make relative path qualified
+        string path = "test/test";
+        PathUri u = new Path(path).MakeQualified(FileSystem.GetLocalFileSystem()).ToUri();
+
+        Assert.Equal("file", u.Scheme);
+        Assert.Null(u.Authority);
+
+        string q = new Path(FileSystem.GetLocalFileSystem().GetWorkingDirectory().GetPath(), path).GetPath();
+        Assert.Equal(q, u.UriPath);
+
+        // make absolute path qualified
+        path = "/test/test";
+        u = new Path(path).MakeQualified(FileSystem.GetLocalFileSystem()).ToUri();
+        Assert.Equal("file", u.Scheme);
         Assert.Null(u.Authority);
         Assert.Equal(path, u.UriPath);
     }
@@ -310,6 +335,106 @@ public class PathTest
         Assert.Equal("/", new Path("/a/..").ToString());
         Assert.Equal("../b", new Path("a/../../b").ToString());
         Assert.Equal("hdfs://host:8020/../b", new Path("hdfs://host:8020/a/../../b").ToString());
+    }
+
+    /// <summary>Like java.net.URI.normalize() (outcomes verified on a JDK), the slash in front of a removed
+    /// last segment is kept. The resolution of a child path removes it.</summary>
+    [Fact]
+    public void TestNormalizationKeepsSlashOfRemovedSegment()
+    {
+        Assert.Equal("/a/", new Path("/a/b/..").ToString());
+        Assert.Equal("a/", new Path("a/.").ToString());
+        Assert.Equal("..", new Path("..").ToString());
+        Assert.Equal("", new Path("a/..").ToString());
+
+        Assert.Equal("/a", new Path("/a/b", "..").ToString());
+        Assert.Equal("/a", new Path("/a", ".").ToString());
+        Assert.Equal("/a/b", new Path("/a/.", "b").ToString());
+        Assert.Equal("/../c", new Path("/a/b", "../../../c").ToString());
+
+        // the root of a Windows drive
+        Assert.Equal("/x:/", new Path("/a", "../x:/.").GetPath());
+    }
+
+    /// <summary>What follows a colon in the first name of a path is a path of its own. As in Java, the path
+    /// is invalid instead of naming another file.</summary>
+    [Theory]
+    [InlineData("12:30.txt", "Relative path in absolute URI: 12:30.txt")]
+    [InlineData("file:test/test", "Relative path in absolute URI: file:test/test")]
+    [InlineData("file:", "Expected scheme-specific part: file:")]
+    [InlineData("12:/30.txt", "Illegal character in scheme name: 12:/30.txt")]
+    [InlineData("a_b:/c", "Illegal character in scheme name: a_b:/c")]
+    [InlineData(":/a", "Illegal character in scheme name: :/a")]
+    public void TestInvalidUri(string path, string message)
+    {
+        Assert.Equal(message, Assert.Throws<ArgumentException>(() => new Path(path)).Message);
+        Assert.Throws<ArgumentException>(() => new Path("/parent", path));
+    }
+
+    [Fact]
+    public void TestSchemeWithSpecialCharacters()
+    {
+        var path = new Path("s3a-v1.2+x:/test");
+        Assert.Equal("s3a-v1.2+x", path.ToUri().Scheme);
+        Assert.Equal("/test", path.GetPath());
+    }
+
+    /// <summary>As in Java (outcomes verified on a JDK), a path can contain the scheme, but not the
+    /// authority.</summary>
+    [Fact]
+    public void TestSchemeInPathComponent()
+    {
+        AssertUri("file", "/a", new Path(null, null, "file:///a/"));
+        AssertUri("hdfs", "/host/a", new Path(null, null, "hdfs://host/a"));
+        AssertUri("file", "/hdfs:/a", new Path("file", null, "/hdfs:/a"));
+        AssertUri(null, "/file:/a", new Path(null, null, "/file:/a"));
+
+        static void AssertUri(string? scheme, string path, Path actual) =>
+            Assert.Equal(new PathUri(scheme, null, path), actual.ToUri());
+    }
+
+    /// <summary>A path of a URI is not normalized until it is resolved.</summary>
+    [Fact]
+    public void TestResolveChildWithScheme()
+    {
+        var child = new Path(new PathUri("file", null, "/a/./b"));
+        Assert.Equal("file:/a/./b", child.ToString());
+        Assert.Equal("file:/a/b", new Path(new Path("hdfs://host/x"), child).ToString());
+    }
+
+    [Fact]
+    public void TestInvalidComponents()
+    {
+        Assert.Throws<ArgumentException>(() => new Path("file", null, "a"));
+        Assert.Throws<ArgumentException>(() => new Path("hdfs", "host", "a"));
+        Assert.Throws<ArgumentException>(() => new Path(null, "host", "a"));
+        Assert.Throws<ArgumentException>(() => new Path(null, "host", "file:/a"));
+        Assert.Throws<ArgumentException>(() => new Path(null, null, "12:30.txt"));
+        Assert.Throws<ArgumentException>(() => new Path(null, null, "a:b/c"));
+        Assert.Throws<ArgumentException>(() => new Path(null, null, "file:"));
+
+        // the child is empty without its slash
+        Assert.Throws<ArgumentException>(() => new Path("/parent", "/"));
+
+        Assert.Throws<ArgumentNullException>(() => new Path((Path)null!, "a"));
+        Assert.Throws<ArgumentNullException>(() => new Path(new Path("a"), (Path)null!));
+        Assert.Throws<ArgumentNullException>(() => new Path("/").Suffix(".txt"));
+    }
+
+    /// <summary>A leading "." marks that a colon does not follow a scheme.</summary>
+    [Fact]
+    public void TestNamesWithColon()
+    {
+        var path = new Path("./12:30.txt");
+        Assert.Equal("./12:30.txt", path.ToString());
+        Assert.Equal(path, new Path(path.ToString()));
+        Assert.Equal("./12:30.txt", new Path("a/../12:30.txt").ToString());
+
+        Assert.Equal("/a/12:30.txt", new Path("/a", "./12:30.txt").ToString());
+        Assert.Equal("/a/12:30", new Path("/a", "/12:30").ToString());
+        Assert.Equal("./12:30", new Path("a/..", "/12:30").ToString());
+        Assert.Equal("/a/12:30.txt", new Path("/a/12:30.txt").ToString());
+        Assert.Equal("file:/12:30.txt", new Path("file:/12:30.txt").ToString());
     }
 
     /// <summary>Like java.net.URI (outcomes verified on a JDK): scheme and server host compare

@@ -246,7 +246,8 @@ has a native C# equivalent:
      drives, normalization and dot-segment handling as in
      `URI.normalize()`, which keeps unmatched `..`; equality, hashing
      and ordering as in `java.net.URI`, with case-insensitive scheme
-     and server host; `toUri()` maps to
+     and server host; an invalid URI is an error, so the relative path
+     to a file `12:30.txt` is `./12:30.txt`; `toUri()` maps to
      the `PathUri` component record), `FileSystem` abstract base with a
      scheme registry (plugins/service-loading deferred),
      `FSDataInput/OutputStream` over `System.IO.Stream`,

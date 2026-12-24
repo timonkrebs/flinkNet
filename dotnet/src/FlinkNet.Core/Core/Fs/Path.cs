@@ -95,13 +95,16 @@ public class Path : IComparable<Path>
     /// <summary>Resolve a child path against a parent path.</summary>
     public Path(Path parent, Path child)
     {
-        // an absolute child URI (with its own scheme) wins entirely, like URI.resolve
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(child);
+
+        // PORT NOTE: a child with its own scheme wins entirely, as in URI.resolve. Java's
+        // leading-slash stripping turns the path of such a child into a relative one, which fails.
         if (child._scheme is not null)
         {
             _scheme = child._scheme;
             _authority = child._authority;
-            string childOwnPath = NormalizePath(child._path);
-            _path = NormalizeSegments(childOwnPath, childOwnPath.StartsWith('/'));
+            _path = Normalize(_scheme, _authority, child._path);
             return;
         }
 
@@ -116,8 +119,9 @@ public class Path : IComparable<Path>
             return;
         }
 
-        string childPath = child._path.StartsWith(Separator, StringComparison.Ordinal)
-            ? child._path[1..]
+        // PORT NOTE: Java fails for a child such as "/12:30", because "12:30" is not a valid URI
+        string childPath = child._path.StartsWith(SeparatorChar)
+            ? CheckPathArg(child._path[1..])
             : child._path;
 
         // as in URI.resolve: an empty parent path (the current directory, ".") keeps a relative
@@ -132,7 +136,7 @@ public class Path : IComparable<Path>
 
         _scheme = parent._scheme;
         _authority = parent._authority;
-        _path = NormalizeSegments(NormalizePath(merged), absolute: merged.StartsWith('/'));
+        _path = Normalize(_scheme, _authority, NormalizeSegments(merged));
     }
 
     private static string CheckPathArg(string path)
@@ -194,19 +198,54 @@ public class Path : IComparable<Path>
 
         _scheme = scheme;
         _authority = string.IsNullOrEmpty(authority) ? null : authority;
-        string normalized = NormalizePath(path);
-        _path = NormalizeSegments(normalized, normalized.StartsWith('/'));
+        _path = Normalize(_scheme, _authority, path);
     }
 
     /// <summary>Construct a Path from components.</summary>
     public Path(string? scheme, string? authority, string path)
     {
-        path = CheckPathArg(path);
+        path = NormalizePath(CheckPathArg(path));
+        authority = string.IsNullOrEmpty(authority) ? null : authority;
+
+        // as in Java's URI, the path can begin with a scheme if there is no other one
+        int colon = path.IndexOf(':');
+        if ((scheme ?? authority) is null && colon >= 0 && path.IndexOf(SeparatorChar, 0, colon) < 0)
+        {
+            scheme = path[..colon];
+            path = path[(colon + 1)..];
+        }
+
         _scheme = scheme;
-        _authority = string.IsNullOrEmpty(authority) ? null : authority;
-        string normalized = NormalizePath(path);
-        _path = NormalizeSegments(normalized, normalized.StartsWith('/'));
+        _authority = authority;
+        _path = Normalize(scheme, authority, path);
     }
+
+    /// <summary>Normalizes a path string and checks that it forms a valid URI with the given scheme and
+    /// authority, like the constructor of Java's <c>URI</c>.</summary>
+    /// <exception cref="ArgumentException">if the scheme is invalid, or if there is a scheme but no
+    /// absolute path. This also concerns relative paths with a colon in the first name, such as
+    /// <c>12:30.txt</c>, whose beginning looks like a scheme. Such a path must be written as
+    /// <c>./12:30.txt</c>.</exception>
+    private static string Normalize(string? scheme, string? authority, string path)
+    {
+        path = NormalizePath(path);
+        bool isRelative = path.Length > 0 && path[0] != SeparatorChar;
+        // PORT NOTE: if there is an authority but no scheme, Java appends a relative path to the
+        // authority instead ("//host" and "file" become "//hostfile").
+        string? error =
+            isRelative && (scheme ?? authority) is not null ? "Relative path in absolute URI"
+            : scheme is not null && !IsValidScheme(scheme) ? "Illegal character in scheme name"
+            : scheme is not null && authority is null && path.Length == 0 ? "Expected scheme-specific part"
+            : null;
+        return error is null
+            ? NormalizeSegments(path)
+            : throw new ArgumentException(error + ": " + ToString(scheme, authority, path));
+    }
+
+    private static bool IsValidScheme(string scheme) =>
+        scheme.Length > 0
+            && char.IsAsciiLetter(scheme[0])
+            && scheme.All(c => char.IsAsciiLetterOrDigit(c) || c is '+' or '-' or '.');
 
     /// <summary>Normalizes a path string: backslashes to slashes, collapse duplicate slashes,
     /// remove tailing separator (except for roots).</summary>
@@ -230,40 +269,49 @@ public class Path : IComparable<Path>
         return path;
     }
 
-    /// <summary>Removes "." and ".." segments, like Java's <c>URI.normalize()</c>. A ".." with
-    /// no preceding name to cancel is kept, also in absolute paths ("/a/../../b" normalizes to
-    /// "/../b"), as <c>URI.normalize()</c> does.</summary>
-    private static string NormalizeSegments(string path, bool absolute)
+    /// <summary>Removes "." and ".." segments, like Java's <c>URI.normalize()</c>:
+    /// <list type="bullet">
+    /// <item>A ".." with no preceding name to cancel is kept, also in absolute paths ("/a/../../b"
+    /// becomes "/../b").</item>
+    /// <item>The slash in front of a removed last segment is kept ("/a/b/.." becomes "/a/").</item>
+    /// <item>A relative path keeps or gets a leading "." if it would otherwise begin with a scheme
+    /// ("./a:b").</item>
+    /// </list></summary>
+    private static string NormalizeSegments(string path)
     {
-        if (!path.Contains('.'))
+        if (!path.Contains('.') && !path.Contains(':'))
         {
             return path;
         }
 
-        string[] segments = path.Split('/');
+        bool absolute = path.StartsWith(SeparatorChar);
+        bool endsWithSlash = false;
         var result = new List<string>();
-        foreach (string segment in segments)
+        foreach (string segment in path.Split(SeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
-            switch (segment)
+            bool cancelsName = segment == ".." && result.Count > 0 && result[^1] != "..";
+            endsWithSlash = cancelsName || segment == ".";
+            if (cancelsName)
             {
-                case ".":
-                    break;
-                case ".."
-                    when result.Count > 0 && result[^1] != ".." && result[^1].Length > 0:
-                    result.RemoveAt(result.Count - 1);
-                    break;
-                default:
-                    result.Add(segment);
-                    break;
+                result.RemoveAt(result.Count - 1);
+            }
+            else if (segment != ".")
+            {
+                result.Add(segment);
             }
         }
 
-        string joined = string.Join('/', result);
-        if (absolute && !joined.StartsWith('/'))
+        if (result.Count == 0)
         {
-            joined = "/" + joined;
+            return absolute ? Separator : "";
         }
-        return joined.Length == 0 && absolute ? "/" : joined;
+        if (!absolute && result[0].Contains(':'))
+        {
+            result.Insert(0, CurDir);
+        }
+        return (absolute ? Separator : "")
+            + string.Join(SeparatorChar, result)
+            + (endsWithSlash || path.EndsWith(SeparatorChar) ? Separator : "");
     }
 
     // ------------------------------------------------------------------------
@@ -320,39 +368,35 @@ public class Path : IComparable<Path>
     /// <summary>Adds a suffix to the final name in the path.</summary>
     public Path Suffix(string suffix) => new(GetParent()!, GetName() + suffix);
 
-    public override string ToString()
+    public override string ToString() => ToString(_scheme, _authority, _path);
+
+    private static string ToString(string? scheme, string? authority, string path)
     {
         // we can't use uri.toString(), which escapes everything, because we want
         // illegal characters unescaped in the string, for glob processing, etc.
         var buffer = new StringBuilder();
-        if (_scheme != null)
+        if (scheme != null)
         {
-            buffer.Append(_scheme).Append(':');
+            buffer.Append(scheme).Append(':');
         }
-        if (_authority != null)
+        if (authority != null)
         {
-            buffer.Append("//").Append(_authority);
+            buffer.Append("//").Append(authority);
         }
-        if (_path.Length > 0)
+        if (HasWindowsDrive(path, slashed: true) && scheme == null && authority == null)
         {
-            string path = _path;
-            if (path.StartsWith('/')
-                && HasWindowsDrive(path, slashed: true)
-                && _scheme == null
-                && _authority == null)
-            {
-                // remove slash before drive
-                path = path[1..];
-            }
-            buffer.Append(path);
+            // remove slash before drive
+            path = path[1..];
         }
-        return buffer.ToString();
+        return buffer.Append(path).ToString();
     }
 
     // Equality, hashing and ordering follow java.net.URI, which Java's Path delegates to: the
     // scheme compares case-insensitively, and so does the host of a server-based authority
     // ([userinfo@]host[:port]); user info, port, path and registry-based authorities compare
     // exactly.
+    // PORT NOTE: URI orders paths by their escaped form, in which a space is "%20". Names with such
+    // characters can therefore have another order in Java.
 
     public override bool Equals(object? obj)
     {
@@ -490,7 +534,7 @@ public class Path : IComparable<Path>
         while (slash != -1)
         {
             depth++;
-            slash = path.IndexOf(Separator, slash + 1, StringComparison.Ordinal);
+            slash = slash < path.Length ? path.IndexOf(SeparatorChar, slash + 1) : -1;
         }
         return depth;
     }
