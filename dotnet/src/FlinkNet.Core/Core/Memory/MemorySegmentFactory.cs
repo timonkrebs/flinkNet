@@ -121,6 +121,7 @@ public static class MemorySegmentFactory
     /// </remarks>
     public static unsafe MemorySegment AllocateUnpooledOffHeapMemory(int size, object? owner)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(size);
         byte* address = (byte*)NativeMemory.AllocZeroed((nuint)size);
         return new MemorySegment(address, size, ownsNativeMemory: true, owner);
     }

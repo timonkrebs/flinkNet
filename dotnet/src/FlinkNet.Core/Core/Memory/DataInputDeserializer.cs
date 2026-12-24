@@ -130,7 +130,7 @@ public class DataInputDeserializer : IDataInputView
         {
             throw new ArgumentException("Length may not be negative.");
         }
-        if (off > b.Length - len)
+        if (off < 0 || off > b.Length - len)
         {
             throw new IndexOutOfRangeException();
         }
@@ -327,17 +327,17 @@ public class DataInputDeserializer : IDataInputView
 
         if (off < 0)
         {
-            throw new ArgumentException("The offset off cannot be negative.");
+            throw new IndexOutOfRangeException("Offset cannot be negative.");
         }
 
         if (len < 0)
         {
-            throw new ArgumentException("The length len cannot be negative.");
+            throw new IndexOutOfRangeException("Length cannot be negative.");
         }
 
         if (b.Length - off < len)
         {
-            throw new ArgumentException(
+            throw new IndexOutOfRangeException(
                 "Byte array does not provide enough space to store requested data.");
         }
 

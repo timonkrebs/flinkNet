@@ -24,10 +24,8 @@ namespace FlinkNet.Tests.Core.Memory;
 
 /// <summary>
 /// Round-trip tests for <see cref="DataOutputSerializer"/>, <see cref="DataInputDeserializer"/>
-/// and the stream wrappers, pinning the Java DataOutput big-endian wire format.
-///
-/// <para>PORT NOTE: replaces Java's <c>DataInputOutputSerializerTest</c>, which builds on the
-/// not-yet-ported testutils serialization type zoo.</para>
+/// and the stream wrappers, pinning the Java DataOutput big-endian wire format. Java's own tests are in
+/// <see cref="DataInputOutputSerializerTest"/>.
 /// </summary>
 public class DataInputOutputSerializationTest
 {
@@ -199,6 +197,27 @@ public class DataInputOutputSerializationTest
 
         Assert.Equal(data, target.GetCopyOfBuffer());
         Assert.Equal(0, source.Available);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TestWriteMemorySegment(bool offHeap)
+    {
+        MemorySegment segment = offHeap
+            ? MemorySegmentFactory.AllocateUnpooledOffHeapMemory(8)
+            : MemorySegmentFactory.AllocateUnpooledSegment(8);
+        segment.PutLongBigEndian(0, 0x0102030405060708L);
+
+        var output = new DataOutputSerializer(1);
+        output.Write(segment, 2, 4);
+        output.Write(segment, 0, 8);
+        Assert.Equal<byte[]>([3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 7, 8], output.GetCopyOfBuffer());
+        Assert.Throws<IndexOutOfRangeException>(() => output.Write(segment, 6, 3));
+
+        segment.Free();
+        Assert.Throws<InvalidOperationException>(() => output.Write(segment, 2, 4));
+        Assert.Equal(12, output.Length);
     }
 
     [Fact]
