@@ -293,7 +293,7 @@ public class TypeExtractorTest
             BasicTypeInfo.BigDecTypeInfo, LocalTimeTypeInfo.LocalDateTime));
         AssertUnsupported(
             typeof(int?),
-            $"type '{typeof(int?)}': Only fields and elements can be nullable. Use 'System.Int32'"
+            $"type '{typeof(int?)}': Only fields, elements and state can be nullable. Use 'System.Int32'"
                 + " instead.");
         AssertUnsupported(typeof(DateTime?), "Use 'System.DateTime' instead.");
     }

@@ -24,7 +24,8 @@ using FlinkNet.Api.Common.TypeUtils.Base;
 
 namespace FlinkNet.Api.TypeUtils;
 
-/// <summary>Special <see cref="TypeInformation{T}"/> used by <c>MapStateDescriptor</c>.</summary>
+/// <summary>Special <see cref="TypeInformation{T}"/> used by
+/// <see cref="Common.State.MapStateDescriptor{TKey, TValue}"/>.</summary>
 /// <typeparam name="TKey">The type of the keys in the map.</typeparam>
 /// <typeparam name="TValue">The type of the values in the map.</typeparam>
 [PublicEvolving]
