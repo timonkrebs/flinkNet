@@ -321,6 +321,24 @@ public class TypeExtractorTest
             $"type '{typeof(Parent)}' of field F0.F0 in '{typeof(Parent)}': The type contains itself.");
     }
 
+    /// <summary>The type arguments of a class can lead to ever larger types. Java uses Kryo for each class
+    /// that contains itself, even with other type arguments.</summary>
+    [Fact]
+    public void TestGrowingTypes()
+    {
+        AssertUnsupported(
+            typeof(Growing<int>),
+            $" of field Next.Next.Next.Next.Next.Next in '{typeof(Growing<int>)}': The type contains itself"
+                + " with larger and larger type arguments.");
+        AssertUnsupported(typeof(Tuple1<Growing<string>>), "with larger and larger type arguments.");
+        AssertUnsupported(typeof(GrowingFirst<int>), "with larger and larger type arguments.");
+
+        // these types get smaller again
+        Assert.IsType<PojoTypeInfo<Box<Box<Box<Box<Box<Box<Box<Box<int>>>>>>>>>>(
+            TypeInformation.Of<Box<Box<Box<Box<Box<Box<Box<Box<int>>>>>>>>>());
+        Assert.IsType<PojoTypeInfo<Box<Boxes>>>(TypeInformation.Of<Box<Boxes>>());
+    }
+
     /// <summary>Java creates the type information, but its serializer cannot create objects.</summary>
     [Fact]
     public void TestTypesThatCannotBeInstantiated()
@@ -448,6 +466,30 @@ public class TypeExtractorTest
     }
 
     private sealed class Node : Tuple2<int, Node>;
+
+    public class Growing<T>
+    {
+        public Growing<Tuple1<T>>? Next;
+        public T? Value;
+    }
+
+    /// <summary>The number of values doubles each time.</summary>
+    public class GrowingFirst<T>
+    {
+        public T? Value;
+        public GrowingFirst<Tuple2<T, T>>? Next;
+    }
+
+    public class Box<T>
+    {
+        public T? Value;
+    }
+
+    public class Boxes
+    {
+        public Box<Tuple1<int>>? First;
+        public Box<Tuple1<Tuple1<Box<int>>>>? Second;
+    }
 
     private sealed class Parent : Tuple1<Child>;
 

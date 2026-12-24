@@ -140,12 +140,15 @@ public static class TypeExtractor
                     : "Its generic parameters are not specified.");
         }
 
-        // PORT NOTE: Java fails with a StackOverflowError, which would end the process in .NET.
-        // Types that get larger and larger need no check, because the runtime does not load such
-        // classes, for example Growing<T> : Tuple1<Growing<List<T>>>.
+        // PORT NOTE: for a tuple, Java fails with a StackOverflowError, which would end the process in
+        // .NET. For a POJO, it uses Kryo.
         if (position.IsNestedInSameType)
         {
             throw position.CreateException("The type contains itself.");
+        }
+        if (position.IsGrowing)
+        {
+            throw position.CreateException("The type contains itself with larger and larger type arguments.");
         }
 
         if (CreateTypeInfoFromFactory(position) is { } typeInfo)
@@ -553,12 +556,29 @@ public static class TypeExtractor
     /// type.</param>
     private sealed record Position(Type Type, string Name = "", Position? Parent = null)
     {
+        /// <summary>How often a class can contain itself with larger type arguments than before.</summary>
+        private const int MaxGrowth = 5;
+
         /// <summary>The position of a field. If its type is <c>int?</c>, it has the type information of
         /// <c>int</c>, as Java's <c>Integer</c>, which can be null.</summary>
         public static Position OfField(Type type, string name, Position parent) =>
             new(Nullable.GetUnderlyingType(type) ?? type, name, parent);
 
         public bool IsNestedInSameType => Ancestors.Any(ancestor => ancestor.Type == Type);
+
+        /// <summary>Whether the type information would never end, for example for a class
+        /// <c>Growing&lt;T&gt;</c> with a field of type <c>Growing&lt;Tuple1&lt;T&gt;&gt;</c>.</summary>
+        public bool IsGrowing =>
+            Type.IsGenericType && Ancestors.Count(ancestor => IsGrownFrom(ancestor.Type)) > MaxGrowth;
+
+        private bool IsGrownFrom(Type type) =>
+            type.IsGenericType
+                && type.GetGenericTypeDefinition() == Type.GetGenericTypeDefinition()
+                && GetSize(type) < GetSize(Type);
+
+        /// <summary>The number of types that a type is composed of.</summary>
+        private static int GetSize(Type type) =>
+            1 + (type.IsArray ? GetSize(type.GetElementType()!) : type.GetGenericArguments().Sum(GetSize));
 
         private IEnumerable<Position> Ancestors
         {
