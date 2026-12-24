@@ -39,8 +39,11 @@ public interface IValueState<T> : IState
     /// value is the same for all inputs in a given operator instance. If state partitioning is
     /// applied, the value returned depends on the current operator input, as the operator
     /// maintains an independent state for each partition.
-    /// <para>If you didn't specify a default value when creating the ValueStateDescriptor this
-    /// will return <c>null</c> when no value was previously set using <see cref="Update"/>.</para>
+    /// <para>This returns <c>null</c> when no value was previously set using
+    /// <see cref="Update"/>.</para>
+    /// <para>PORT NOTE: if <typeparamref name="T"/> cannot be null, this returns its default, for
+    /// example 0 for an <c>int</c>. Use <c>int?</c> to tell a missing value from 0. Java's default
+    /// value of a state is deprecated and not ported.</para>
     /// </summary>
     /// <returns>The state value corresponding to the current input.</returns>
     /// <exception cref="IOException">Thrown if the system cannot access the state.</exception>

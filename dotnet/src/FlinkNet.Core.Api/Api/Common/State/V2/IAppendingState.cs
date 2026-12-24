@@ -47,7 +47,8 @@ public interface IAppendingState<TIn, TOut, TSyncOut> : IState
     /// <c>null</c> wrapped by a StateFuture.</para>
     /// </summary>
     /// <returns>The operator state value corresponding to the current input or <c>null</c>
-    /// wrapped by a <see cref="IStateFuture{T}"/> if the state is empty.</returns>
+    /// wrapped by a <see cref="IStateFuture{T}"/> if the state is empty (see the PORT NOTE on
+    /// <see cref="IValueState{T}.Value"/>).</returns>
     IStateFuture<TOut?> AsyncGet();
 
     /// <summary>
@@ -68,7 +69,7 @@ public interface IAppendingState<TIn, TOut, TSyncOut> : IState
     /// <c>null</c>.</para>
     /// </summary>
     /// <returns>The operator state value corresponding to the current input or <c>null</c> if the
-    /// state is empty.</returns>
+    /// state is empty (see the PORT NOTE on <see cref="IValueState{T}.Value"/>).</returns>
     TSyncOut? Get();
 
     /// <summary>

@@ -42,7 +42,7 @@ public interface IMapState<TKey, TValue> : IState
     /// </summary>
     /// <param name="key">The key of the mapping.</param>
     /// <returns>The value of the mapping with the given key, or <c>null</c> if no mapping for the
-    /// given key exists.</returns>
+    /// given key exists (see the PORT NOTE on <see cref="IValueState{T}.Value"/>).</returns>
     /// <exception cref="Exception">Thrown if the system cannot access the state.</exception>
     TValue? Get(TKey key);
 
