@@ -19,6 +19,8 @@
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Core.Memory;
+using FlinkNet.Tests.Api.TypeUtils.Runtime;
+using FlinkNet.Types;
 using Xunit;
 
 namespace FlinkNet.Tests.Api.Common.TypeUtils.Base;
@@ -75,6 +77,51 @@ public class MapSerializerTest : SerializerTestBase<IDictionary<long, string>>
             }
         }
         return true;
+    }
+
+    [Fact]
+    public void TestDuplicateAndEquality()
+    {
+        TypeSerializer<IntValue> stateless = IntValueSerializer.Instance;
+        var stateful = new RecordingSerializer<IntValue>((value, number) => value.SetValue(number));
+        MapSerializer<IntValue, IntValue>[] serializers =
+        [
+            new(stateless, stateless), new(stateful, stateless), new(stateless, stateful),
+        ];
+
+        Assert.Same(serializers[0], serializers[0].Duplicate());
+        Assert.All(
+            serializers[1..], serializer => Assert.NotSame(serializer, serializer.Duplicate()));
+        Assert.All(serializers, serializer => Assert.Equal(serializer, serializer.Duplicate()));
+        Assert.False(serializers[0].Equals(serializers[1]));
+        Assert.False(serializers[0].Equals(serializers[2]));
+    }
+
+    [Fact]
+    public void TestCopyOfKeysAndValues()
+    {
+        var serializer = new MapSerializer<IntValue, IntValue?>(
+            IntValueSerializer.Instance, IntValueSerializer.Instance!);
+        var key = new IntValue(1);
+        var value = new IntValue(2);
+
+        IDictionary<IntValue, IntValue?> copy = serializer.Copy(
+            new Dictionary<IntValue, IntValue?> { [key] = value, [new IntValue(3)] = null });
+        key.SetValue(4);
+        value.SetValue(5);
+
+        Assert.Equal(2, copy.Count);
+        Assert.Equal(new IntValue(2), copy[new IntValue(1)]);
+        Assert.Null(copy[new IntValue(3)]);
+    }
+
+    [Fact]
+    public void TestNull()
+    {
+        TypeSerializer<IDictionary<long, string>> serializer = CreateSerializer();
+        Assert.Throws<ArgumentNullException>(() => SerializerTestUtils.Write(serializer, null!));
+        Assert.Throws<ArgumentNullException>(() => serializer.Copy(null!));
+        Assert.Throws<ArgumentNullException>(() => serializer.Copy(null!, serializer.CreateInstance()));
     }
 
     /// <summary>A null value (valid for a Java Integer map value) cannot be represented by a

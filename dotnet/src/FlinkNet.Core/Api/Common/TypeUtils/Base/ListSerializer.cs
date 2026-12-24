@@ -70,6 +70,7 @@ public sealed class ListSerializer<T> : TypeSerializer<IList<T>>
 
     public override IList<T> Copy(IList<T> from)
     {
+        ArgumentNullException.ThrowIfNull(from);
         var newList = new List<T>(from.Count);
         foreach (T element in from)
         {
@@ -84,6 +85,7 @@ public sealed class ListSerializer<T> : TypeSerializer<IList<T>>
 
     public override void Serialize(IList<T> record, IDataOutputView target)
     {
+        ArgumentNullException.ThrowIfNull(record);
         int size = record.Count;
         target.WriteInt(size);
 

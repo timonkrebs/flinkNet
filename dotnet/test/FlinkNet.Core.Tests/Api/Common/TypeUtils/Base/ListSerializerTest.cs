@@ -18,6 +18,8 @@
 
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
+using FlinkNet.Types;
+using Xunit;
 
 namespace FlinkNet.Tests.Api.Common.TypeUtils.Base;
 
@@ -48,4 +50,25 @@ public class ListSerializerTest : SerializerTestBase<IList<long>>
 
     protected override bool DeepEquals(IList<long> expected, IList<long> actual) =>
         expected.SequenceEqual(actual);
+
+    [Fact]
+    public void TestCopyOfElements()
+    {
+        var serializer = new ListSerializer<IntValue>(IntValueSerializer.Instance);
+        var element = new IntValue(1);
+
+        IList<IntValue> copy = serializer.Copy([element]);
+        element.SetValue(2);
+
+        Assert.Equal(new IntValue(1), Assert.Single(copy));
+    }
+
+    [Fact]
+    public void TestNull()
+    {
+        TypeSerializer<IList<long>> serializer = CreateSerializer();
+        Assert.Throws<ArgumentNullException>(() => SerializerTestUtils.Write(serializer, null!));
+        Assert.Throws<ArgumentNullException>(() => serializer.Copy(null!));
+        Assert.Throws<ArgumentNullException>(() => serializer.Copy(null!, []));
+    }
 }

@@ -70,6 +70,17 @@ public class GenericArraySerializerTest
     }
 
     [Fact]
+    public void TestNull()
+    {
+        var serializer = new GenericArraySerializer<string>(StringSerializer.Instance);
+
+        Assert.Throws<ArgumentNullException>(
+            () => serializer.Serialize(null!, new DataOutputSerializer(8)));
+        Assert.Throws<ArgumentNullException>(() => serializer.Copy(null!));
+        Assert.Throws<ArgumentNullException>(() => serializer.Copy(null!, []));
+    }
+
+    [Fact]
     public void TestSnapshotRoundTripAndCompatibility()
     {
         var serializer = new GenericArraySerializer<string>(StringSerializer.Instance);
