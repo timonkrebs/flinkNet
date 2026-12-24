@@ -239,6 +239,11 @@ public static class ConfigurationUtils
             List<object?> data =
                 YamlParserUtils.ConvertToObject<List<object?>>(ConvertToString(rawValue))
                     ?? throw new ArgumentException("not a YAML list");
+            if (atomicClass == typeof(IDictionary<string, string>)
+                && !data.TrueForAll(element => element is System.Collections.IDictionary))
+            {
+                throw new ArgumentException("not a YAML list of maps");
+            }
             return BuildTypedList(data, atomicClass);
         }
         catch (Exception)
@@ -303,7 +308,7 @@ public static class ConfigurationUtils
             {
                 throw new ArgumentException("Map item is not a key-value pair (missing ':'?)");
             }
-            result[pair[0]] = pair[1];
+            result.Add(pair[0], pair[1]);
         }
         return result;
     }
@@ -313,7 +318,7 @@ public static class ConfigurationUtils
         var result = new Dictionary<string, string>();
         foreach (System.Collections.DictionaryEntry entry in map)
         {
-            result[ConvertToString(entry.Key)] = ConvertToString(entry.Value!);
+            result.Add(ConvertToString(entry.Key), ConvertToString(entry.Value!));
         }
         return result;
     }
@@ -394,8 +399,11 @@ public static class ConfigurationUtils
     /// in standard YAML flow syntax (lists as <c>[a, b]</c>, maps as <c>{k: v}</c>, durations via
     /// <see cref="TimeUtils.FormatWithHighestUnit"/>).
     /// </summary>
+    /// <exception cref="ArgumentNullException">Thrown for a null in a list or map, which is then read with
+    /// the legacy pattern.</exception>
     internal static string ConvertToString(object o)
     {
+        ArgumentNullException.ThrowIfNull(o);
         if (o is string s)
         {
             return s;
