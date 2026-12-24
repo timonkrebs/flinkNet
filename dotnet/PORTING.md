@@ -65,6 +65,7 @@ dotnet test
 | `org.apache.flink.api.common`             | `FlinkNet.Api.Common`             |
 | `org.apache.flink.api.common.accumulators` | `FlinkNet.Api.Common.Accumulators` |
 | `org.apache.flink.api.common.cache`       | `FlinkNet.Api.Common.Cache`       |
+| `org.apache.flink.api.common.eventtime`   | `FlinkNet.Api.Common.EventTime`   |
 | `org.apache.flink.api.common.externalresource` | `FlinkNet.Api.Common.ExternalResource` |
 | `org.apache.flink.api.common.functions`   | `FlinkNet.Api.Common.Functions`   |
 | `org.apache.flink.api.common.functions.util` | `FlinkNet.Api.Common.Functions.Util` |
@@ -101,7 +102,9 @@ has a native C# equivalent:
 
 1. **Interfaces** get the `I` prefix: `ValueState<T>` → `IValueState<T>`,
    `Function` → `IFunction`. Java default methods become C# default interface
-   methods.
+   methods. The static methods and constants of a generic interface go to a
+   static class without the prefix (`WatermarkStrategy.ForGenerator`), since in
+   .NET they would need the type arguments of the interface.
 2. **Annotations** become attributes: `@Public` → `[Public]`
    (class `PublicAttribute`). Java `@Target` maps to `[AttributeUsage]`;
    `@Retention(RUNTIME)` needs no equivalent (CLR attributes are always
@@ -481,7 +484,16 @@ has a native C# equivalent:
      `IRuntimeContext`). Deferred: `JobExecutionResult` and the text
      output of its accumulators, `PrintSinkOutputWriter`, and
      `ExternalResourceDriver` with its factory.
-   - ⬜ next slices: the `Types` shortcuts for type information, the
+   - ✅ event time: an `IWatermarkStrategy<T>` assigns the timestamps of the
+     events (`ITimestampAssigner<T>`) and generates the watermarks
+     (`IWatermarkGenerator<T>`), optionally with idleness and watermark
+     alignment. The static class `WatermarkStrategy` creates the common
+     ones. The methods that take a timestamp assigner or a supplier also
+     take a `Func` (PORT NOTEs). `SerializableTimestampAssigner` is left
+     out, as there is no `Serializable` (PORT NOTE). The clocks that
+     measure idleness (`SystemClock`, `ManualClock`) are ported as well.
+   - ⬜ next slices: the interfaces of sources and sinks
+     (`api.connector`), the `Types` shortcuts for type information, the
      other options of the option classes as their subsystems are ported,
      `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a C#
      pattern for the erased/raw `ConfigOption` type), remaining Value
