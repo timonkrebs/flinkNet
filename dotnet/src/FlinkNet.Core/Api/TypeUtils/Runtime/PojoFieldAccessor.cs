@@ -58,7 +58,7 @@ internal sealed class PojoFieldAccessor<T, TValue>
         {
             throw new ArgumentException(
                 $"The field '{PojoFieldUtils.GetName(field)}' of {field.DeclaringType} is of type"
-                    + $" {field.FieldType}, but its serializer is for {typeof(TValue)}.");
+                    + $" {field.FieldType}, but its serializer or comparator is for {typeof(TValue)}.");
         }
 
         ParameterExpression pojo = Expression.Parameter(typeof(T));

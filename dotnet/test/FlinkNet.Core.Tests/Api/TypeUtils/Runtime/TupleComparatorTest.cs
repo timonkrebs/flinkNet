@@ -241,6 +241,7 @@ public class TupleComparatorTest
 
         Assert.Throws<ArgumentNullException>(() => comparator.Hash(null!));
         Assert.Throws<ArgumentNullException>(() => comparator.Compare(Record, null!));
+        Assert.Throws<ArgumentNullException>(() => comparator.ExtractKeys(null!, new object[1], 0));
     }
 
     [Fact]
@@ -312,7 +313,7 @@ public class TupleComparatorTest
     [Fact]
     public void TestDuplicateHasItsOwnSerializers()
     {
-        var serializer = new RecordingSerializer();
+        var serializer = new RecordingSerializer<IntValue>((value, number) => value.SetValue(number));
         var original = new TupleComparator<Tuple1<IntValue>>(
             [0], [new IntValueComparator(true)], [serializer]);
         TypeComparator<Tuple1<IntValue>> duplicate = original.Duplicate();
@@ -328,7 +329,7 @@ public class TupleComparatorTest
     [Fact]
     public void TestCompareSerializedReusesObjects()
     {
-        var serializer = new RecordingSerializer();
+        var serializer = new RecordingSerializer<IntValue>((value, number) => value.SetValue(number));
         var comparator = new TupleComparator<Tuple1<IntValue>>(
             [0], [new IntValueComparator(true)], [serializer]);
 
@@ -427,59 +428,6 @@ public class TupleComparatorTest
     }
 
     private sealed class NamedTuple : Tuple1<int>;
-
-    /// <summary>Records how it creates and reads values. A zero is read as null.</summary>
-    private sealed class RecordingSerializer : TypeSerializer<IntValue?>
-    {
-        public List<string> Calls { get; } = [];
-
-        public override bool IsImmutableType => false;
-
-        public override TypeSerializer<IntValue?> Duplicate() => new RecordingSerializer();
-
-        public override IntValue CreateInstance()
-        {
-            Calls.Add("create");
-            return new IntValue();
-        }
-
-        public override IntValue? Copy(IntValue? from) => throw new NotSupportedException();
-
-        public override IntValue? Copy(IntValue? from, IntValue? reuse) => throw new NotSupportedException();
-
-        public override int Length => 4;
-
-        public override void Serialize(IntValue? record, IDataOutputView target) =>
-            throw new NotSupportedException();
-
-        public override IntValue? Deserialize(IDataInputView source)
-        {
-            Calls.Add("new");
-            return Read(new IntValue(), source);
-        }
-
-        public override IntValue? Deserialize(IntValue? reuse, IDataInputView source)
-        {
-            Calls.Add("reuse");
-            return Read(reuse!, source);
-        }
-
-        private static IntValue? Read(IntValue value, IDataInputView source)
-        {
-            value.Read(source);
-            return value.GetValue() == 0 ? null : value;
-        }
-
-        public override void Copy(IDataInputView source, IDataOutputView target) =>
-            throw new NotSupportedException();
-
-        public override bool Equals(object? obj) => obj is RecordingSerializer;
-
-        public override int GetHashCode() => 0;
-
-        public override TypeSerializerSnapshot<IntValue?> SnapshotConfiguration() =>
-            throw new NotSupportedException();
-    }
 
     private sealed class FaultyComparator(int normalizeKeyLen) : BasicTypeComparator<int>(true)
     {

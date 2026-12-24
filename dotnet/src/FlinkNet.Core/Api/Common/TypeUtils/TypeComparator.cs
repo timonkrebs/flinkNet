@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Reflection;
 using FlinkNet.Annotations;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
@@ -93,8 +94,13 @@ public abstract class TypeComparator
 
     /// <summary>Creates a key of a tuple comparator, which compares the field at the given position
     /// with this comparator.</summary>
-    internal abstract TupleKey<TTuple> CreateTupleKey<TTuple>(int position)
+    internal abstract KeyField<TTuple> CreateTupleKey<TTuple>(int position)
         where TTuple : Tuple;
+
+    /// <summary>Creates a key of a POJO comparator, which compares the given field with this
+    /// comparator.</summary>
+    internal abstract KeyField<TPojo> CreatePojoKey<TPojo>(FieldInfo field)
+        where TPojo : class;
 }
 
 /// <summary>
@@ -184,6 +190,9 @@ public abstract class TypeComparator<T> : TypeComparator
     public virtual int CompareAgainstReference(IComparable[] keys) =>
         throw new NotSupportedException("Workaround hack.");
 
-    internal sealed override TupleKey<TTuple> CreateTupleKey<TTuple>(int position) =>
+    internal sealed override KeyField<TTuple> CreateTupleKey<TTuple>(int position) =>
         new TupleKey<TTuple, T>(position, this);
+
+    internal sealed override KeyField<TPojo> CreatePojoKey<TPojo>(FieldInfo field) =>
+        new PojoKey<TPojo, T>(field, this);
 }

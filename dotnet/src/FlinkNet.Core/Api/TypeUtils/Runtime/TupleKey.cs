@@ -24,39 +24,10 @@ using Tuple = FlinkNet.Api.Tuples.Tuple;
 
 namespace FlinkNet.Api.TypeUtils.Runtime;
 
-/// <summary>
-/// A key field of a <see cref="TupleComparator{T}"/>: its position in the tuple and its comparator.
-///
-/// <para>PORT NOTE: has no counterpart in Java, where the tuple comparator passes the fields to raw
-/// comparators. In .NET, that would box every key that is a value type. This class knows the type
-/// of its key instead.</para>
-/// </summary>
-/// <typeparam name="T">The tuple type.</typeparam>
-internal abstract class TupleKey<T>(int position)
-    where T : Tuple
-{
-    public int Position { get; } = position;
-
-    public abstract TypeComparator Comparator { get; }
-
-    public abstract int Hash(T record);
-
-    public abstract void SetReference(T toCompare);
-
-    public abstract bool EqualToReference(T candidate);
-
-    public abstract int CompareToReference(TupleKey<T> referencedKey);
-
-    public abstract int Compare(T first, T second);
-
-    public abstract void PutNormalizedKey(T record, MemorySegment target, int offset, int numBytes);
-}
-
-/// <inheritdoc/>
+/// <summary>A key field of a <see cref="TupleComparator{T}"/>.</summary>
 /// <typeparam name="T">The tuple type.</typeparam>
 /// <typeparam name="TKey">The type that the comparator works on.</typeparam>
-internal sealed class TupleKey<T, TKey>(int position, TypeComparator<TKey> comparator)
-    : TupleKey<T>(position)
+internal sealed class TupleKey<T, TKey>(int position, TypeComparator<TKey> comparator) : KeyField<T>
     where T : Tuple
 {
     private readonly TypeComparator<TKey> _comparator = comparator;
@@ -65,6 +36,8 @@ internal sealed class TupleKey<T, TKey>(int position, TypeComparator<TKey> compa
 
     public override TypeComparator Comparator => _comparator;
 
+    public override KeyField<T> Duplicate() => new TupleKey<T, TKey>(position, _comparator.Duplicate());
+
     public override int Hash(T record) => _comparator.Hash(GetKey(record));
 
     public override void SetReference(T toCompare) => _comparator.SetReference(GetKey(toCompare));
@@ -72,13 +45,19 @@ internal sealed class TupleKey<T, TKey>(int position, TypeComparator<TKey> compa
     public override bool EqualToReference(T candidate) =>
         _comparator.EqualToReference(GetKey(candidate));
 
-    public override int CompareToReference(TupleKey<T> referencedKey) =>
+    public override int CompareToReference(KeyField<T> referencedKey) =>
         _comparator.CompareToReference(((TupleKey<T, TKey>)referencedKey)._comparator);
 
     public override int Compare(T first, T second) => _comparator.Compare(GetKey(first), GetKey(second));
 
     public override void PutNormalizedKey(T record, MemorySegment target, int offset, int numBytes) =>
         _comparator.PutNormalizedKey(GetKey(record), target, offset, numBytes);
+
+    public override int ExtractKeys(object record, object?[] target, int index)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        return _comparator.ExtractKeys(((Tuple)record).GetField<object>(position)!, target, index);
+    }
 
     private TKey GetKey(T record)
     {
@@ -93,10 +72,10 @@ internal sealed class TupleKey<T, TKey>(int position, TypeComparator<TKey> compa
     [DoesNotReturn]
     private void ThrowMissingKey(T record)
     {
-        if ((uint)Position >= (uint)record.Arity)
+        if ((uint)position >= (uint)record.Arity)
         {
-            throw new KeyFieldOutOfBoundsException(Position);
+            throw new KeyFieldOutOfBoundsException(position);
         }
-        throw new NullKeyFieldException(Position);
+        throw new NullKeyFieldException(position);
     }
 }

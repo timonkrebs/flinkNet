@@ -285,16 +285,20 @@ has a native C# equivalent:
      canonical NaN bits; ordinal string order); the float/double
      serialized comparison keeps Java's IEEE-operator semantics.
      Deferred: Date/BigInteger/... comparators.
-   - ✅ composite comparators: `CompositeTypeComparator<T>` and
-     `TupleComparator<T>` (merged TupleComparatorBase/TupleComparator).
-     Java calls the comparators of the key fields with erased types;
-     the port reads each key with its own type (`TupleKey`), so keys
-     are not boxed. A null or missing key is a `NullKeyFieldException`
-     or `KeyFieldOutOfBoundsException` as in Java, but an error inside
-     the comparator of a field is not reported as one (PORT NOTE).
-     The normalized key ends after a field whose own normalized key
-     does not decide its order (PORT NOTE). Java goes on, so tuples
-     with a `BigDecimal` key can sort wrongly.
+   - ✅ composite comparators: `CompositeTypeComparator<T>`,
+     `TupleComparator<T>` and `PojoComparator<T>`. The last two share
+     `KeyFieldsComparator<T>` (Java's `TupleComparatorBase`, whose code
+     is repeated in its `PojoComparator`). Java calls the comparators
+     of the key fields with erased types; the port reads each key with
+     its own type (`TupleKey`, `PojoKey`), so keys are not boxed. A
+     null or missing key of a tuple is a `NullKeyFieldException` or
+     `KeyFieldOutOfBoundsException` as in Java, but an error inside
+     the comparator of a field is not reported as one (PORT NOTE). A
+     null key of a POJO is a `NullKeyFieldException` that names the
+     field, where Java mostly fails with a `NullPointerException`
+     (PORT NOTE). The normalized key ends after a field whose own
+     normalized key does not decide its order (PORT NOTE). Java goes
+     on, so records with a `BigDecimal` key can sort wrongly.
      Deferred: array and pair comparators.
    - 🟨 Value types: the `IValue`/`ICopyableValue`/`IResettableValue`/
      `INormalizableKey` interfaces and all simple values
@@ -351,8 +355,9 @@ has a native C# equivalent:
      NOTE); for now, this includes arrays, enums and collections. A
      factory for a generic type, or for a class and its subclasses, is
      generic itself (PORT NOTE on `TypeInfoFactory<T>`).
-   - 🟨 POJOs: `PojoTypeInfo<T>`, and `PojoSerializer<T>` with its
-     snapshot. The data of a POJO is in public fields and in properties
+   - ✅ POJOs: `PojoTypeInfo<T>`, `PojoSerializer<T>` with its snapshot,
+     and `PojoComparator<T>`, so the fields of a POJO can be keys. The
+     data of a POJO is in public fields and in properties
      with a getter and a setter, which take the place of Java's getter
      and setter methods (PORT NOTE on `PojoFieldUtils`). Records are
      created with their constructor. A class that is not a POJO is an
@@ -362,11 +367,11 @@ has a native C# equivalent:
      saved state, as in Java. The port also covers changes for which
      Java fails or loses values (PORT NOTEs on
      `PojoSerializerSnapshot<T>`, `PojoFieldUtils` and
-     `PojoRecordFactory<T>`). Deferred: the comparator, so a POJO cannot
-     be a key yet.
-   - ⬜ next slices: the comparator of POJOs, type information for
-     arrays, enums and collections, the other options of the option
-     classes as their subsystems are ported, `DescribedEnum` and
+     `PojoRecordFactory<T>`).
+   - ⬜ next slices: type information for arrays, enums and
+     collections, `Keys` (selects the key fields by expressions), the
+     other options of the option classes as their subsystems are
+     ported, `DescribedEnum` and
      `ConfigUtils.getAllConfigOptions` (both need a C# pattern for the
      erased/raw `ConfigOption` type), remaining Value types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,

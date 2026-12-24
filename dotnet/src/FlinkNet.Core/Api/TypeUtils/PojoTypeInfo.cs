@@ -20,6 +20,7 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using FlinkNet.Annotations;
+using FlinkNet.Api.Common;
 using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
@@ -193,13 +194,41 @@ public class PojoTypeInfo<T> : CompositeType<T>
     [PublicEvolving]
     public override TypeInformation GetTypeAt(int pos) => _fields[pos].TypeInformation;
 
-    /// <summary>
-    /// PORT NOTE: the comparator of POJOs is not ported yet, so they cannot be a key yet.
-    /// </summary>
-    /// <exception cref="NotSupportedException">Always.</exception>
     [PublicEvolving]
     protected override ITypeComparatorBuilder CreateTypeComparatorBuilder() =>
-        throw new NotSupportedException($"Cannot create a comparator for the POJO {typeof(T)} yet.");
+        new PojoTypeComparatorBuilder(this);
+
+    private sealed class PojoTypeComparatorBuilder(PojoTypeInfo<T> typeInfo) : ITypeComparatorBuilder
+    {
+        private readonly List<TypeComparator> _fieldComparators = [];
+
+        private readonly List<FieldInfo> _keyFields = [];
+
+        public void InitializeTypeComparatorBuilder(int size)
+        {
+            _fieldComparators.EnsureCapacity(size);
+            _keyFields.EnsureCapacity(size);
+        }
+
+        public void AddComparatorField(int fieldId, TypeComparator comparator)
+        {
+            _fieldComparators.Add(comparator);
+            _keyFields.Add(typeInfo._fields[fieldId].Field);
+        }
+
+        public TypeComparator<T> CreateTypeComparator(ExecutionConfig config)
+        {
+            if (_keyFields.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "No keys were defined for the PojoTypeComparatorBuilder.");
+            }
+            return new PojoComparator<T>(
+                _keyFields.ToArray(),
+                _fieldComparators.ToArray(),
+                typeInfo.CreateSerializer(config.SerializerConfig));
+        }
+    }
 
     /// <summary>Returns the field at the given position. The fields are sorted by name.</summary>
     /// <exception cref="IndexOutOfRangeException">If there is no field at the given
