@@ -85,21 +85,38 @@ internal static class JavaNumbers
     private static long LowOrder64Bits(BigInteger value) =>
         unchecked((long)(ulong)(value & ulong.MaxValue));
 
-    /// <summary>Java's <c>toString()</c> for the values of a configuration: numbers, bools, strings, and
-    /// lists and maps of them.</summary>
-    public static string ToString(object? value) => value switch
+    /// <summary>
+    /// Java's <c>toString()</c> for the values of a configuration: numbers, bools, strings, and lists
+    /// and maps of them.
+    ///
+    /// <para>PORT NOTE: a list or map within itself is printed as <c>[...]</c> or <c>{...}</c>. Java prints
+    /// <c>(this Collection)</c> or <c>(this Map)</c>, and overflows the stack if there is another list or
+    /// map in between.</para>
+    /// </summary>
+    public static string ToString(object? value) => ToString(value, []);
+
+    // containers are the lists and maps that the value is in
+    private static string ToString(object? value, IEnumerable<object> containers)
     {
-        string s => s,
-        bool b => b ? "true" : "false",
-        float f => ToString(f, f.ToString("R", CultureInfo.InvariantCulture)),
-        double d => ToString(d, d.ToString("R", CultureInfo.InvariantCulture)),
-        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
-        IDictionary map => "{" + string.Join(
-            ", ",
-            map.Keys.Cast<object>().Select(key => ToString(key) + "=" + ToString(map[key]))) + "}",
-        IEnumerable list => "[" + string.Join(", ", list.Cast<object?>().Select(ToString)) + "]",
-        _ => value?.ToString() ?? "null",
-    };
+        string ElementToString(object? element) => ToString(element, containers.Append(value!));
+
+        return value switch
+        {
+            string s => s,
+            bool b => b ? "true" : "false",
+            float f => ToString(f, f.ToString("R", CultureInfo.InvariantCulture)),
+            double d => ToString(d, d.ToString("R", CultureInfo.InvariantCulture)),
+            IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+            IEnumerable when containers.Contains(value, ReferenceEqualityComparer.Instance) =>
+                value is IDictionary ? "{...}" : "[...]",
+            IDictionary map => "{" + string.Join(
+                ", ",
+                map.Keys.Cast<object>().Select(
+                    key => ElementToString(key) + "=" + ElementToString(map[key]))) + "}",
+            IEnumerable list => "[" + string.Join(", ", list.Cast<object?>().Select(ElementToString)) + "]",
+            _ => value?.ToString() ?? "null",
+        };
+    }
 
     // .NET prints the same digits as Java (except for a few numbers below 10^-321), but in another layout.
     // Java's has at least one digit after the point, and an exponent if the number is below 10^-3 or not

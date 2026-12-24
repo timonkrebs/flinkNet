@@ -155,6 +155,21 @@ public class MetricConfigTest
         }
     }
 
+    [Fact]
+    public void TestGetStringOfValuesThatContainThemselves()
+    {
+        List<object> shared = [2];
+        List<object> list = [1, shared, shared];
+        var map = new Dictionary<string, object> { ["list"] = list };
+        list.Add(list);
+        list.Add(map);
+        map["map"] = map;
+        var config = new MetricConfig { ["list"] = list, ["map"] = map };
+
+        Assert.Equal("[1, [2], [2], [...], {list=[...], map={...}}]", config.GetString("list", null));
+        Assert.Equal("{list=[1, [2], [2], [...], {...}], map={...}}", config.GetString("map", null));
+    }
+
     /// <summary>Every number can be read as a floating-point number.</summary>
     [Fact]
     public void TestGetFloatingPointFromOtherNumbers()
