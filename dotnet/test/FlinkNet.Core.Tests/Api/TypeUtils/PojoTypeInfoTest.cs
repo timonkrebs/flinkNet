@@ -245,15 +245,21 @@ public class PojoTypeInfoTest : TypeInformationTestBase
         Assert.Equal(serializer, info.CreateSerializer(new SerializerConfigImpl(configuration)));
     }
 
-    /// <summary>The comparator of POJOs is not ported yet.</summary>
     [Fact]
     public void TestCreateComparator()
     {
         var info = (PojoTypeInfo<PrimitivePojo>)TypeInformation.Of<PrimitivePojo>();
-        var exception = Assert.Throws<NotSupportedException>(
-            () => info.CreateComparator([0], [true], 0, new ExecutionConfig()));
+        TypeComparator<PrimitivePojo> comparator =
+            info.CreateComparator([5], [false], 5, new ExecutionConfig());
+        Assert.IsType<PojoComparator<PrimitivePojo>>(comparator);
+        Assert.True(comparator.Compare(new() { SomeInt = 1 }, new() { SomeInt = 2 }) > 0);
+
         Assert.Equal(
-            $"Cannot create a comparator for the POJO {typeof(PrimitivePojo)} yet.", exception.Message);
+            "No keys were defined for the PojoTypeComparatorBuilder.",
+            Assert.Throws<InvalidOperationException>(
+                () => info.CreateComparator([], [], 0, new ExecutionConfig())).Message);
+        Assert.Throws<ArgumentException>(
+            () => info.CreateComparator([1], [true], 0, new ExecutionConfig()));
     }
 
     // --------------------------------------------------------------------------------------------

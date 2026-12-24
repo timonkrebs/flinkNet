@@ -28,16 +28,12 @@ using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
 using FlinkNet.Tests.Api.Common.TypeUtils;
 using Xunit;
+using static FlinkNet.Tests.Api.Common.TypeUtils.ComparatorTestUtils;
 using static FlinkNet.Tests.Api.Common.TypeUtils.SerializerTestUtils;
 
 namespace FlinkNet.Tests.Api.TypeUtils.Runtime;
 
-/// <summary>
-/// A test for the <see cref="PojoSerializer{T}"/>.
-///
-/// <para>PORT NOTE: Java also tests that the comparator of POJOs returns the same hash as that of tuples.
-/// This comparator is not ported yet.</para>
-/// </summary>
+/// <summary>A test for the <see cref="PojoSerializer{T}"/>.</summary>
 public class PojoSerializerTest : SerializerTestBase<PojoSerializerTest.TestUserClass>
 {
     protected override TypeSerializer<TestUserClass> CreateSerializer() =>
@@ -76,6 +72,29 @@ public class PojoSerializerTest : SerializerTestBase<PojoSerializerTest.TestUser
             NestedClass = new(),
         },
     ];
+
+    /// <summary>This tests if the hashes returned by the pojo and tuple comparators are the
+    /// same.</summary>
+    [Fact]
+    public void TestTuplePojoTestEquality()
+    {
+        var pojo = new TestUserClass
+        {
+            Dumm2 = "abc",
+            NestedClass = new() { Dumm1 = 1, Dumm2 = "haha", Dumm3 = 4d, Dumm4 = new(5, 4, 3) },
+        };
+
+        // test with a simple, string-key first.
+        Assert.Equal(
+            CreateComparator<Tuple1<string>>("f0").Hash(new("haha")),
+            CreateComparator<TestUserClass>("NestedClass.Dumm2").Hash(pojo));
+
+        // the fields of the tuple are in another order
+        Assert.Equal(
+            CreateComparator<Tuple3<int, string, double>>("f1", "f0", "f2").Hash(new(1, "haha", 4d)),
+            CreateComparator<TestUserClass>("NestedClass.Dumm2", "NestedClass.Dumm1", "NestedClass.Dumm3")
+                .Hash(pojo));
+    }
 
     // --------------------------------------------------------------------------------------------
     //  Configuration snapshotting & reconfiguring tests
@@ -471,8 +490,8 @@ public class PojoSerializerTest : SerializerTestBase<PojoSerializerTest.TestUser
                 () => new PojoSerializer<Animal>([], [GetField<Animal>("Id")], new SerializerConfigImpl()))
                 .Message);
         Assert.Equal(
-            $"The field 'Id' of {typeof(Animal)} is of type System.Int32, but its serializer is for"
-                + " System.Int64.",
+            $"The field 'Id' of {typeof(Animal)} is of type System.Int32, but its serializer or comparator"
+                + " is for System.Int64.",
             Assert.Throws<ArgumentException>(
                 () => CreatePojoSerializer<Animal>(("Id", LongSerializer.Instance))).Message);
         Assert.Throws<ArgumentException>(

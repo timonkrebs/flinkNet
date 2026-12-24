@@ -313,7 +313,6 @@ public class CompositeTypeTest
         }
     }
 
-    /// <summary>The fields of a POJO cannot be keys yet, but those around it can.</summary>
     [Fact]
     public void TestCreateComparatorForTupleWithPojo()
     {
@@ -321,15 +320,25 @@ public class CompositeTypeTest
             BasicTypeInfo.IntTypeInfo, MyPojoTypeInfo, BasicTypeInfo.StringTypeInfo);
         TypeSerializer<Tuple3<int, MyPojo, string>> serializer =
             info.CreateSerializer(_config.SerializerConfig);
-        TypeComparator<Tuple3<int, MyPojo, string>> comparator =
-            info.CreateComparator([3], [true], 0, _config);
-        var first = new Tuple3<int, MyPojo, string>(2, new MyPojo { A = "z", B = 5 }, "a");
-        var second = new Tuple3<int, MyPojo, string>(1, new MyPojo { A = "y", B = 4 }, "b");
+        var first = new Tuple3<int, MyPojo, string>(2, new MyPojo { A = "y", B = 5 }, "a");
+        var second = new Tuple3<int, MyPojo, string>(1, new MyPojo { A = "z", B = 4 }, "b");
 
-        Assert.True(comparator.Compare(first, second) < 0);
-        Assert.True(comparator.CompareSerialized(Serialize(first), Serialize(second)) < 0);
-        Assert.True(info.CreateComparator([0], [true], 0, _config).Compare(first, second) > 0);
-        Assert.Throws<NotSupportedException>(() => info.CreateComparator([1], [true], 0, _config));
+        // the fields of the POJO take the positions 1 and 2
+        AssertOrder(1, 0);
+        AssertOrder(-1, 1);
+        AssertOrder(1, 2);
+        AssertOrder(-1, 3);
+        AssertOrder(-1, 1, 0);
+
+        void AssertOrder(int expected, params int[] keys)
+        {
+            bool[] orders = Array.ConvertAll(keys, _ => true);
+            TypeComparator<Tuple3<int, MyPojo, string>> comparator =
+                info.CreateComparator(keys, orders, 0, _config);
+            Assert.Equal(expected, Math.Sign(comparator.Compare(first, second)));
+            Assert.Equal(
+                expected, Math.Sign(comparator.CompareSerialized(Serialize(first), Serialize(second))));
+        }
 
         IDataInputView Serialize(Tuple3<int, MyPojo, string> record)
         {

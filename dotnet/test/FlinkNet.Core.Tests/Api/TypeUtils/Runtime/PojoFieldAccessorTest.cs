@@ -85,8 +85,8 @@ public class PojoFieldAccessorTest
             var exception = Assert.Throws<ArgumentException>(
                 () => PojoFieldAccessor<TestPojo, TValue>.ForField(field));
             Assert.Equal(
-                $"The field '{name}' of {typeof(TestPojo)} is of type {fieldType}, but its serializer is for"
-                    + $" {valueType}.",
+                $"The field '{name}' of {typeof(TestPojo)} is of type {fieldType}, but its serializer or"
+                    + $" comparator is for {valueType}.",
                 exception.Message);
         }
     }

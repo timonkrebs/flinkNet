@@ -24,6 +24,7 @@ using FlinkNet.Api.TypeUtils;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Tests.Api.Common.TypeUtils;
 using Xunit;
+using static FlinkNet.Tests.Api.Common.TypeUtils.ComparatorTestUtils;
 using static FlinkNet.Tests.Api.Common.TypeUtils.SerializerTestUtils;
 
 namespace FlinkNet.Tests.Api.TypeUtils.Runtime;
@@ -46,6 +47,25 @@ public class PojoRecordSerializerTest : SerializerTestBase<PojoRecordSerializerT
         new(7, null, -0.0, null, null),
         new(8, "bar", 0.5, 0, new()),
     ];
+
+    /// <summary>This tests if the hashes returned by the pojo and tuple comparators are the
+    /// same.</summary>
+    [Fact]
+    public void TestTuplePojoTestEquality()
+    {
+        var record = new TestUserClass(0, "abc", 3d, null, new() { Dumm1 = 1, Dumm2 = "haha", Dumm3 = 4d });
+
+        // test with a simple, string-key first.
+        Assert.Equal(
+            CreateComparator<Tuple1<string>>("f0").Hash(new("haha")),
+            CreateComparator<TestUserClass>("NestedClass.Dumm2").Hash(record));
+
+        // the fields of the tuple are in another order
+        Assert.Equal(
+            CreateComparator<Tuple3<int, string, double>>("f1", "f0", "f2").Hash(new(1, "haha", 4d)),
+            CreateComparator<TestUserClass>("NestedClass.Dumm2", "NestedClass.Dumm1", "NestedClass.Dumm3")
+                .Hash(record));
+    }
 
     [Fact]
     public void TestCreateInstance()

@@ -53,8 +53,11 @@ internal sealed class TupleKey<T, TKey>(int position, TypeComparator<TKey> compa
     public override void PutNormalizedKey(T record, MemorySegment target, int offset, int numBytes) =>
         _comparator.PutNormalizedKey(GetKey(record), target, offset, numBytes);
 
-    public override int ExtractKeys(object record, object?[] target, int index) =>
-        _comparator.ExtractKeys(((Tuple)record).GetField<object>(position)!, target, index);
+    public override int ExtractKeys(object record, object?[] target, int index)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        return _comparator.ExtractKeys(((Tuple)record).GetField<object>(position)!, target, index);
+    }
 
     private TKey GetKey(T record)
     {

@@ -241,6 +241,7 @@ public class TupleComparatorTest
 
         Assert.Throws<ArgumentNullException>(() => comparator.Hash(null!));
         Assert.Throws<ArgumentNullException>(() => comparator.Compare(Record, null!));
+        Assert.Throws<ArgumentNullException>(() => comparator.ExtractKeys(null!, new object[1], 0));
     }
 
     [Fact]
