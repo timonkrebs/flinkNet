@@ -607,6 +607,8 @@ public static partial class JavaPrimitives
     // onPath holds the arrays and collections currently being rendered (by reference), so that an array
     // containing itself prints the recursive reference as "[...]" like Arrays.deepToString
     // instead of recursing until the stack overflows.
+    // PORT NOTE: Java prints a list or map within itself as "(this Collection)" or "(this Map)", and
+    // overflows the stack if there is another one in between.
     private static void AppendDeep(object? value, StringBuilder builder, HashSet<object>? onPath)
     {
         switch (value)
