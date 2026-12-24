@@ -309,6 +309,26 @@ public class YamlParserUtilsTest : IDisposable
         Assert.Equal("['*', '123', 'true']", YamlParserUtils.ToYamlString(o3));
     }
 
+    [Fact]
+    public void TestBinary()
+    {
+        byte[] bytes = [0, 255];
+        Assert.Equal("!!binary \"AP8=\"", YamlParserUtils.ToYamlString(bytes));
+        Assert.Equal("!!binary \"\"", YamlParserUtils.ToYamlString(Array.Empty<byte>()));
+        Assert.Equal(
+            "[!!binary \"AP8=\", {k: !!binary \"AP8=\"}]",
+            YamlParserUtils.ToYamlString(
+                new List<object> { bytes, new Dictionary<string, object> { ["k"] = bytes } }));
+
+        // the last one is what Java writes
+        foreach (string yaml in new[] { "!!binary AP8=", "!!binary \"A P8=\"", "!!binary |-\n  AP8=" })
+        {
+            Assert.Equal(bytes, YamlParserUtils.ConvertToObject<byte[]>(yaml));
+        }
+        Assert.Equal([], YamlParserUtils.ConvertToObject<byte[]>("!!binary"));
+        Assert.Throws<YamlException>(() => YamlParserUtils.ConvertToObject<byte[]>("!!binary xx!"));
+    }
+
     /// <summary>SnakeYAML represents doubles and floats with Java's Double/Float.toString and
     /// the YAML special values .nan, .inf and -.inf (outputs verified with snakeyaml-engine 2.6
     /// and Flink's dumper settings).</summary>

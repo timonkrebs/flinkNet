@@ -263,7 +263,7 @@ public static partial class YamlParserUtils
     {
         string value = scalar.Value ?? "";
 
-        // explicitly tagged scalars: only the core schema tags are supported
+        // explicitly tagged scalars: only the core schema tags and binary are supported
         if (!scalar.Tag.IsEmpty && !scalar.Tag.IsNonSpecific)
         {
             return scalar.Tag.Value switch
@@ -276,6 +276,7 @@ public static partial class YamlParserUtils
                 "tag:yaml.org,2002:float" => ResolveFloat(value)
                     ?? throw new YamlException($"Invalid float scalar: {value}"),
                 "tag:yaml.org,2002:null" => null,
+                "tag:yaml.org,2002:binary" => ParseBinary(value),
                 _ =>
                     throw new YamlException(
                         "could not determine a constructor for the tag " + scalar.Tag.Value),
@@ -284,6 +285,20 @@ public static partial class YamlParserUtils
 
         // quoted scalars are always strings; plain scalars resolve per the core schema
         return scalar.Style == ScalarStyle.Plain ? ResolveScalar(value) : value;
+    }
+
+    // PORT NOTE: Java also accepts Base64 without the padding at its end.
+    private static byte[] ParseBinary(string value)
+    {
+        try
+        {
+            return Convert.FromBase64String(value);
+        }
+        catch (FormatException e)
+        {
+            // without the value, which could be a secret
+            throw new YamlException("Invalid binary scalar", e);
+        }
     }
 
     /// <summary>YAML 1.2 core schema resolution for plain scalars.</summary>
@@ -426,6 +441,10 @@ public static partial class YamlParserUtils
             case Enum e:
                 builder.Append(FormatScalar(ConfigurationUtils.GetEnumName(e), inFlowCollection));
                 break;
+            case byte[] bytes:
+                // PORT NOTE: outside of flow collections, Java writes the text as a literal block (|-).
+                builder.Append("!!binary \"").Append(Convert.ToBase64String(bytes)).Append('"');
+                break;
             case System.Collections.IDictionary rawMap:
                 EmitFlowMapEntries(EnumerateEntries(rawMap), builder);
                 break;
@@ -509,7 +528,7 @@ public static partial class YamlParserUtils
                 lines.Add(padding + key + ":");
                 EmitBlockMapping(nested, indent + 2, lines);
             }
-            else if (value is System.Collections.IEnumerable sequence and not string)
+            else if (value is System.Collections.IEnumerable sequence and not (string or byte[]))
             {
                 var elements = sequence.Cast<object?>().ToList();
                 // an empty block sequence has no representation; a bare "key:" reloads as null
