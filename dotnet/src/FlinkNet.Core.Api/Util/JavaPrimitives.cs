@@ -427,7 +427,7 @@ public static partial class JavaPrimitives
     /// <c>NumberFormatException</c>).</exception>
     public static double ParseDouble(string value)
     {
-        string s = JavaTrim(value);
+        string s = Trim(value);
         if (TryParseSpecial(s, out bool negative, out bool isNaN))
         {
             // the canonical NaN: .NET's double.NaN has the sign bit set
@@ -449,7 +449,7 @@ public static partial class JavaPrimitives
     /// literal.</exception>
     public static float ParseFloat(string value)
     {
-        string s = JavaTrim(value);
+        string s = Trim(value);
         if (TryParseSpecial(s, out bool negative, out bool isNaN))
         {
             return isNaN
@@ -467,9 +467,9 @@ public static partial class JavaPrimitives
     private const NumberStyles DecimalStyle =
         NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
 
-    // Java's String.trim: removes the characters up to U+0020 (incl. control characters, but
-    // not other Unicode white space such as U+00A0)
-    private static string JavaTrim(string value)
+    /// <summary>Java's <c>String.trim</c>: removes the characters up to U+0020 at both ends (incl. control
+    /// characters, but not other Unicode white space such as U+00A0).</summary>
+    public static string Trim(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
         int start = 0;
