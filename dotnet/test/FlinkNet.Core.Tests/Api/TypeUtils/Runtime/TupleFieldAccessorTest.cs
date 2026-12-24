@@ -206,6 +206,24 @@ public class TupleFieldAccessorTest
         Assert.Throws<NullKeyFieldException>(() => comparator.Hash(tuple));
     }
 
+    /// <summary>Some serializers can write null for a value type. The type of the field does not have to be
+    /// nullable for that.</summary>
+    [Fact]
+    public void TestNullInFieldOfTypeObject()
+    {
+        TupleSerializer<Tuple1<object>> serializer =
+            TupleSerializer<Tuple1<object>>.ForFields(BigDecSerializer.Instance);
+        byte[] bytes = Serialize(serializer, new Tuple1<object>(null));
+
+        Assert.Equal([0, 0, 0, 0], bytes);
+        Assert.Null(serializer.Deserialize(new DataInputDeserializer(bytes)).F0);
+        Assert.Null(
+            serializer.Deserialize(new Tuple1<object>(1.5m), new DataInputDeserializer(bytes)).F0);
+
+        bytes = Serialize(serializer, new Tuple1<object>(1.5m));
+        Assert.Equal(1.5m, serializer.Deserialize(new DataInputDeserializer(bytes)).F0);
+    }
+
     /// <summary>The serializers of collections are for an interface, whatever the type of the field
     /// is.</summary>
     [Fact]

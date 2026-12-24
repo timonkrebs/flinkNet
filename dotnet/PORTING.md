@@ -137,19 +137,25 @@ has a native C# equivalent:
    instead of fabricating `default(T)`. Java's signed `byte`/`Byte` maps to
    `sbyte`, not the unsigned CLR `byte`, so values, ordering and arithmetic
    match Flink; raw binary data (buffers, `byte[]` payloads) stays `byte`.
-10. **`equals`/`hashCode`/`toString`** become `Equals`/`GetHashCode`/`ToString`
+10. **Big numbers, dates and times** become the closest .NET types:
+    `BigDecimal` → `decimal` (up to 28 digits), `LocalDate` → `DateOnly`,
+    `LocalTime` → `TimeOnly`, `LocalDateTime` → `DateTime`, `Instant` →
+    `DateTimeOffset`, `Duration` → `TimeSpan` (all with a precision of 100 ns),
+    `UUID` → `Guid`. Classes named after a Java type keep that name
+    (`LocalDateSerializer`).
+11. **`equals`/`hashCode`/`toString`** become `Equals`/`GetHashCode`/`ToString`
     overrides with the same semantics. Where Flink depends on the exact hash
     or order of a JDK type (key partitioning, sorting), use
     `Util.JavaPrimitives` rather than the .NET built-ins: .NET string hashes
     are randomized per process, `string.CompareTo` is culture-sensitive,
     several primitive hashes differ, and `double.CompareTo` orders NaN and
     -0.0 differently from `Double.compare`.
-11. **Locale-sensitive formatting** (`String.format(Locale.ROOT, …)`) uses
+12. **Locale-sensitive formatting** (`String.format(Locale.ROOT, …)`) uses
     `CultureInfo.InvariantCulture`.
-12. **Generated code stays generated**: the tuple classes are produced by
+13. **Generated code stays generated**: the tuple classes are produced by
     `tools/generate_tuples.py` (port of Flink's `TupleGenerator`); edit the
     generator, not the output.
-13. Every file keeps the Apache License 2.0 header.
+14. Every file keeps the Apache License 2.0 header.
 
 ## Porting order (dependency-driven roadmap)
 
@@ -287,6 +293,18 @@ has a native C# equivalent:
      canonical NaN bits; ordinal string order); the float/double
      serialized comparison keeps Java's IEEE-operator semantics.
      Deferred: Date/BigInteger/... comparators.
+   - ✅ big numbers, dates and times: the serializers of `BigInteger`,
+     `decimal` (`BigDecSerializer`), `DateOnly`, `TimeOnly`, `DateTime`
+     (`LocalDateTimeSerializer`) and `DateTimeOffset`
+     (`InstantSerializer`), with their snapshots. The format is Java's
+     with two additions (PORT NOTEs): a `DateTime` has one more byte for
+     its `Kind`, a `DateTimeOffset` two more for its offset. `Guid` and
+     `TimeSpan` have a format of their own, as Java uses Kryo for `UUID`
+     and `Duration`. Java's serializers of these types also write null;
+     here, `NullSupportingSerializer<T>` does that for the nullable
+     types, such as `decimal?`. Java's older dates and times
+     (`java.util.Date`, `java.sql`) and `Void` have no .NET type of their
+     own and are not ported.
    - ✅ enums: `EnumTypeInfo<T>`, `EnumSerializer<T>` with its snapshot,
      and `EnumComparator<T>`. As in Java, an enum is serialized as the
      position of its constant, so constants can be added and reordered

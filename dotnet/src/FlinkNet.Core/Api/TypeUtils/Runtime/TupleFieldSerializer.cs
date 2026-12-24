@@ -18,6 +18,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using FlinkNet.Api.Common.TypeUtils;
+using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Core.Memory;
 using Tuple = FlinkNet.Api.Tuples.Tuple;
 
@@ -73,6 +74,10 @@ internal sealed class TupleFieldSerializer<T, TValue>(int position, TypeSerializ
 {
     private readonly TypeSerializer<TValue> _serializer = serializer;
 
+    // the same serializer, if it can also write and read the null of a nullable field; else null
+    private readonly NullSupportingSerializer<TValue>? _nullSupportingSerializer =
+        serializer as NullSupportingSerializer<TValue>;
+
     private readonly TupleFieldAccessor<T, TValue> _field = TupleFieldAccessor<T, TValue>.ForField(position);
 
     public override TypeSerializer Serializer => _serializer;
@@ -111,19 +116,44 @@ internal sealed class TupleFieldSerializer<T, TValue>(int position, TypeSerializ
         else
         {
             // the serializer of a value type cannot take the null of a nullable field
-            to.SetField<object>(null, position);
+            SetNull(to);
         }
     }
 
-    public override void Serialize(T record, IDataOutputView target) =>
-        _serializer.Serialize(_field.Get(record)!, target);
+    public override void Serialize(T record, IDataOutputView target)
+    {
+        if (_nullSupportingSerializer is not null && _field.IsNull(record))
+        {
+            _nullSupportingSerializer.SerializeNull(target);
+        }
+        else
+        {
+            _serializer.Serialize(_field.Get(record)!, target);
+        }
+    }
 
-    public override void Deserialize(T tuple, IDataInputView source, bool reuse) =>
-        _field.Set(
-            tuple,
-            reuse && TryGetReusable(tuple, out TValue? reused)
-                ? _serializer.Deserialize(reused, source)
-                : _serializer.Deserialize(source));
+    public override void Deserialize(T tuple, IDataInputView source, bool reuse)
+    {
+        if (_nullSupportingSerializer is null)
+        {
+            _field.Set(
+                tuple,
+                reuse && TryGetReusable(tuple, out TValue? reused)
+                    ? _serializer.Deserialize(reused, source)
+                    : _serializer.Deserialize(source));
+        }
+        else if (_nullSupportingSerializer.TryDeserialize(source, out TValue? value))
+        {
+            _field.Set(tuple, value);
+        }
+        else
+        {
+            SetNull(tuple);
+        }
+    }
+
+    /// <exception cref="ArgumentNullException">If the field cannot be null.</exception>
+    private void SetNull(T tuple) => tuple.SetField<object>(null, position);
 
     private bool TryGetReusable(T tuple, [MaybeNullWhen(false)] out TValue value)
     {

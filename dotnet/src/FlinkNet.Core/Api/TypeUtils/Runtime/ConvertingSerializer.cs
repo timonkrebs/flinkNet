@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Api.Common.TypeUtils;
+using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Core.Memory;
 
 namespace FlinkNet.Api.TypeUtils.Runtime;
@@ -34,6 +35,10 @@ internal sealed class ConvertingSerializer<T, TSerialized>(TypeSerializer<TSeria
     private static readonly Func<T, TSerialized> ToSerialized = TypeConversion.Compile<T, TSerialized>();
 
     private static readonly Func<TSerialized, T> FromSerialized = TypeConversion.Compile<TSerialized, T>();
+
+    // the same serializer, if it can also write and read null; else null
+    private readonly NullSupportingSerializer<TSerialized>? _nullSupportingSerializer =
+        serializer as NullSupportingSerializer<TSerialized>;
 
     internal override TypeSerializer WithoutConversion => serializer;
 
@@ -59,10 +64,15 @@ internal sealed class ConvertingSerializer<T, TSerialized>(TypeSerializer<TSeria
     public override int Length => serializer.Length;
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentNullException">If the value is null, but the other type has no
-    /// null.</exception>
+    /// <exception cref="ArgumentNullException">If the value is null, but the other serializer does not
+    /// support null.</exception>
     public override void Serialize(T record, IDataOutputView target)
     {
+        if (_nullSupportingSerializer is not null && record is null)
+        {
+            _nullSupportingSerializer.SerializeNull(target);
+            return;
+        }
         if (default(TSerialized) is not null)
         {
             ArgumentNullException.ThrowIfNull(record);
@@ -70,7 +80,16 @@ internal sealed class ConvertingSerializer<T, TSerialized>(TypeSerializer<TSeria
         serializer.Serialize(ToSerialized(record), target);
     }
 
-    public override T Deserialize(IDataInputView source) => FromSerialized(serializer.Deserialize(source));
+    public override T Deserialize(IDataInputView source)
+    {
+        if (_nullSupportingSerializer is null)
+        {
+            return FromSerialized(serializer.Deserialize(source));
+        }
+        return _nullSupportingSerializer.TryDeserialize(source, out TSerialized? value)
+            ? FromSerialized(value)
+            : default!;
+    }
 
     public override T Deserialize(T reuse, IDataInputView source) => Deserialize(source);
 
