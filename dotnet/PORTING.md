@@ -64,6 +64,7 @@ dotnet test
 | `org.apache.flink.annotation.docs`        | `FlinkNet.Annotations.Docs`       |
 | `org.apache.flink.api.common`             | `FlinkNet.Api.Common`             |
 | `org.apache.flink.api.common.functions`   | `FlinkNet.Api.Common.Functions`   |
+| `org.apache.flink.api.common.operators`   | `FlinkNet.Api.Common.Operators`   |
 | `org.apache.flink.api.common.state`       | `FlinkNet.Api.Common.State`       |
 | `org.apache.flink.api.common.state.v2`    | `FlinkNet.Api.Common.State.V2`    |
 | `org.apache.flink.api.common.typeinfo`    | `FlinkNet.Api.Common.TypeInfo`    |
@@ -348,6 +349,16 @@ has a native C# equivalent:
      normalized key does not decide its order (PORT NOTE). Java goes
      on, so records with a `BigDecimal` key can sort wrongly.
      Deferred: pair comparators.
+   - ✅ key selection: `ExpressionKeys<T>` selects the fields of a POJO or
+     tuple that are the key, by name (`Customer.Country`) or by position,
+     and `SelectorFunctionKeys<T, TKey>` has a function that computes the
+     key. Their base class `Keys` stands in for Java's `Keys<?>` (PORT
+     NOTE). As in Java, the fields of a tuple are called `f0`, `f1`, ...
+     in an expression, although the members are `F0`, `F1`, .... A C#
+     lambda expression cannot be an `IKeySelector`, so
+     `SelectorFunctionKeys` also takes a `Func` (PORT NOTE). The name of
+     a field can end with an underscore, which Java takes for a wildcard
+     (PORT NOTE).
    - 🟨 Value types: the `IValue`/`ICopyableValue`/`IResettableValue`/
      `INormalizableKey` interfaces and all simple values
      (`BooleanValue`, `ByteValue` over `sbyte`, `CharValue`,
@@ -416,11 +427,11 @@ has a native C# equivalent:
      Java fails or loses values (PORT NOTEs on
      `PojoSerializerSnapshot<T>`, `PojoFieldUtils` and
      `PojoRecordFactory<T>`).
-   - ⬜ next slices: `Keys` (selects the key fields by expressions),
-     the `Types` shortcuts for type information, the other options of the
-     option classes as their subsystems are ported, `DescribedEnum` and
-     `ConfigUtils.getAllConfigOptions` (both need a C# pattern for the
-     erased/raw `ConfigOption` type), remaining Value types.
+   - ⬜ next slices: the `Types` shortcuts for type information, the
+     other options of the option classes as their subsystems are ported,
+     `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a
+     C# pattern for the erased/raw `ConfigOption` type), remaining Value
+     types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,

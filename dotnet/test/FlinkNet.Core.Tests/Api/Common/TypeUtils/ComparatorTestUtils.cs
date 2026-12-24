@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Api.Common;
+using FlinkNet.Api.Common.Operators;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Core.Memory;
@@ -27,11 +28,8 @@ namespace FlinkNet.Tests.Api.Common.TypeUtils;
 /// <summary>Creates and uses comparators.</summary>
 internal static class ComparatorTestUtils
 {
-    /// <summary>
-    /// Creates a comparator for the fields that expressions such as <c>Customer.Name</c> refer to.
-    ///
-    /// <para>PORT NOTE: the Java tests use <c>ExpressionKeys</c>, which is not ported yet.</para>
-    /// </summary>
+    /// <summary>Creates a comparator for the fields that expressions such as <c>Customer.Name</c> refer
+    /// to.</summary>
     public static TypeComparator<T> CreateComparator<T>(params string[] keys) =>
         CreateComparator<T>(Array.ConvertAll(keys, key => (key, true)));
 
@@ -41,7 +39,8 @@ internal static class ComparatorTestUtils
         var info = (CompositeType<T>)TypeInformation.Of<T>();
         (int Position, bool Ascending)[] fields = keys
             .SelectMany(
-                key => info.GetFlatFields(key.Expression), (key, field) => (field.Position, key.Ascending))
+                key => new ExpressionKeys<T>(key.Expression, info).ComputeLogicalKeyPositions(),
+                (key, position) => (position, key.Ascending))
             .ToArray();
         return info.CreateComparator(
             Array.ConvertAll(fields, field => field.Position),
