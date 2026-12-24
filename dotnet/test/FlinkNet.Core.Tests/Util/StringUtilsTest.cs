@@ -73,6 +73,17 @@ public class StringUtilsTest
         Assert.Equal(expectedArray, hexArray);
     }
 
+    /// <summary>.NET ignores white space around hexadecimal numbers by default.</summary>
+    [Theory]
+    [InlineData(" d")]
+    [InlineData("d ")]
+    [InlineData("00\t1")]
+    [InlineData("0x")]
+    [InlineData("zz")]
+    [InlineData("  ")]
+    public void TestInvalidStringToHexArray(string hex) =>
+        Assert.Throws<FormatException>(() => StringUtils.HexStringToByte(hex));
+
     [Fact]
     public void TestHexArrayToString()
     {
