@@ -142,14 +142,14 @@ public static class TypeExtractor
         return CreateTypeInfo(value.GetType());
     }
 
-    /// <summary>Creates the type information of the elements of a collection. Unlike the type that type
-    /// information is requested for, it can be nullable.</summary>
+    /// <summary>Creates the type information of the elements of a collection, or of the values of a state.
+    /// Unlike the type that type information is requested for, their type can be nullable.</summary>
     /// <typeparam name="T">The type of the elements.</typeparam>
-    /// <param name="collectionType">The type of the collection.</param>
+    /// <param name="containerType">The type of the collection or state descriptor.</param>
     /// <exception cref="InvalidTypesException">If the type of the elements is not
     /// supported.</exception>
-    internal static TypeInformation<T> CreateElementTypeInfo<T>(Type collectionType) =>
-        (TypeInformation<T>)CreateTypeInfo(Position.OfElement(typeof(T), new Position(collectionType)));
+    internal static TypeInformation<T> CreateElementTypeInfo<T>(Type containerType) =>
+        (TypeInformation<T>)CreateTypeInfo(Position.OfElement(typeof(T), new Position(containerType)));
 
     private static TypeInformation CreateTypeInfo(Position position)
     {
@@ -206,7 +206,7 @@ public static class TypeExtractor
             if (position.Parent == null)
             {
                 throw position.CreateException(
-                    $"Only fields and elements can be nullable. Use '{underlyingType}' instead.");
+                    $"Only fields, elements and state can be nullable. Use '{underlyingType}' instead.");
             }
             return Instantiate(
                 typeof(ConvertedTypeInfo<,>).MakeGenericType(t, underlyingType),

@@ -104,7 +104,9 @@ has a native C# equivalent:
    properties (`getBytes()` → `Bytes`); getters that compute or take arguments
    stay methods. If a class has setters that return the object for chaining
    (`ExecutionConfig`), all of its setters stay `SetX` methods and the getters
-   become read-only properties.
+   become read-only properties. A getter also stays a method if a nested type
+   has its name (`StateTtlConfig.GetUpdateType()`), since C# does not allow a
+   property with the same name.
 4. **Javadoc** becomes XML doc comments: `{@link X}` → `<see cref="X"/>`,
    `<p>` → `<para>`, `{@code x}` → `<c>x</c>`, `<pre>{@code ...}</pre>` →
    `<code>...</code>`.
@@ -127,7 +129,9 @@ has a native C# equivalent:
    exist only because Java lambdas cannot throw checked exceptions or are not
    serializable; in C# plain `Func<>`/`Action<>` cover all of them.
    Flink interfaces that are themselves `@FunctionalInterface` (e.g.
-   `ReduceFunction`) stay interfaces to preserve the API shape.
+   `ReduceFunction`) stay interfaces to preserve the API shape. A C# lambda
+   expression cannot implement an interface, so methods that take such an
+   interface get an overload with a `Func` (`ReducingStateDescriptor`).
 8. **`Optional<T>`** becomes a nullable (`T?`); `Optional<Boolean>` and Flink's
    `TernaryBoolean` → `bool?`.
 9. **Boxed primitives in generics** (`Tuple2<Integer, String>`) become the C#
@@ -427,11 +431,31 @@ has a native C# equivalent:
      Java fails or loses values (PORT NOTEs on
      `PojoSerializerSnapshot<T>`, `PojoFieldUtils` and
      `PojoRecordFactory<T>`).
-   - ⬜ next slices: the `Types` shortcuts for type information, the
-     other options of the option classes as their subsystems are ported,
-     `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a
-     C# pattern for the erased/raw `ConfigOption` type), remaining Value
-     types.
+   - ✅ state descriptors: `ValueStateDescriptor<T>`,
+     `ListStateDescriptor<T>`, `MapStateDescriptor<TKey, TValue>`,
+     `ReducingStateDescriptor<T>` and
+     `AggregatingStateDescriptor<TIn, TAcc, TOut>` of both generations
+     (`State` and `State.V2`), with their base classes and
+     `StateTtlConfig`, and the interfaces `IKeyedStateStore`,
+     `IOperatorStateStore` and `ICheckpointListener`. A descriptor only
+     needs the name of the state, where Java also needs a `Class` (PORT
+     NOTE). State without a value returns the default of its type, so 0
+     for an `int`; use `int?` to tell this from a saved 0 (PORT NOTE on
+     `IValueState<T>`). Default values and queryable state are
+     deprecated in Java, and left out (PORT NOTE). A
+     `ReducingStateDescriptor` also takes a `Func` (PORT NOTE). Two
+     descriptors with other type arguments are not equal, because these
+     are two classes in .NET (PORT NOTE). Java's enum `Type` in
+     `StateDescriptor` is called `StateType` (PORT NOTE). If the builder
+     of a `StateTtlConfig` is used again, the configurations that it has
+     already built stay as they are; in Java, they change (PORT NOTE).
+     Deferred: the error for a `RichFunction` in a
+     `ReducingStateDescriptor`.
+   - ⬜ next slices: the functions (`RichFunction`, `RuntimeContext`), the
+     `Types` shortcuts for type information, the other options of the
+     option classes as their subsystems are ported, `DescribedEnum` and
+     `ConfigUtils.getAllConfigOptions` (both need a C# pattern for the
+     erased/raw `ConfigOption` type), remaining Value types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,
@@ -461,7 +485,9 @@ has a native C# equivalent:
 4. ⬜ `flink-rpc` — replace Pekko/Akka with an in-process + TCP RPC layer
    (candidates: built-in sockets + System.Threading.Channels, or gRPC).
 5. ⬜ `flink-runtime` — scheduler, checkpointing, network stack (Netty →
-   System.IO.Pipelines/Kestrel transport), state backends.
+   System.IO.Pipelines/Kestrel transport), state backends. State should stay
+   readable if its type changes from `int` to `int?`: the format is the same,
+   but the class of the snapshot is not.
 6. ⬜ `flink-streaming-java`, `flink-clients`, `flink-table/*`.
 
 Non-goals for now: Scala APIs, YARN/Mesos deployments, the web UI, and

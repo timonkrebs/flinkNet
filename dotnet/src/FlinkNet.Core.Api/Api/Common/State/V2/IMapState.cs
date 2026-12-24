@@ -45,7 +45,7 @@ public interface IMapState<TKey, TValue> : IState
     /// </summary>
     /// <returns>The <see cref="IStateFuture{T}"/> that will return value corresponding to the
     /// current input. When no corresponding value for this key, the future will return
-    /// <c>null</c>.</returns>
+    /// <c>null</c> (see the PORT NOTE on <see cref="IValueState{T}.Value"/>).</returns>
     IStateFuture<TValue?> AsyncGet(TKey key);
 
     /// <summary>
@@ -142,7 +142,7 @@ public interface IMapState<TKey, TValue> : IState
     /// </summary>
     /// <param name="key">The key of the mapping.</param>
     /// <returns>The value of the mapping with the given key, or <c>null</c> if no mapping for the
-    /// given key exists.</returns>
+    /// given key exists (see the PORT NOTE on <see cref="IValueState{T}.Value"/>).</returns>
     TValue? Get(TKey key);
 
     /// <summary>

@@ -44,7 +44,7 @@ public interface IAppendingState<TIn, TOut> : IState
     /// <c>null</c>.</para>
     /// </summary>
     /// <returns>The operator state value corresponding to the current input or <c>null</c> if the
-    /// state is empty.</returns>
+    /// state is empty (see the PORT NOTE on <see cref="IValueState{T}.Value"/>).</returns>
     /// <exception cref="Exception">Thrown if the system cannot access the state.</exception>
     TOut? Get();
 
