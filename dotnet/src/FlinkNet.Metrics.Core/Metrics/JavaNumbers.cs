@@ -16,6 +16,8 @@
  * limitations under the License.
  */
 
+using System.Collections;
+using System.Globalization;
 using System.Numerics;
 
 namespace FlinkNet.Metrics;
@@ -23,7 +25,7 @@ namespace FlinkNet.Metrics;
 /// <summary>
 /// The conversions of Java's <c>Number.intValue()</c> and <c>Number.longValue()</c> for CLR
 /// numbers. They differ from <see cref="IConvertible"/>, which rounds floating values and throws
-/// on overflow.
+/// on overflow. Also the strings of Java's <c>toString()</c>.
 /// </summary>
 internal static class JavaNumbers
 {
@@ -82,4 +84,42 @@ internal static class JavaNumbers
 
     private static long LowOrder64Bits(BigInteger value) =>
         unchecked((long)(ulong)(value & ulong.MaxValue));
+
+    /// <summary>Java's <c>toString()</c> for the values of a configuration: numbers, bools, strings, and
+    /// lists and maps of them.</summary>
+    public static string ToString(object? value) => value switch
+    {
+        string s => s,
+        bool b => b ? "true" : "false",
+        float f => ToString(f, f.ToString("R", CultureInfo.InvariantCulture)),
+        double d => ToString(d, d.ToString("R", CultureInfo.InvariantCulture)),
+        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+        IDictionary map => "{" + string.Join(
+            ", ",
+            map.Keys.Cast<object>().Select(key => ToString(key) + "=" + ToString(map[key]))) + "}",
+        IEnumerable list => "[" + string.Join(", ", list.Cast<object?>().Select(ToString)) + "]",
+        _ => value?.ToString() ?? "null",
+    };
+
+    // .NET prints the same digits as Java (except for a few numbers below 10^-321), but in another layout.
+    // Java's has at least one digit after the point, and an exponent if the number is below 10^-3 or not
+    // below 10^7.
+    private static string ToString(double value, string digits)
+    {
+        double magnitude = Math.Abs(value);
+        if (!double.IsFinite(value) || magnitude == 0 || magnitude is >= 1e-3 and < 1e7)
+        {
+            return !double.IsFinite(value) || digits.Contains('.') ? digits : digits + ".0";
+        }
+
+        string[] parts = digits.TrimStart('-').Split('E');
+        int point = parts[0].Contains('.') ? parts[0].IndexOf('.') : parts[0].Length;
+        string all = parts[0].Replace(".", "");
+        string significant = all.TrimStart('0');
+        int exponent = point - 1 - (all.Length - significant.Length)
+            + (parts.Length > 1 ? int.Parse(parts[1], CultureInfo.InvariantCulture) : 0);
+        significant = significant.TrimEnd('0').PadRight(2, '0');
+        return (value < 0 ? "-" : "") + significant[0] + "." + significant[1..] + "E"
+            + exponent.ToString(CultureInfo.InvariantCulture);
+    }
 }
