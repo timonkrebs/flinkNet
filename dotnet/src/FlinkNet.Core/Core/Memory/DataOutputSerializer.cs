@@ -372,12 +372,14 @@ public class DataOutputSerializer : IDataOutputView, IMemorySegmentWritable
         _position += numBytes;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>PORT NOTE: like the other methods, this one lets the buffer grow. In Java, it throws an
+    /// <c>EOFException</c>, so copying a serialized array fails if the buffer is too small.</remarks>
     public void Write(IDataInputView source, int numBytes)
     {
-        if (_buffer.Length - _position < numBytes)
+        if (_position > _buffer.Length - numBytes)
         {
-            throw new EndOfStreamException(
-                "Could not write " + numBytes + " bytes. Buffer overflow.");
+            Resize(numBytes);
         }
 
         source.ReadFully(_buffer, _position, numBytes);

@@ -33,8 +33,8 @@ namespace FlinkNet.Api.TypeUtils.Runtime;
 /// Java, they access the field directly, and do not call a getter or setter.</para>
 /// </summary>
 /// <typeparam name="T">The type of the POJO.</typeparam>
-/// <typeparam name="TValue">The type to read and write. It can differ from the type of the field,
-/// for example <c>int</c> for a field of type <c>int?</c>.</typeparam>
+/// <typeparam name="TValue">The type to read and write. It can differ from the type of the field, see
+/// <see cref="TypeConversion"/>.</typeparam>
 internal sealed class PojoFieldAccessor<T, TValue>
     where T : class
 {
@@ -54,7 +54,7 @@ internal sealed class PojoFieldAccessor<T, TValue>
     private PojoFieldAccessor(FieldInfo field)
     {
         // the type of the field can have changed since the serializer was written
-        if (!field.FieldType.IsAssignableFrom(typeof(TValue)))
+        if (!TypeConversion.IsAssignable(field.FieldType, typeof(TValue)))
         {
             throw new ArgumentException(
                 $"The field '{PojoFieldUtils.GetName(field)}' of {field.DeclaringType} is of type"
@@ -66,9 +66,11 @@ internal sealed class PojoFieldAccessor<T, TValue>
         MemberExpression member = Expression.Field(pojo, field);
 
         _get = Expression.Lambda<Func<T, TValue?>>(
-            Expression.Convert(member, typeof(TValue)), pojo).Compile();
+            TypeConversion.Convert(member, typeof(TValue)), pojo).Compile();
         _set = Expression.Lambda<Action<T, TValue?>>(
-            CreateAssignment(member, Expression.Convert(value, field.FieldType)), pojo, value).Compile();
+            CreateAssignment(member, TypeConversion.Convert(value, field.FieldType)),
+            pojo,
+            value).Compile();
         if (PojoFieldUtils.CanBeNull(field.FieldType))
         {
             ConstantExpression nullValue = Expression.Constant(null, field.FieldType);

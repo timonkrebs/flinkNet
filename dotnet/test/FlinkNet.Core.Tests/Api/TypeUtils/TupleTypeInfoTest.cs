@@ -143,11 +143,35 @@ public class TupleTypeInfoTest : TypeInformationTestBase
             "The field at position 0 is of type System.Int64, but its type information is for "
                 + "System.Int32.",
             () => new TupleTypeInfo<Tuple1<long>>(BasicTypeInfo.IntTypeInfo));
+        AssertMismatch(
+            $"The field at position 0 is of type {typeof(List<int>)}, but its type information is for "
+                + $"{typeof(ISet<int>)}.",
+            () => new TupleTypeInfo<Tuple1<List<int>>>(new SetTypeInfo<int>()));
         Assert.Throws<ArgumentNullException>(
             () => new TupleTypeInfo<Tuple2<int, string>>(BasicTypeInfo.IntTypeInfo, null!));
 
         static void AssertMismatch(string message, Func<object> createTypeInfo) =>
             Assert.Equal(message, Assert.Throws<ArgumentException>(createTypeInfo).Message);
+    }
+
+    /// <summary>The type information of a list is for <c>IList&lt;T&gt;</c>, as <c>List</c> is an interface
+    /// in Java. A field does not have to be of this type.</summary>
+    [Fact]
+    public void TestTypeInformationOfInterfaces()
+    {
+        var info = new TupleTypeInfo<Tuple3<List<int>, IReadOnlyDictionary<int, string>, HashSet<int>>>(
+            new ListTypeInfo<int>(), new MapTypeInfo<int, string>(), new SetTypeInfo<int>());
+        TypeSerializer<Tuple3<List<int>, IReadOnlyDictionary<int, string>, HashSet<int>>> serializer =
+            info.CreateSerializer(_config.SerializerConfig);
+
+        var output = new DataOutputSerializer(64);
+        serializer.Serialize(new([1], new Dictionary<int, string> { [2] = "a" }, [3]), output);
+        Tuple3<List<int>, IReadOnlyDictionary<int, string>, HashSet<int>> copy =
+            serializer.Deserialize(new DataInputDeserializer(output.GetCopyOfBuffer()));
+
+        Assert.Equal([1], copy.F0!);
+        Assert.Equal("a", Assert.Single(copy.F1!).Value);
+        Assert.Equal([3], copy.F2!);
     }
 
     [Fact]

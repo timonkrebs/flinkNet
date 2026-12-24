@@ -65,14 +65,16 @@ public sealed class GenericArraySerializer<C> : TypeSerializer<C?[]>
 
     public override C?[] Copy(C?[] from)
     {
+        ArgumentNullException.ThrowIfNull(from);
         TypeSerializer<C> serializer = _componentSerializer;
 
+        var copy = new C?[from.Length];
         if (serializer.IsImmutableType)
         {
-            return (C?[])from.Clone();
+            Array.Copy(from, copy, from.Length);
+            return copy;
         }
 
-        var copy = new C?[from.Length];
         for (int i = 0; i < copy.Length; i++)
         {
             C? val = from[i];
@@ -90,6 +92,7 @@ public sealed class GenericArraySerializer<C> : TypeSerializer<C?[]>
 
     public override void Serialize(C?[] record, IDataOutputView target)
     {
+        ArgumentNullException.ThrowIfNull(record);
         target.WriteInt(record.Length);
         foreach (C? val in record)
         {

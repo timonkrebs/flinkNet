@@ -23,6 +23,7 @@ using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Tuples;
 using FlinkNet.Api.TypeUtils;
 using FlinkNet.Core.Memory;
+using FlinkNet.Tests.Api.Common.TypeUtils;
 using FlinkNet.Types;
 using Xunit;
 using Tuple = FlinkNet.Api.Tuples.Tuple;
@@ -152,6 +153,28 @@ public class TypeExtractorTest
     }
 
     [Fact]
+    public void TestEnumType()
+    {
+        AssertTypeInfo(new EnumTypeInfo<MyEnum>());
+        AssertTypeInfo(new TupleTypeInfo<Tuple2<MyEnum, MyEnum?>>(
+            new EnumTypeInfo<MyEnum>(), new EnumTypeInfo<MyEnum>()));
+        Assert.Equal(new EnumTypeInfo<MyEnum>(), TypeExtractor.GetForObject(MyEnum.One));
+    }
+
+    [Fact]
+    public void TestEnumAsKey()
+    {
+        var typeInfo = Assert.IsType<TupleTypeInfo<Tuple2<MyEnum?, int>>>(
+            TypeInformation.Of<Tuple2<MyEnum?, int>>());
+        TypeComparator<Tuple2<MyEnum?, int>> comparator =
+            typeInfo.CreateComparator([0], [true], 0, new ExecutionConfig());
+
+        Assert.True(comparator.Compare(new(MyEnum.One, 2), new(MyEnum.Two, 1)) < 0);
+        Assert.Equal(0, comparator.Compare(new(MyEnum.Two, 2), new(MyEnum.Two, 1)));
+        Assert.Throws<NullKeyFieldException>(() => comparator.Hash(new(null, 1)));
+    }
+
+    [Fact]
     public void TestGenericsNotInSuperclass() =>
         AssertTypeInfo(
             new TupleTypeInfo<LongKeyValue<string>>(
@@ -243,8 +266,232 @@ public class TypeExtractorTest
         Assert.Equal(expected, TypeExtractor.GetForObject(new Tuple2<int?, string>()));
         AssertUnsupported(
             typeof(int?),
-            $"type '{typeof(int?)}': Only a field of a tuple or a POJO can be nullable. Use 'System.Int32'"
+            $"type '{typeof(int?)}': Only fields and elements can be nullable. Use 'System.Int32'"
                 + " instead.");
+    }
+
+    // --------------------------------------------------------------------------------------------
+    //  Arrays
+    // --------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void TestBasicArray()
+    {
+        AssertTypeInfo(BasicArrayTypeInfo.StringArrayTypeInfo);
+        AssertTypeInfo(BasicArrayTypeInfo.BooleanArrayTypeInfo);
+        AssertTypeInfo(BasicArrayTypeInfo.ByteArrayTypeInfo);
+        AssertTypeInfo(BasicArrayTypeInfo.ShortArrayTypeInfo);
+        AssertTypeInfo(BasicArrayTypeInfo.IntArrayTypeInfo);
+        AssertTypeInfo(BasicArrayTypeInfo.LongArrayTypeInfo);
+        AssertTypeInfo(BasicArrayTypeInfo.FloatArrayTypeInfo);
+        AssertTypeInfo(BasicArrayTypeInfo.DoubleArrayTypeInfo);
+        AssertTypeInfo(BasicArrayTypeInfo.CharArrayTypeInfo);
+    }
+
+    [Fact]
+    public void TestCustomArray()
+    {
+        var info = Assert.IsType<ObjectArrayTypeInfo<CustomType[], CustomType>>(
+            TypeInformation.Of<CustomType[]>());
+
+        Assert.IsType<PojoTypeInfo<CustomType>>(info.ComponentInfo);
+    }
+
+    [Fact]
+    public void TestTupleArray()
+    {
+        AssertTypeInfo(ObjectArrayTypeInfo.GetInfoFor(
+            new TupleTypeInfo<Tuple2<string, string>>(
+                BasicTypeInfo.StringTypeInfo, BasicTypeInfo.StringTypeInfo)));
+        AssertTypeInfo(ObjectArrayTypeInfo.GetInfoFor(
+            new TupleTypeInfo<LongKeyValue<bool>>(
+                BasicTypeInfo.LongTypeInfo, BasicTypeInfo.BooleanTypeInfo)));
+    }
+
+    [Fact]
+    public void TestEnumArray() => AssertTypeInfo(ObjectArrayTypeInfo.GetInfoFor(new EnumTypeInfo<MyEnum>()));
+
+    [Fact]
+    public void TestTupleWithPrimitiveArray()
+    {
+        AssertTypeInfo(
+            new TupleTypeInfo<Tuple9<
+                int[], double[], long[], sbyte[], char[], float[], short[], bool[], string[]>>(
+                PrimitiveArrayTypeInfo.IntPrimitiveArrayTypeInfo,
+                PrimitiveArrayTypeInfo.DoublePrimitiveArrayTypeInfo,
+                PrimitiveArrayTypeInfo.LongPrimitiveArrayTypeInfo,
+                PrimitiveArrayTypeInfo.SBytePrimitiveArrayTypeInfo,
+                PrimitiveArrayTypeInfo.CharPrimitiveArrayTypeInfo,
+                PrimitiveArrayTypeInfo.FloatPrimitiveArrayTypeInfo,
+                PrimitiveArrayTypeInfo.ShortPrimitiveArrayTypeInfo,
+                PrimitiveArrayTypeInfo.BooleanPrimitiveArrayTypeInfo,
+                BasicArrayTypeInfo.StringArrayTypeInfo));
+        AssertTypeInfo(PrimitiveArrayTypeInfo.BytePrimitiveArrayTypeInfo);
+    }
+
+    [Fact]
+    public void TestMultiDimensionalArray()
+    {
+        Assert.Equal(
+            "ObjectArrayTypeInfo<ObjectArrayTypeInfo<Tuple2<Int32, Double>>>",
+            TypeInformation.Of<Tuple2<int, double>[][]>().ToString());
+        Assert.Equal(
+            "ObjectArrayTypeInfo<ObjectArrayTypeInfo<Int32[]>>", TypeInformation.Of<int[][][]>().ToString());
+        Assert.Equal(
+            "ObjectArrayTypeInfo<ObjectArrayTypeInfo<BasicArrayTypeInfo<Int32>>>",
+            TypeInformation.Of<int?[][][]>().ToString());
+        Assert.Equal(
+            $"ObjectArrayTypeInfo<ObjectArrayTypeInfo<{TypeInformation.Of<CustomType>()}>>",
+            TypeInformation.Of<CustomType[][]>().ToString());
+    }
+
+    /// <summary>Arrays of basic types are not the only ones whose elements can be nullable.</summary>
+    [Fact]
+    public void TestArrayWithNullableElements()
+    {
+        TypeInformation<MyEnum?[]> info = TypeInformation.Of<MyEnum?[]>();
+        Assert.Equal($"ObjectArrayTypeInfo<{new EnumTypeInfo<MyEnum>()}>", info.ToString());
+        Assert.Equal(info, TypeInformation.Of<MyEnum?[]>());
+        Assert.Equal(info.GetHashCode(), TypeInformation.Of<MyEnum?[]>().GetHashCode());
+        Assert.False(info.Equals(TypeInformation.Of<MyEnum[]>()));
+
+        TypeSerializer<MyEnum?[]> serializer = info.CreateSerializer(new ExecutionConfig().SerializerConfig);
+        MyEnum?[] array = [MyEnum.Two, null, MyEnum.One];
+        byte[] data = SerializerTestUtils.Write(serializer, array);
+
+        Assert.Equal("000000030100000001000100000000", Convert.ToHexString(data));
+        Assert.Equal(array, SerializerTestUtils.Read(serializer, data));
+        Assert.Equal(array, serializer.Copy(array));
+        Assert.Equal(
+            serializer, SerializerTestUtils.WriteAndReadSnapshot(serializer).RestoreSerializer());
+    }
+
+    // --------------------------------------------------------------------------------------------
+    //  Collections
+    // --------------------------------------------------------------------------------------------
+
+    /// <summary>Java uses Kryo for a class such as <c>LinkedList</c>, for raw types, and for lists of type
+    /// variables.</summary>
+    [Fact]
+    public void TestCollectionTypes()
+    {
+        TypeInformation<PojoWithCollections<int>> typeInfo =
+            TypeInformation.Of<PojoWithCollections<int>>();
+
+        AssertCollectionTypes(typeInfo);
+        AssertCollectionTypes(TypeExtractor.GetForObject(new PojoWithCollections<int>()));
+
+        static void AssertCollectionTypes(TypeInformation typeInfo)
+        {
+            var pojoType = Assert.IsType<PojoTypeInfo<PojoWithCollections<int>>>(typeInfo);
+            Assert.Equal(
+                [
+                    ("CollectionVal", new NullableListTypeInfo<string>()),
+                    ("GenericListVal", new NullableListTypeInfo<int>()),
+                    ("ListVal", new NullableListTypeInfo<string>()),
+                    ("MapVal", new NullableMapTypeInfo<string, int>()),
+                    ("SetVal", new NullableSetTypeInfo<string>()),
+                ],
+                Enumerable.Range(0, pojoType.Arity)
+                    .Select(pojoType.GetPojoFieldAt)
+                    .Select(field => (field.Name, field.TypeInformation)));
+        }
+
+        AssertUnsupported(
+            typeof(LinkedList<string>), $"type '{typeof(LinkedList<string>)}': Only basic types");
+        AssertUnsupported(
+            typeof(System.Collections.IList), "type 'System.Collections.IList': Only basic types");
+        AssertUnsupported(
+            typeof(Tuple1<System.Collections.ArrayList>), "type 'System.Collections.ArrayList' of field F0");
+    }
+
+    /// <summary>The type information of the interfaces is that of Java. The other types have the same, but
+    /// for their own type.</summary>
+    [Fact]
+    public void TestDeclaredTypesOfCollections()
+    {
+        AssertTypeInfo(new NullableListTypeInfo<int?>());
+        AssertTypeInfo(new NullableMapTypeInfo<string, int?>());
+        AssertTypeInfo(new NullableSetTypeInfo<int?>());
+
+        AssertConverted<List<int>>(new NullableListTypeInfo<int>());
+        AssertConverted<IReadOnlyList<int>>(new NullableListTypeInfo<int>());
+        AssertConverted<ICollection<int>>(new NullableListTypeInfo<int>());
+        AssertConverted<IReadOnlyCollection<int>>(new NullableListTypeInfo<int>());
+        AssertConverted<IEnumerable<int>>(new NullableListTypeInfo<int>());
+        AssertConverted<Dictionary<int, long>>(new NullableMapTypeInfo<int, long>());
+        AssertConverted<IReadOnlyDictionary<int, long>>(new NullableMapTypeInfo<int, long>());
+        AssertConverted<HashSet<int>>(new NullableSetTypeInfo<int>());
+        AssertConverted<IReadOnlySet<int>>(new NullableSetTypeInfo<int>());
+
+        static void AssertConverted<T>(TypeInformation expected)
+        {
+            TypeInformation<T> typeInfo = TypeInformation.Of<T>();
+            Assert.Equal(expected, typeInfo.WithoutConversion);
+            Assert.Equal(expected.ToString(), typeInfo.ToString());
+            Assert.Equal(typeof(T), typeInfo.TypeClass);
+            Assert.Equal((0, 1), (typeInfo.Arity, typeInfo.TotalFields));
+            Assert.False(typeInfo.IsKeyType);
+            Assert.Equal(typeInfo, TypeInformation.Of<T>());
+            Assert.Equal(typeInfo.GetHashCode(), TypeInformation.Of<T>().GetHashCode());
+            Assert.False(typeInfo.Equals(expected));
+            Assert.False(expected.Equals(typeInfo));
+        }
+    }
+
+    [Fact]
+    public void TestNestedCollections()
+    {
+        Assert.Equal(
+            "NullableMap<String, NullableList<NullableSet<Int32>>>",
+            TypeInformation.Of<Dictionary<string, List<HashSet<int?>>>>().ToString());
+        Assert.Equal(
+            "NullableList<ObjectArrayTypeInfo<NullableList<Tuple2<String, NullableList<Int32[]>>>>>",
+            TypeInformation.Of<List<List<Tuple2<string, IList<int[]>>>[]>>().ToString());
+        AssertTypeInfo(
+            new NullableListTypeInfo<CustomType>(
+                Assert.IsType<PojoTypeInfo<CustomType>>(TypeInformation.Of<CustomType>())));
+        AssertTypeInfo(
+            new TupleTypeInfo<Tuple2<List<int>, IReadOnlySet<MyEnum>>>(
+                new NullableListTypeInfo<int>(), new NullableSetTypeInfo<MyEnum>()));
+    }
+
+    /// <summary>The classes that a field gets are those that serializers create, whatever the original
+    /// class was.</summary>
+    [Fact]
+    public void TestSerializerOfCollections()
+    {
+        TypeSerializer<PojoWithCollections<int>> serializer = TypeInformation.Of<PojoWithCollections<int>>()
+            .CreateSerializer(new ExecutionConfig().SerializerConfig);
+        var pojo = new PojoWithCollections<int>
+        {
+            MapVal = new() { ["a"] = 1 },
+            ListVal = ["b", null],
+            CollectionVal = new SortedSet<string> { "d", "c" },
+            SetVal = new SortedSet<string> { "f", "e" },
+        };
+
+        PojoWithCollections<int> copy =
+            SerializerTestUtils.Read(serializer, SerializerTestUtils.Write(serializer, pojo));
+
+        Assert.Equal(1, Assert.Single(copy.MapVal!).Value);
+        Assert.Equal(["b", null], copy.ListVal);
+        Assert.Equal(["c", "d"], Assert.IsType<List<string>>(copy.CollectionVal));
+        Assert.True(Assert.IsType<HashSet<string>>(copy.SetVal).SetEquals(["e", "f"]));
+        Assert.Null(copy.GenericListVal);
+    }
+
+    /// <summary>As in Java, collections cannot be keys.</summary>
+    [Fact]
+    public void TestCollectionAsKey()
+    {
+        var typeInfo = Assert.IsType<TupleTypeInfo<Tuple2<List<int>, int>>>(
+            TypeInformation.Of<Tuple2<List<int>, int>>());
+
+        Assert.Equal(2, typeInfo.TotalFields);
+        Assert.NotNull(typeInfo.CreateComparator([1], [true], 0, new ExecutionConfig()));
+        Assert.Throws<ArgumentException>(
+            () => typeInfo.CreateComparator([0], [true], 0, new ExecutionConfig()));
     }
 
     /// <summary>The extracted type information can create serializers and comparators, also for
@@ -283,27 +530,61 @@ public class TypeExtractorTest
     {
         Type[] types =
         [
-            typeof(object), typeof(ITestable), typeof(StructType), typeof(int[]), typeof(DayOfWeek),
-            typeof(List<int>), typeof(DateTime), typeof(byte), typeof((int, int)), typeof(Uri),
+            typeof(object), typeof(ITestable), typeof(StructType), typeof(Enum), typeof(Array),
+            typeof(Queue<int>), typeof(DateTime), typeof(byte), typeof((int, int)), typeof(Uri),
             typeof(Action), typeof(System.Text.StringBuilder), typeof(int).MakePointerType(),
-            typeof(TypeExtractorTest[]),
         ];
         foreach (Type type in types)
         {
             AssertUnsupported(
                 type,
-                $"type '{type}': Only basic types such as int and string, IValue types, tuples such as"
-                    + " Tuple2, POJOs, which are public classes or records, and types with a TypeInfoFactory"
-                    + " are supported.");
+                $"type '{type}': Only basic types such as int and string, enums, IValue types, tuples such"
+                    + " as Tuple2, POJOs, which are public classes or records, arrays, List, Dictionary,"
+                    + " HashSet and their interfaces, and types with a TypeInfoFactory are supported.");
         }
     }
 
     [Fact]
-    public void TestUnsupportedTypeOfNestedField() =>
+    public void TestUnsupportedTypeOfNestedField()
+    {
         AssertUnsupported(
             typeof(Tuple2<int, Tuple2<Tuple1<object>, int>>),
             $"type '{typeof(object)}' of field F1.F0.F0 in"
                 + $" '{typeof(Tuple2<int, Tuple2<Tuple1<object>, int>>)}': ");
+        AssertUnsupported(
+            typeof(Tuple2<int, Tuple1<object>[][]>),
+            $"type '{typeof(object)}' of field F1.F0 in '{typeof(Tuple2<int, Tuple1<object>[][]>)}': ");
+    }
+
+    [Fact]
+    public void TestUnsupportedArrays()
+    {
+        AssertUnsupported(
+            typeof(DateTime[]), $"type '{typeof(DateTime)}' in '{typeof(DateTime[])}': Only basic types");
+        AssertUnsupported(
+            typeof(DateTime?[]), $"type '{typeof(DateTime)}' in '{typeof(DateTime?[])}': Only basic types");
+        // the runtime treats a uint[] as an int[]
+        AssertUnsupported(typeof(uint[]), $"type '{typeof(uint)}' in '{typeof(uint[])}': Only basic types");
+        AssertUnsupported(
+            typeof(Tuple1<int[,]>),
+            $"type '{typeof(int[,])}' of field F0 in '{typeof(Tuple1<int[,]>)}': Use an array of arrays such"
+                + " as int[][] instead of a multidimensional array.");
+    }
+
+    [Fact]
+    public void TestUnsupportedElementsOfCollections()
+    {
+        AssertUnsupported(
+            typeof(List<DateTime>),
+            $"type '{typeof(DateTime)}' in '{typeof(List<DateTime>)}': Only basic types");
+        AssertUnsupported(
+            typeof(Tuple1<Dictionary<string, HashSet<DateTime?>>>),
+            $"type '{typeof(DateTime)}' of field F0 in"
+                + $" '{typeof(Tuple1<Dictionary<string, HashSet<DateTime?>>>)}': Only basic types");
+        AssertUnsupported(
+            typeof(IDictionary<Uri, string>),
+            $"type '{typeof(Uri)}' in '{typeof(IDictionary<Uri, string>)}': Only basic types");
+    }
 
     /// <summary>Java already fails with a <c>StackOverflowError</c>, which would end the process in
     /// .NET.</summary>
@@ -319,6 +600,34 @@ public class TypeExtractorTest
         AssertUnsupported(
             typeof(Parent),
             $"type '{typeof(Parent)}' of field F0.F0 in '{typeof(Parent)}': The type contains itself.");
+        AssertUnsupported(
+            typeof(NodeWithArray),
+            $"type '{typeof(NodeWithArray)}' of field Children in '{typeof(NodeWithArray)}': The type"
+                + " contains itself.");
+        AssertUnsupported(
+            typeof(NodeWithList),
+            $"type '{typeof(NodeWithList)}' of field Children in '{typeof(NodeWithList)}': The type"
+                + " contains itself.");
+    }
+
+    /// <summary>The type arguments of a class can lead to ever larger types. Java uses Kryo for each class
+    /// that contains itself, even with other type arguments.</summary>
+    [Fact]
+    public void TestGrowingTypes()
+    {
+        AssertUnsupported(
+            typeof(Growing<int>),
+            $" of field Next.Next.Next.Next.Next.Next in '{typeof(Growing<int>)}': The type contains itself"
+                + " with larger and larger type arguments.");
+        AssertUnsupported(typeof(Tuple1<Growing<string>[]>), "with larger and larger type arguments.");
+        AssertUnsupported(typeof(GrowingFirst<int>), "with larger and larger type arguments.");
+        AssertUnsupported(typeof(GrowingArray<int>), "with larger and larger type arguments.");
+        AssertUnsupported(typeof(GrowingList<int>), "with larger and larger type arguments.");
+
+        // these types get smaller again
+        Assert.IsType<PojoTypeInfo<Box<Box<Box<Box<Box<Box<Box<Box<int>>>>>>>>>>(
+            TypeInformation.Of<Box<Box<Box<Box<Box<Box<Box<Box<int>>>>>>>>>());
+        Assert.IsType<PojoTypeInfo<Box<Boxes>>>(TypeInformation.Of<Box<Boxes>>());
     }
 
     /// <summary>Java creates the type information, but its serializer cannot create objects.</summary>
@@ -386,6 +695,12 @@ public class TypeExtractorTest
         public int MyField2;
     }
 
+    private enum MyEnum
+    {
+        One,
+        Two,
+    }
+
     private class LongKeyValue<V> : Tuple2<long, V>;
 
     private class ChainedOne<X, Y> : Tuple3<X, long, Y>;
@@ -448,6 +763,59 @@ public class TypeExtractorTest
     }
 
     private sealed class Node : Tuple2<int, Node>;
+
+    public class NodeWithArray
+    {
+        public NodeWithArray[]? Children;
+    }
+
+    public class NodeWithList
+    {
+        public List<NodeWithList>? Children;
+    }
+
+    public class PojoWithCollections<T>
+    {
+        public Dictionary<string, int>? MapVal;
+        public List<string?>? ListVal;
+        public ICollection<string>? CollectionVal;
+        public ISet<string>? SetVal;
+        public List<T>? GenericListVal;
+    }
+
+    public class Growing<T>
+    {
+        public Growing<Tuple1<T>>? Next;
+        public T? Value;
+    }
+
+    /// <summary>The number of values doubles each time.</summary>
+    public class GrowingFirst<T>
+    {
+        public T? Value;
+        public GrowingFirst<Tuple2<T, T>>? Next;
+    }
+
+    public class GrowingArray<T>
+    {
+        public GrowingArray<T[]>? Next;
+    }
+
+    public class GrowingList<T>
+    {
+        public GrowingList<List<T>>? Next;
+    }
+
+    public class Box<T>
+    {
+        public T? Value;
+    }
+
+    public class Boxes
+    {
+        public Box<Tuple1<int>>? First;
+        public Box<Tuple1<Tuple1<Box<int>>>>? Second;
+    }
 
     private sealed class Parent : Tuple1<Child>;
 

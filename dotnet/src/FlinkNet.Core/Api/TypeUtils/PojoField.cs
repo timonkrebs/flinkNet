@@ -41,7 +41,7 @@ public sealed class PojoField
         // the FieldInfo that a subclass returns is not equal to that of the declaring class
         Field = FieldInfo.GetFieldFromHandle(field.FieldHandle, field.DeclaringType!.TypeHandle);
         Name = PojoFieldUtils.GetName(field);
-        TypeInformation = typeInformation;
+        TypeInformation = typeInformation.WithoutConversion;
     }
 
     public FieldInfo Field { get; }

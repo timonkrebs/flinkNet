@@ -34,8 +34,8 @@ namespace FlinkNet.Tests.Api.TypeUtils;
 /// <para>Pojo is a class with a parameterless constructor whose fields are all public, or hold the value
 /// of a property with a public getter and setter. Everything else is an error.</para>
 ///
-/// <para>PORT NOTE: the fields of Java's test classes also have types that are not ported yet, such as
-/// arrays and collections. The tests that determine the type from a function do not apply here.</para>
+/// <para>PORT NOTE: the fields of Java's test classes also have types that are not supported here, such as
+/// <c>Object</c>. The tests that determine the type from a function do not apply here.</para>
 /// </summary>
 public class PojoTypeExtractionTest
 {
@@ -65,28 +65,29 @@ public class PojoTypeExtractionTest
     {
         Assert.False(typeInfo.IsBasicType);
         Assert.False(typeInfo.IsTupleType);
-        Assert.Equal(8, typeInfo.TotalFields);
+        Assert.Equal(9, typeInfo.TotalFields);
         Assert.Equal(2, typeInfo.Arity);
         Assert.Equal(typeof(WC), typeInfo.TypeClass);
         var pojoType = Assert.IsType<PojoTypeInfo<WC>>(typeInfo);
 
         (string Field, int[] Positions)[] expectedPositions =
         [
-            ("Count", [7]),
-            ("Complex.Date", [0]),
-            ("Complex.SomeFloat", [1]),
-            ("Complex.SomeNumberWithÜnicödeNäme", [2]),
-            ("Complex.ValueType", [3]),
-            ("Complex.Word.f0", [4]),
-            ("Complex.Word.f1", [5]),
-            ("Complex.Word.f2", [6]),
-            ("Complex.Word", [4, 5, 6]),
-            ("Complex.Word.*", [4, 5, 6]),
-            ("Complex.Word._", [4, 5, 6]),
-            ("Complex", [0, 1, 2, 3, 4, 5, 6]),
-            ("Complex.*", [0, 1, 2, 3, 4, 5, 6]),
-            ("*", [0, 1, 2, 3, 4, 5, 6, 7]),
-            ("_", [0, 1, 2, 3, 4, 5, 6, 7]),
+            ("Count", [8]),
+            ("Complex.Collection", [0]),
+            ("Complex.Date", [1]),
+            ("Complex.SomeFloat", [2]),
+            ("Complex.SomeNumberWithÜnicödeNäme", [3]),
+            ("Complex.ValueType", [4]),
+            ("Complex.Word.f0", [5]),
+            ("Complex.Word.f1", [6]),
+            ("Complex.Word.f2", [7]),
+            ("Complex.Word", [5, 6, 7]),
+            ("Complex.Word.*", [5, 6, 7]),
+            ("Complex.Word._", [5, 6, 7]),
+            ("Complex", [0, 1, 2, 3, 4, 5, 6, 7]),
+            ("Complex.*", [0, 1, 2, 3, 4, 5, 6, 7]),
+            ("*", [0, 1, 2, 3, 4, 5, 6, 7, 8]),
+            ("_", [0, 1, 2, 3, 4, 5, 6, 7, 8]),
         ];
         foreach ((string field, int[] positions) in expectedPositions)
         {
@@ -94,14 +95,15 @@ public class PojoTypeExtractionTest
         }
         Assert.Equal(
             [
-                typeof(string), typeof(float), typeof(int), typeof(MyValue), typeof(long), typeof(long),
-                typeof(string), typeof(int),
+                typeof(IList<string>), typeof(string), typeof(float), typeof(int), typeof(MyValue),
+                typeof(long), typeof(long), typeof(string), typeof(int),
             ],
             pojoType.GetFlatFields("*").Select(flatField => flatField.Type.TypeClass));
 
         Assert.IsType<PojoTypeInfo<ComplexNestedClass>>(pojoType.GetTypeAt(0));
         Assert.Equal(BasicTypeInfo.IntTypeInfo, pojoType.GetTypeAt(1));
         AssertFields<ComplexNestedClass>(
+            ("Collection", new NullableListTypeInfo<string>()),
             ("Date", BasicTypeInfo.StringTypeInfo),
             ("SomeFloat", BasicTypeInfo.FloatTypeInfo),
             ("SomeNumberWithÜnicödeNäme", BasicTypeInfo.IntTypeInfo),
@@ -113,12 +115,13 @@ public class PojoTypeExtractionTest
     public void TestPojoAllPublic()
     {
         AssertFields<AllPublic>(
+            ("Collection", new NullableListTypeInfo<string>()),
             ("Date", BasicTypeInfo.StringTypeInfo),
-            ("FancyId", ValueTypeInfo.IntValueTypeInfo),
-            ("FancyTuple", TypeInformation.Of<Tuple1<string>>()),
+            ("FancyArray", BasicArrayTypeInfo.StringArrayTypeInfo),
+            ("FancyIds", new NullableSetTypeInfo<int>()),
             ("SomeFloat", BasicTypeInfo.FloatTypeInfo),
             ("SomeNumberWithÜnicödeNäme", BasicTypeInfo.IntTypeInfo),
-            ("SomethingFancy", TypeInformation.Of<BeanStylePojo>()),
+            ("SomethingFancy", new NullableListTypeInfo<string>()),
             ("ValueType", new ValueTypeInfo<MyValue>()),
             ("Word", TypeInformation.Of<Tuple3<long, long, string>>()));
         Assert.Equal(TypeInformation.Of<AllPublic>(), TypeExtractor.GetForObject(new AllPublic()));
@@ -210,6 +213,14 @@ public class PojoTypeExtractionTest
             ));
         AssertFields<PojoWithParameterizedFields2<sbyte>>(
             ("Field", TypeInformation.Of<PojoWithGenerics<sbyte, sbyte>>()));
+        AssertFields<PojoWithParameterizedFields3<int>>(
+            ("Field", PrimitiveArrayTypeInfo.IntPrimitiveArrayTypeInfo));
+        AssertFields<PojoWithParameterizedFields4<int>>(
+            (
+                "Field",
+                ObjectArrayTypeInfo.GetInfoFor(
+                    new TupleTypeInfo<Tuple1<int>>(BasicTypeInfo.IntTypeInfo))
+            ));
     }
 
     /// <summary>A generic type can contain itself with other type arguments.</summary>
@@ -302,6 +313,24 @@ public class PojoTypeExtractionTest
     }
 
     [Fact]
+    public void TestPojoWithGenericFields() =>
+        AssertFields<PojoWithGenericFields>(
+            ("Favorited", BasicTypeInfo.BooleanTypeInfo),
+            ("Users", new NullableListTypeInfo<string>()));
+
+    /// <summary>The classes of .NET keep their data in fields that a subclass cannot change.</summary>
+    [Fact]
+    public void TestSubclassesOfSystemClasses()
+    {
+        AssertNoPojo<FancyCollectionSubtype<int>>(
+            $"its base class '{typeof(HashSet<int>)}' keeps data in private fields.");
+        AssertNoPojo<CustomException>("its base class 'System.Exception' keeps data in private fields.");
+
+        // this base class has no fields
+        AssertFields<CustomEventArgs>(("Id", BasicTypeInfo.IntTypeInfo));
+    }
+
+    [Fact]
     public void TestIncorrectPojos()
     {
         AssertNoPojo<IncorrectPojo>(
@@ -346,8 +375,8 @@ public class PojoTypeExtractionTest
     public void TestUnsupportedTypeOfField()
     {
         AssertUnsupported(
-            typeof(PojoWithGenericFields),
-            $"type '{typeof(List<string>)}' of field Users in '{typeof(PojoWithGenericFields)}':"
+            typeof(PojoWithParameterizedFields3<object>),
+            $"type '{typeof(object)}' of field Field in '{typeof(PojoWithParameterizedFields3<object>)}':"
                 + " Only basic types such as int and string, ");
         AssertUnsupported(
             typeof(Tuple1<Container<PrivatePojo>>),
@@ -554,14 +583,30 @@ public class PojoTypeExtractionTest
         public float SomeFloat; // BasicType
         public Tuple3<long, long, string>? Word; // Tuple Type with three basic types
         public MyValue? ValueType; // Value type
+        public List<string>? Collection;
     }
 
     // all public test
     public class AllPublic : ComplexNestedClass
     {
-        public BeanStylePojo? SomethingFancy; // is a pojo
-        public IntValue? FancyId; // Value type
-        public Tuple1<string>? FancyTuple; // Tuple type
+        public List<string>? SomethingFancy; // generic type in Java
+        public HashSet<int>? FancyIds; // generic type in Java
+        public string[]? FancyArray; // BasicArrayType
+    }
+
+    public class FancyCollectionSubtype<T> : HashSet<T>
+    {
+        public int Id;
+    }
+
+    public class CustomException : Exception
+    {
+        public int Id;
+    }
+
+    public class CustomEventArgs : EventArgs
+    {
+        public int Id;
     }
 
     public class ParentSettingGenerics : PojoWithGenerics<int, long>
@@ -651,6 +696,16 @@ public class PojoTypeExtractionTest
     public class PojoWithParameterizedFields2<Z>
     {
         public PojoWithGenerics<Z, Z>? Field;
+    }
+
+    public class PojoWithParameterizedFields3<Z>
+    {
+        public Z[]? Field;
+    }
+
+    public class PojoWithParameterizedFields4<Z>
+    {
+        public Tuple1<Z>[]? Field;
     }
 
     public class Container<T>
@@ -929,7 +984,7 @@ public class PojoTypeExtractionTest
     {
         public bool Favorited { get; set; }
 
-        public List<string>? Users { get; set; }
+        public ICollection<string>? Users { get; set; }
     }
 
     public record TestRecord(int Id, string? Name);

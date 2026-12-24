@@ -75,10 +75,37 @@ public class TypeInfoFactoryTest
     public void TestGenericParameterWithoutTypeInfo()
     {
         Assert.Equal("MyEither`2(A=Int32, B=null)", Extract<MyEither<int, object>>());
-        Assert.Equal("MyEither`2(A=null, B=MyOption`1(T=null))", Extract<MyEither<int?, MyOption<object>>>());
+        Assert.Equal("MyEither`2(A=null, B=MyOption`1(T=null))", Extract<MyEither<Uri, MyOption<object>>>());
 
         // PORT NOTE: a StackOverflowError in Java
         Assert.Equal("Recursive(T0=null, T1=Int32)", Extract<Recursive>());
+    }
+
+    /// <summary>A factory can rely on the type of the type information, also if the values of the type are
+    /// serialized as another type.</summary>
+    [Fact]
+    public void TestNullableGenericParameter()
+    {
+        Assert.Equal("Typed`1(T=Int32)", Extract<Typed<int?>>());
+        Assert.Equal("Typed`1(T=BasicArrayTypeInfo<Int32>)", Extract<Typed<int?[]>>());
+        Assert.Equal("Typed`1(T=String)", Extract<Typed<string>>());
+    }
+
+    /// <summary>A factory can use the type information of its parameters for the fields of a tuple or a
+    /// POJO.</summary>
+    [Fact]
+    public void TestNullableGenericParameterAsField()
+    {
+        var typeInfo = Assert.IsType<TupleTypeInfo<Pair<int?>>>(TypeInformation.Of<Pair<int?>>());
+
+        Assert.Equal(
+            new TupleTypeInfo<Pair<int?>>(BasicTypeInfo.IntTypeInfo, BasicTypeInfo.IntTypeInfo), typeInfo);
+        Assert.Equal(
+            TypeInformation.Of<Named<int?>>(),
+            new PojoTypeInfo<Named<int?>>(
+                [new PojoField(typeof(Named<int?>).GetField("Value")!, CreateTypeInfoForParameter<int?>())]));
+
+        static TypeInformation CreateTypeInfoForParameter<T>() => PairFactory<T>.LastTypeInfo!;
     }
 
     /// <summary>All kinds of types can have a factory.</summary>
@@ -193,9 +220,10 @@ public class TypeInfoFactoryTest
     [Fact]
     public void TestFactoryForArray()
     {
-        // there is no type information for the arrays yet
-        Assert.Equal("ArrayOption`1(T=null)", Extract<ArrayOption<int[]>>());
-        Assert.Equal("ArrayOption`1(T=null)", Extract<ArrayOption<string[][]>>());
+        Assert.Equal("ArrayOption`1(T=Int32[])", Extract<ArrayOption<int[]>>());
+        Assert.Equal(
+            "ArrayOption`1(T=ObjectArrayTypeInfo<BasicArrayTypeInfo<String>>)",
+            Extract<ArrayOption<string[][]>>());
 
         AssertInvalid<ArrayOption<int>>("Its TypeInfoFactory ");
         AssertInvalid<ArrayOption<int[,]>>("Its TypeInfoFactory ");
@@ -295,6 +323,40 @@ public class TypeInfoFactoryTest
         public override TypeInformation<MyEither<A, B>> CreateTypeInfo(
             Type t, IReadOnlyDictionary<string, TypeInformation?> genericParameters) =>
             new TestTypeInfo<MyEither<A, B>>("", t, genericParameters);
+    }
+
+    [TypeInfo(typeof(PairFactory<>))]
+    private sealed class Pair<T> : Tuple2<T, T>;
+
+    private sealed class PairFactory<T> : TypeInfoFactory<Pair<T>>
+    {
+        public static TypeInformation? LastTypeInfo { get; private set; }
+
+        public override TypeInformation<Pair<T>> CreateTypeInfo(
+            Type t, IReadOnlyDictionary<string, TypeInformation?> genericParameters)
+        {
+            LastTypeInfo = genericParameters["T"]!;
+            return new TupleTypeInfo<Pair<T>>(LastTypeInfo, LastTypeInfo);
+        }
+    }
+
+    public class Named<T>
+    {
+        public T? Value;
+    }
+
+    [TypeInfo(typeof(TypedFactory<>))]
+    private sealed class Typed<T>;
+
+    private sealed class TypedFactory<T> : TypeInfoFactory<Typed<T>>
+    {
+        public override TypeInformation<Typed<T>> CreateTypeInfo(
+            Type t, IReadOnlyDictionary<string, TypeInformation?> genericParameters)
+        {
+            var typeInfo = Assert.IsAssignableFrom<TypeInformation<T>>(genericParameters["T"]);
+            Assert.Equal(typeof(T), typeInfo.TypeClass);
+            return new TestTypeInfo<Typed<T>>("", t, genericParameters);
+        }
     }
 
     [TypeInfo(typeof(MyOptionTypeInfoFactory<>))]

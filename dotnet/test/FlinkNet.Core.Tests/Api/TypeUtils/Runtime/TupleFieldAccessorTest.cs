@@ -18,6 +18,7 @@
 
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
+using FlinkNet.Api.Common.TypeUtils.Base.Arrays;
 using FlinkNet.Api.Tuples;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
@@ -203,6 +204,44 @@ public class TupleFieldAccessorTest
         Assert.Null(serializer.Copy(tuple, new Tuple1<object>(1)).F0);
         Assert.Throws<NullFieldException>(() => Serialize(serializer, tuple));
         Assert.Throws<NullKeyFieldException>(() => comparator.Hash(tuple));
+    }
+
+    /// <summary>The serializers of collections are for an interface, whatever the type of the field
+    /// is.</summary>
+    [Fact]
+    public void TestCollections()
+    {
+        var serializer = TupleSerializer<Tuple3<List<int>, IEnumerable<int>, HashSet<int>>>.ForFields(
+            new ListSerializer<int>(IntSerializer.Instance),
+            new ListSerializer<int>(IntSerializer.Instance),
+            new SetSerializer<int>(IntSerializer.Instance));
+        var tuple = new Tuple3<List<int>, IEnumerable<int>, HashSet<int>>([1], new HashSet<int> { 2 }, [3]);
+        byte[] data = Serialize(serializer, tuple);
+
+        AssertCopy(serializer.Deserialize(new DataInputDeserializer(data)));
+        AssertCopy(serializer.Deserialize(serializer.CreateInstance(), new DataInputDeserializer(data)));
+        AssertCopy(serializer.Copy(tuple));
+        AssertCopy(serializer.Copy(tuple, serializer.CreateInstance()));
+
+        void AssertCopy(Tuple3<List<int>, IEnumerable<int>, HashSet<int>> copy)
+        {
+            Assert.Equal([1], copy.F0!);
+            Assert.NotSame(tuple.F0, copy.F0);
+            Assert.Equal([2], Assert.IsType<List<int>>(copy.F1));
+            Assert.Equal([3], copy.F2!);
+            Assert.NotSame(tuple.F2, copy.F2);
+        }
+    }
+
+    /// <summary>The serializer of a field can create another collection than the field needs.</summary>
+    [Fact]
+    public void TestSerializerWithOtherCollection()
+    {
+        var serializer = TupleSerializer<Tuple1<List<string>>>.ForFields(
+            new ConvertingSerializer<IList<string>, string[]>(StringArraySerializer.Instance!));
+        byte[] data = [0, 0, 0, 2, 2, (byte)'a', 2, (byte)'b'];
+
+        Assert.Equal(["a", "b"], serializer.Deserialize(new DataInputDeserializer(data)).F0!);
     }
 
     private static byte[] Serialize<T>(TypeSerializer<T> serializer, T record)

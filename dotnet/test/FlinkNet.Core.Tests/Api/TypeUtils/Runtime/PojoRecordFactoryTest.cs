@@ -19,6 +19,7 @@
 using System.Reflection;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
+using FlinkNet.Api.Common.TypeUtils.Base.Arrays;
 using FlinkNet.Api.TypeUtils;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
@@ -82,6 +83,23 @@ public class PojoRecordFactoryTest
         Assert.Equal((0, 5, null, null), (record.Id, record.A, record.B, record.C));
     }
 
+    /// <summary>The serializer of a field can create another collection than the constructor
+    /// needs.</summary>
+    [Fact]
+    public void TestSerializerWithOtherCollection()
+    {
+        TypeSerializer<IList<string>> serializer =
+            new ConvertingSerializer<IList<string>, string[]>(StringArraySerializer.Instance!);
+        PojoFieldSerializer<RecordWithList>[] serializers =
+            [serializer.CreatePojoField<RecordWithList>(GetField<RecordWithList>("List"))];
+        var factory = new PojoRecordFactory<RecordWithList>(
+            PojoFieldUtils.GetConstructor(typeof(RecordWithList))!, serializers);
+
+        var input = new DataInputDeserializer([0, 0, 0, 0, 2, 2, (byte)'a', 2, (byte)'b']);
+        Assert.Equal(["a", "b"], factory.Deserialize(serializers, input, null).List!);
+        Assert.Null(factory.Deserialize(serializers, new DataInputDeserializer([1]), null).List);
+    }
+
     private static TestRecord Create(FieldInfo?[] fields, params object?[] values) =>
         Create<TestRecord>(fields, values);
 
@@ -118,6 +136,8 @@ public class PojoRecordFactoryTest
     private static FieldInfo? GetField<T>(string name) => TypeExtractor.GetDeclaredField(typeof(T), name);
 
     public record TestRecord(int I1, int I2, string? S1, string? S2);
+
+    public record RecordWithList(List<string>? List);
 
     public record RecordWithDefaults(
         int Id, int A = 5, int? B = 7, string? C = "default", string? D = null, double E = 1.5);

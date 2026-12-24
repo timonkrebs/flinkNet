@@ -108,7 +108,7 @@ internal sealed class PojoRecordFactory<T>
             if (parameter >= 0)
             {
                 arguments[parameter] = Expression.Condition(
-                    isNotNull, Expression.Convert(value, fieldInfo!.FieldType), CreateNull(fieldInfo));
+                    isNotNull, TypeConversion.Convert(value, fieldInfo!.FieldType), CreateNull(fieldInfo));
             }
             else
             {

@@ -45,7 +45,7 @@ public class TypeInformationTest
     [Fact]
     public void TestOfUnsupportedType()
     {
-        var exception = Assert.Throws<InvalidTypesException>(TypeInformation.Of<List<int>>);
-        Assert.Contains(typeof(List<int>).ToString(), exception.Message);
+        var exception = Assert.Throws<InvalidTypesException>(TypeInformation.Of<Queue<int>>);
+        Assert.Contains(typeof(Queue<int>).ToString(), exception.Message);
     }
 }

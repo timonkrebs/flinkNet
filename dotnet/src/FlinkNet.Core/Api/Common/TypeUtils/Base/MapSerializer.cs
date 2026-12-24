@@ -97,6 +97,7 @@ public sealed class MapSerializer<TKey, TValue> : TypeSerializer<IDictionary<TKe
 
     public override IDictionary<TKey, TValue> Copy(IDictionary<TKey, TValue> from)
     {
+        ArgumentNullException.ThrowIfNull(from);
         var newMap = new Dictionary<TKey, TValue>(from.Count, JavaEqualityComparer<TKey>.Default);
 
         foreach (KeyValuePair<TKey, TValue> entry in from)
@@ -118,6 +119,7 @@ public sealed class MapSerializer<TKey, TValue> : TypeSerializer<IDictionary<TKe
 
     public override void Serialize(IDictionary<TKey, TValue> record, IDataOutputView target)
     {
+        ArgumentNullException.ThrowIfNull(record);
         int size = record.Count;
         target.WriteInt(size);
 
