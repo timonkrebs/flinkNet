@@ -492,6 +492,8 @@ has a native C# equivalent:
      take a `Func` (PORT NOTEs). `SerializableTimestampAssigner` is left
      out, as there is no `Serializable` (PORT NOTE). The clocks that
      measure idleness (`SystemClock`, `ManualClock`) are ported as well.
+     `WatermarkOutputMultiplexer` and `IndexedCombinedWatermarkStatus`
+     combine the watermarks of several inputs.
    - ⬜ next slices: the interfaces of sources and sinks
      (`api.connector`), the `Types` shortcuts for type information, the
      other options of the option classes as their subsystems are ported,
