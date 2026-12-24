@@ -17,6 +17,7 @@
  */
 
 using System.Buffers.Binary;
+using System.Collections;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
@@ -592,8 +593,9 @@ public static partial class JavaPrimitives
     /// Java's <c>String.valueOf</c> of a value, with (possibly nested) arrays rendered like
     /// <c>Arrays.deepToString</c>: <c>null</c>, booleans in lower case, floating-point numbers
     /// like <see cref="ToString(double)"/>, dates and times in the ISO 8601 format, other formattable
-    /// values culture-independently. This is the format of Flink's
-    /// <c>StringUtils.arrayAwareToString</c> and of tuple fields.
+    /// values culture-independently, collections as <c>[a, b]</c> and dictionaries as
+    /// <c>{key=value}</c>. This is the format of Flink's <c>StringUtils.arrayAwareToString</c> and of
+    /// tuple fields.
     /// </summary>
     public static string DeepToString(object? value)
     {
@@ -602,37 +604,33 @@ public static partial class JavaPrimitives
         return builder.ToString();
     }
 
-    // onPath holds the arrays currently being rendered (by reference), so that an array
+    // onPath holds the arrays and collections currently being rendered (by reference), so that an array
     // containing itself prints the recursive reference as "[...]" like Arrays.deepToString
     // instead of recursing until the stack overflows.
-    private static void AppendDeep(object? value, StringBuilder builder, HashSet<Array>? onPath)
+    private static void AppendDeep(object? value, StringBuilder builder, HashSet<object>? onPath)
     {
         switch (value)
         {
             case null:
                 builder.Append("null");
                 return;
-            case Array array:
-                if (onPath is not null && onPath.Contains(array))
+            case string s:
+                builder.Append(s);
+                return;
+            case IEnumerable elements when value is Array || !HasOwnToString(value):
+                (char open, char close) = value is IDictionary ? ('{', '}') : ('[', ']');
+                onPath ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                builder.Append(open);
+                if (onPath.Add(value))
                 {
-                    builder.Append("[...]");
-                    return;
+                    AppendElements(elements, builder, onPath);
+                    onPath.Remove(value);
                 }
-                onPath ??= new HashSet<Array>(ReferenceEqualityComparer.Instance);
-                onPath.Add(array);
-                builder.Append('[');
-                bool first = true;
-                foreach (object? element in array)
+                else
                 {
-                    if (!first)
-                    {
-                        builder.Append(", ");
-                    }
-                    first = false;
-                    AppendDeep(element, builder, onPath);
+                    builder.Append("...");
                 }
-                builder.Append(']');
-                onPath.Remove(array);
+                builder.Append(close);
                 return;
             case bool b:
                 builder.Append(b ? "true" : "false");
@@ -660,6 +658,32 @@ public static partial class JavaPrimitives
                 return;
         }
     }
+
+    private static void AppendElements(IEnumerable elements, StringBuilder builder, HashSet<object> onPath)
+    {
+        string separator = "";
+        IEnumerator enumerator =
+            elements is IDictionary dictionary ? dictionary.GetEnumerator() : elements.GetEnumerator();
+        while (enumerator.MoveNext())
+        {
+            builder.Append(separator);
+            separator = ", ";
+            if (enumerator is IDictionaryEnumerator entry)
+            {
+                AppendDeep(entry.Key, builder, onPath);
+                builder.Append('=');
+                AppendDeep(entry.Value, builder, onPath);
+            }
+            else
+            {
+                AppendDeep(enumerator.Current, builder, onPath);
+            }
+        }
+        (enumerator as IDisposable)?.Dispose();
+    }
+
+    private static bool HasOwnToString(object value) =>
+        value.GetType().GetMethod(nameof(ToString), Type.EmptyTypes)?.DeclaringType != typeof(object);
 
     private static void AppendFormatted(object value, string? format, StringBuilder builder) =>
         builder.Append(((IFormattable)value).ToString(format, CultureInfo.InvariantCulture));
