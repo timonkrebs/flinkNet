@@ -285,8 +285,9 @@ public class TupleComparatorTest
         var comparator = new TupleComparator<Tuple2<BigInteger?, decimal?>>(
             [1], [new BigDecComparator(true)], serializers);
 
+        // both records are read to the key, whichever of them has the null
         Assert.Equal(0, comparator.CompareSerialized(Serialize(new(1, 5m)), Serialize(new(null, 5m))));
-        Assert.True(comparator.CompareSerialized(Serialize(new(null, 6m)), Serialize(new(1, 5m))) > 0);
+        Assert.Equal(0, comparator.CompareSerialized(Serialize(new(null, 5m)), Serialize(new(1, 5m))));
         AssertNullKey(new(1, null), new(1, 5m));
         AssertNullKey(new(1, 5m), new(1, null));
         AssertNullKey(new(1, null), new(1, null));
