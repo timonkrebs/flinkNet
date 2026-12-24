@@ -26,11 +26,11 @@ namespace FlinkNet.Tests.Api.Common.TypeUtils;
 /// <summary>
 /// A test base for testing <see cref="TypeSerializer{T}"/> upgrades.
 ///
-/// <para>PORT NOTE: Java reads files that earlier versions of Flink have written. The two versions of a
-/// class have the same name, and are loaded by different class loaders. There are no earlier versions of
-/// the port, so its tests write the data themselves. The two versions of a class have the same name, but
-/// are nested in a class <c>Version1</c> and a class <c>Version2</c>. The test replaces the names in the
-/// written data.</para>
+/// <para>PORT NOTE: Java reads files that earlier versions of Flink have written, which
+/// <see cref="FlinkSerializedDataTest"/> compares with the data of the port. Here, the tests write the data
+/// themselves. In Java, the two versions of a class have the same name, and are loaded by different class
+/// loaders. Here, they have the same name, too, but are nested in a class <c>Version1</c> and a class
+/// <c>Version2</c>. The test replaces the names in the written data.</para>
 /// </summary>
 public abstract class TypeSerializerUpgradeTestBase
 {

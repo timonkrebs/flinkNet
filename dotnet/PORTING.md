@@ -287,6 +287,8 @@ has a native C# equivalent:
      version/culture/key token, recursive over generic arguments), so snapshots survive assembly and runtime
      upgrades and rollbacks; streams are structurally identical to
      Java's but not byte-portable across the runtimes (PORT NOTE).
+     `FlinkSerializedDataTest` checks this with the files that Flink 1.7
+     to 2.2 have saved for Java's upgrade tests.
    - ✅ `GenericArraySerializer` + `GenericArraySerializerSnapshot`
      (component class persisted in the outer snapshot for format
      parity and validated against `typeof(C)` on read; the ctor drops
