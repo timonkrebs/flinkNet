@@ -619,7 +619,7 @@ public static partial class JavaPrimitives
             case string s:
                 builder.Append(s);
                 return;
-            case IEnumerable elements when value is Array || !HasOwnToString(value):
+            case IEnumerable elements when value is Array || (IsCollection(value) && !HasOwnToString(value)):
                 (char open, char close) = value is IDictionary ? ('{', '}') : ('[', ']');
                 onPath ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
                 builder.Append(open);
@@ -683,6 +683,15 @@ public static partial class JavaPrimitives
         }
         (enumerator as IDisposable)?.Dispose();
     }
+
+    // As in Java, other sequences are not listed. They can be lazy, so that listing their elements could
+    // have side effects or never end.
+    private static bool IsCollection(object value) =>
+        value is ICollection
+            || value.GetType().GetInterfaces().Any(
+                i => i.IsGenericType
+                    && (i.GetGenericTypeDefinition() == typeof(ICollection<>)
+                        || i.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)));
 
     private static bool HasOwnToString(object value) =>
         value.GetType().GetMethod(nameof(ToString), Type.EmptyTypes)?.DeclaringType != typeof(object);

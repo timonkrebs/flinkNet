@@ -170,6 +170,22 @@ public class MetricConfigTest
         Assert.Equal("{list=[1, [2], [2], [...], {...}], map={...}}", config.GetString("map", null));
     }
 
+    /// <summary>Evaluating a lazy sequence could have side effects or never end.</summary>
+    [Fact]
+    public void TestGetStringDoesNotEvaluateLazySequences()
+    {
+        bool isEvaluated = false;
+        IEnumerable<int> CreateSequence()
+        {
+            isEvaluated = true;
+            yield return 1;
+        }
+
+        IEnumerable<int> sequence = CreateSequence();
+        Assert.Equal(sequence.ToString(), new MetricConfig { ["key"] = sequence }.GetString("key", null));
+        Assert.False(isEvaluated);
+    }
+
     /// <summary>Every number can be read as a floating-point number.</summary>
     [Fact]
     public void TestGetFloatingPointFromOtherNumbers()

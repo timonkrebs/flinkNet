@@ -228,6 +228,22 @@ public class JavaPrimitivesTest
         Assert.Equal("{k=1.0, 2=null, list=[true], self={...}}", JavaPrimitives.DeepToString(map));
     }
 
+    /// <summary>Evaluating a lazy sequence could have side effects or never end.</summary>
+    [Fact]
+    public void TestLazySequencesAreNotEvaluated()
+    {
+        bool isEvaluated = false;
+        IEnumerable<int> CreateSequence()
+        {
+            isEvaluated = true;
+            yield return 1;
+        }
+
+        IEnumerable<int> sequence = CreateSequence();
+        Assert.Equal($"[{sequence}]", JavaPrimitives.DeepToString(new object[] { sequence }));
+        Assert.False(isEvaluated);
+    }
+
     private sealed class OwnString : List<int>
     {
         public override string ToString() => "own";

@@ -107,13 +107,13 @@ internal static class JavaNumbers
             float f => ToString(f, f.ToString("R", CultureInfo.InvariantCulture)),
             double d => ToString(d, d.ToString("R", CultureInfo.InvariantCulture)),
             IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
-            IEnumerable when containers.Contains(value, ReferenceEqualityComparer.Instance) =>
+            ICollection when containers.Contains(value, ReferenceEqualityComparer.Instance) =>
                 value is IDictionary ? "{...}" : "[...]",
             IDictionary map => "{" + string.Join(
                 ", ",
                 map.Keys.Cast<object>().Select(
                     key => ElementToString(key) + "=" + ElementToString(map[key]))) + "}",
-            IEnumerable list => "[" + string.Join(", ", list.Cast<object?>().Select(ElementToString)) + "]",
+            ICollection list => "[" + string.Join(", ", list.Cast<object?>().Select(ElementToString)) + "]",
             _ => value?.ToString() ?? "null",
         };
     }
