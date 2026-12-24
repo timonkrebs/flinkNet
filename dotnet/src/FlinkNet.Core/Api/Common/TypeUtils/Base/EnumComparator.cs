@@ -25,7 +25,8 @@ namespace FlinkNet.Api.Common.TypeUtils.Base;
 /// Comparator for enums. Orders the constants by their numbers (see <see cref="EnumSerializer{T}"/>).
 ///
 /// <para>PORT NOTE: the hash is that of the number. In Java, the hash of a constant is a different one in
-/// every process. For normalized keys of five to seven bytes, Java writes eight.</para>
+/// every process. Java also writes the same normalized key for all constants if it has more than four
+/// bytes.</para>
 /// </summary>
 /// <typeparam name="T">The enum.</typeparam>
 [Internal]

@@ -107,6 +107,7 @@ public class EnumSerializerCompatibilityTest
         TypeSerializerSnapshot intSnapshot = IntSerializer.Instance.SnapshotConfiguration();
         Assert.True(enumSnapshot.ResolveSchemaCompatibilityUntyped(otherEnumSnapshot).IsIncompatible());
         Assert.True(enumSnapshot.ResolveSchemaCompatibilityUntyped(intSnapshot).IsIncompatible());
+        Assert.True(enumSnapshot.ResolveSchemaCompatibilityUntyped(new OtherSnapshot()).IsIncompatible());
 
         var output = new DataOutputSerializer(64);
         otherEnumSnapshot.WriteSnapshot(output);
@@ -117,6 +118,9 @@ public class EnumSerializerCompatibilityTest
     }
 
     // --------------------------------------------------------------------------------------------
+
+    /// <summary>The snapshot of another serializer for the same enum.</summary>
+    private sealed class OtherSnapshot() : SimpleTypeSerializerSnapshot<DayOfWeek>(() => null!);
 
     private static EnumSerializer<T> AssertReconfigured<TPrevious, T>(T[] expectedValues)
         where TPrevious : struct, Enum

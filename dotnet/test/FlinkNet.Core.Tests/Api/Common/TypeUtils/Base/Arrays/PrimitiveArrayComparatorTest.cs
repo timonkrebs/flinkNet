@@ -66,6 +66,7 @@ public abstract class PrimitiveArrayComparatorTestBase<T>(
 
         duplicate.SetReference(data[1]);
         Assert.True(comparator.EqualToReference(data[0]));
+        Assert.False(comparator.EqualToReference(data[1]));
         Assert.False(duplicate.EqualToReference(data[0]));
     }
 

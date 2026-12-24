@@ -55,6 +55,22 @@ public class EnumComparatorTest : ComparatorTestBase<EnumComparatorTest.Priority
     }
 
     [Fact]
+    public void TestProperties()
+    {
+        TypeComparator<Priority> ascending = new EnumComparator<Priority>(true);
+        TypeComparator<Priority> descending = new EnumComparator<Priority>(false).Duplicate();
+
+        Assert.True(ascending.SupportsNormalizedKey);
+        Assert.Equal(4, ascending.NormalizeKeyLen);
+        Assert.True(ascending.IsNormalizedKeyPrefixOnly(3));
+        Assert.False(ascending.IsNormalizedKeyPrefixOnly(4));
+        Assert.False(ascending.InvertNormalizedKey);
+        Assert.True(descending.InvertNormalizedKey);
+        Assert.True(ascending.Compare(Priority.Low, Priority.High) < 0);
+        Assert.True(descending.Compare(Priority.Low, Priority.High) > 0);
+    }
+
+    [Fact]
     public void TestValueWithoutConstant()
     {
         ArgumentException e = Assert.Throws<ArgumentException>(() => GetNormalizedKey((Priority)7, 4));
