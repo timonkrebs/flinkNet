@@ -102,7 +102,7 @@ public class MeterViewTest
     }
 
     [Fact]
-    public void TestTimeSpanBelowUpdateIntervalIsClamped()
+    public void TestTimeSpanBelowUpdateRate()
     {
         var m = new MeterView(1);
         m.MarkEvent(10);

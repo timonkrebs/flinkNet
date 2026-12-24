@@ -86,6 +86,8 @@ public abstract class FileSystem
         {
             // a local URI carrying an authority ("file://tmp/out") would silently redirect
             // the operation to the wrong path; Java rejects it with a hint
+            // PORT NOTE: Java ignores the authority if there is no scheme ("//tmp/out") and uses
+            // the path "/out"; the port rejects this as well
             if (!string.IsNullOrEmpty(uri.Authority))
             {
                 string supposedUri = "file:///" + uri.Authority + uri.UriPath;
@@ -157,8 +159,9 @@ public abstract class FileSystem
     /// List the statuses of the files/directories in the given path if the path is a directory.
     /// </summary>
     /// <param name="f">given path</param>
-    /// <returns>the statuses of the files/directories in the given path</returns>
-    public abstract IFileStatus[] ListStatus(Path f);
+    /// <returns>the statuses of the files/directories in the given path, or null for some file systems if
+    /// the path does not exist</returns>
+    public abstract IFileStatus[]? ListStatus(Path f);
 
     /// <summary>
     /// Check if exists.

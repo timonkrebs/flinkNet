@@ -120,22 +120,23 @@ public sealed unsafe class MemorySegment
     public bool IsOffHeap => _heapMemory is null;
 
     /// <summary>
-    /// Returns the byte array of on-heap memory segments.
+    /// Returns the byte array of on-heap memory segments, also after the segment has been freed.
     /// </summary>
     /// <returns>underlying byte array</returns>
     /// <exception cref="InvalidOperationException">if the memory segment does not represent
     /// on-heap memory</exception>
-    public byte[] GetArray()
-    {
-        CheckNotFreed();
-        return _heapMemory ?? throw new InvalidOperationException("Memory segment does not represent heap memory");
-    }
+    public byte[] GetArray() =>
+        _heapMemory
+            ?? throw new InvalidOperationException("Memory segment does not represent heap memory");
 
     /// <summary>
     /// Returns the native memory address of off-heap memory segments.
+    ///
+    /// <para>PORT NOTE: for a freed segment, Java returns an address outside of the segment instead of
+    /// an error.</para>
     /// </summary>
     /// <exception cref="InvalidOperationException">if the memory segment does not represent
-    /// off-heap memory</exception>
+    /// off-heap memory, or if it has been freed</exception>
     public nint GetAddress()
     {
         CheckNotFreed();

@@ -71,14 +71,60 @@ public class DataInputDeserializerTest
         Assert.Null(dis.ReadLine());
     }
 
+    [Fact]
+    public void TestReadRemainingBytes()
+    {
+        var dis = new DataInputDeserializer([1, 2, 3, 4, 5], 1, 3);
+        byte[] target = new byte[4];
+
+        Assert.Equal(2, dis.Read(target, 1, 2));
+        Assert.Equal<byte[]>([0, 2, 3, 0], target);
+        Assert.Equal(1, dis.Read(target));
+        Assert.Equal<byte[]>([4, 2, 3, 0], target);
+        Assert.Equal(-1, dis.Read(target));
+        Assert.Equal(4, dis.Position);
+    }
+
+    [Fact]
+    public void TestSkipRemainingBytes()
+    {
+        var dis = new DataInputDeserializer([1, 2, 3, 4, 5], 1, 3);
+
+        Assert.Equal(2, dis.SkipBytes(2));
+        Assert.Equal(1, dis.SkipBytes(2));
+        Assert.Equal(0, dis.SkipBytes(1));
+        Assert.Equal(4, dis.Position);
+        Assert.Throws<EndOfStreamException>(() => dis.SkipBytesToRead(1));
+    }
+
+    [Theory]
+    [InlineData(-1, 1)]
+    [InlineData(0, -1)]
+    [InlineData(3, 3)]
+    [InlineData(0, 6)]
+    public void TestInvalidBuffer(int start, int len) =>
+        Assert.Throws<ArgumentException>(() => new DataInputDeserializer(new byte[5], start, len));
+
     /// <summary>Like Java, a destination range too small for the requested length is rejected
     /// even when fewer bytes remain to be read.</summary>
-    [Fact]
-    public void TestReadRejectsTooSmallDestination()
+    [Theory]
+    [InlineData(0, 100)]
+    [InlineData(4, 2)]
+    [InlineData(-1, 2)]
+    public void TestReadRejectsInvalidDestination(int off, int len)
     {
         byte[] source = [1];
         var dis = new DataInputDeserializer(source, 0, source.Length);
-        Assert.Throws<ArgumentException>(() => dis.Read(new byte[1], 0, 100));
+        Assert.Throws<IndexOutOfRangeException>(() => dis.Read(new byte[5], off, len));
+        Assert.Throws<IndexOutOfRangeException>(() => dis.ReadFully(new byte[5], off, len));
         Assert.Equal(1, dis.Available);
+    }
+
+    [Fact]
+    public void TestReadRejectsNegativeLength()
+    {
+        var dis = new DataInputDeserializer([1]);
+        Assert.Throws<IndexOutOfRangeException>(() => dis.Read(new byte[5], 0, -1));
+        Assert.Throws<ArgumentException>(() => dis.ReadFully(new byte[5], 0, -1));
     }
 }

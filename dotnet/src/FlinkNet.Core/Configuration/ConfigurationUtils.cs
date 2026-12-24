@@ -329,7 +329,7 @@ public static class ConfigurationUtils
             return o;
         }
 
-        string name = o.ToString()!;
+        string name = JavaPrimitives.DeepToString(o);
         foreach (Enum constant in Enum.GetValues(clazz))
         {
             // the C# name also matches, because it is what ToString() gives .NET callers
@@ -423,7 +423,8 @@ public static class ConfigurationUtils
         }
 
         // Java: Integer.parseInt, which takes an optional sign and digits only (no white space)
-        return int.Parse(o.ToString()!, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        return int.Parse(
+            JavaPrimitives.DeepToString(o), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
     }
 
     internal static long ConvertToLong(object o)
@@ -438,7 +439,8 @@ public static class ConfigurationUtils
         }
 
         // Java: Long.parseLong, which takes an optional sign and digits only (no white space)
-        return long.Parse(o.ToString()!, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        return long.Parse(
+            JavaPrimitives.DeepToString(o), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
     }
 
     internal static bool ConvertToBoolean(object o)
@@ -448,16 +450,15 @@ public static class ConfigurationUtils
             return b;
         }
 
-        return o.ToString()!.ToUpperInvariant() switch
+        string value = JavaPrimitives.DeepToString(o);
+        return value.ToUpperInvariant() switch
         {
             "TRUE" => true,
             "FALSE" => false,
             _ =>
                 throw new ArgumentException(
-                    string.Format(
-                        CultureInfo.InvariantCulture,
-                        "Unrecognized option for boolean: {0}. Expected either true or false(case insensitive)",
-                        o)),
+                    $"Unrecognized option for boolean: {value}. "
+                        + "Expected either true or false(case insensitive)"),
         };
     }
 
@@ -476,14 +477,12 @@ public static class ConfigurationUtils
                 return (float)value;
             }
             throw new ArgumentException(
-                string.Format(
-                    CultureInfo.InvariantCulture,
-                    "Configuration value {0} overflows/underflows the float type.",
-                    value));
+                "Configuration value " + JavaPrimitives.ToString(value)
+                    + " overflows/underflows the float type.");
         }
 
         // Java: Float.parseFloat(o.toString())
-        return JavaPrimitives.ParseFloat(o.ToString()!);
+        return JavaPrimitives.ParseFloat(JavaPrimitives.DeepToString(o));
     }
 
     internal static double ConvertToDouble(object o)
@@ -498,7 +497,7 @@ public static class ConfigurationUtils
         }
 
         // Java: Double.parseDouble(o.toString())
-        return JavaPrimitives.ParseDouble(o.ToString()!);
+        return JavaPrimitives.ParseDouble(JavaPrimitives.DeepToString(o));
     }
 
     // --------------------------------------------------------------------------------------------

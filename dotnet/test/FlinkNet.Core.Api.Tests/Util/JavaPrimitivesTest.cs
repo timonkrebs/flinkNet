@@ -16,6 +16,8 @@
  * limitations under the License.
  */
 
+using System.Collections;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Numerics;
 using FlinkNet.Util;
@@ -190,6 +192,61 @@ public class JavaPrimitivesTest
         Assert.Equal("04:05:06.12345", JavaPrimitives.DeepToString(TimeOnly.FromDateTime(value)));
         Assert.Equal(
             "[14:05:06, 1.50]", JavaPrimitives.DeepToString(new object[] { new TimeOnly(14, 5, 6), 1.50m }));
+    }
+
+    /// <summary>The strings of Java's lists, sets and maps (outcomes verified on a JDK).</summary>
+    [Fact]
+    public void TestCollectionsToString()
+    {
+        var map = new Dictionary<object, object?>
+        {
+            ["k"] = 1.0,
+            [2] = null,
+            ["list"] = new List<object> { true },
+        };
+
+        Assert.Equal(
+            "[1, 2.0, a, null]", JavaPrimitives.DeepToString(new List<object?> { 1, 2.0, "a", null }));
+        Assert.Equal("[1, 2]", JavaPrimitives.DeepToString(new HashSet<int> { 1, 2 }));
+        Assert.Equal("[]", JavaPrimitives.DeepToString(new Queue<int>()));
+        Assert.Equal("{k=1.0, 2=null, list=[true]}", JavaPrimitives.DeepToString(map));
+        Assert.Equal("{}", JavaPrimitives.DeepToString(new SortedDictionary<int, int>()));
+        Assert.Equal(
+            "{a=1}", JavaPrimitives.DeepToString(new ConcurrentDictionary<string, int> { ["a"] = 1 }));
+        Assert.Equal(
+            "[[1], {a=1}]",
+            JavaPrimitives.DeepToString(new object[] { new List<int> { 1 }, new Hashtable { ["a"] = 1 } }));
+
+        // strings and types with a string of their own are not listed
+        Assert.Equal("[ab, own]", JavaPrimitives.DeepToString(new List<object> { "ab", new OwnString() }));
+
+        // Java: "[(this Collection)]"
+        var self = new List<object>();
+        self.Add(self);
+        Assert.Equal("[[...]]", JavaPrimitives.DeepToString(self));
+        map["self"] = map;
+        Assert.Equal("{k=1.0, 2=null, list=[true], self={...}}", JavaPrimitives.DeepToString(map));
+    }
+
+    /// <summary>Evaluating a lazy sequence could have side effects or never end.</summary>
+    [Fact]
+    public void TestLazySequencesAreNotEvaluated()
+    {
+        bool isEvaluated = false;
+        IEnumerable<int> CreateSequence()
+        {
+            isEvaluated = true;
+            yield return 1;
+        }
+
+        IEnumerable<int> sequence = CreateSequence();
+        Assert.Equal($"[{sequence}]", JavaPrimitives.DeepToString(new object[] { sequence }));
+        Assert.False(isEvaluated);
+    }
+
+    private sealed class OwnString : List<int>
+    {
+        public override string ToString() => "own";
     }
 
     /// <summary>Java's boxed equals and hashCode (values from a JDK).</summary>

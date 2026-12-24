@@ -83,7 +83,7 @@ public class DataOutputSerializer : IDataOutputView, IMemorySegmentWritable
 
     public void Write(byte[] b, int off, int len)
     {
-        if (len < 0 || off > b.Length - len)
+        if (len < 0 || off < 0 || off > b.Length - len)
         {
             throw new IndexOutOfRangeException();
         }

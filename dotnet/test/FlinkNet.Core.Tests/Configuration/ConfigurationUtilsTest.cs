@@ -21,9 +21,149 @@ using Xunit;
 
 namespace FlinkNet.Tests.Configuration;
 
-/// <summary>Tests for the value conversions of <see cref="ConfigurationUtils"/>.</summary>
+using Configuration = FlinkNet.Configuration.Configuration;
+
+/// <summary>Tests for the <see cref="ConfigurationUtils"/>.</summary>
 public class ConfigurationUtilsTest
 {
+    /// <summary>Java's test for <c>createConfiguration(Properties)</c>, which
+    /// <see cref="Configuration.FromMap"/> replaces.</summary>
+    [Fact]
+    public void TestPropertiesToConfiguration()
+    {
+        Dictionary<string, string> properties =
+            Enumerable.Range(0, 10).ToDictionary(i => "key" + i, i => "value" + i);
+
+        Configuration configuration = Configuration.FromMap(properties);
+
+        Assert.All(properties, entry => Assert.Equal(entry.Value, configuration.GetString(entry.Key, "")));
+        Assert.Equal(properties.Count, configuration.ToMap().Count);
+    }
+
+    [Fact]
+    public void TestStandardYamlSupportLegacyPattern()
+    {
+        var configuration = new Configuration();
+        configuration.SetString("listKey", "a;b;c");
+        configuration.SetString("mapKey", "k1:v1,k2:v2");
+
+        Assert.Equal(
+            ["a", "b", "c"],
+            configuration.Get(ConfigOptions.Key("listKey").StringType().AsList().NoDefaultValue()));
+        Assert.Equal(
+            new Dictionary<string, string> { ["k1"] = "v1", ["k2"] = "v2" },
+            configuration.Get(ConfigOptions.Key("mapKey").MapType().NoDefaultValue()));
+    }
+
+    /// <summary>PORT NOTE: the order of the lines is not defined, also not in Java. The lines of a nested
+    /// map stay together, which the test checks by comparing the whole text for each order of the
+    /// keys.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TestConvertConfigToWritableLines(bool flattenYaml)
+    {
+        var configuration = new Configuration();
+        configuration.Set(
+            ConfigOptions.Key("nested.test-list-key").StringType().AsList().NoDefaultValue(),
+            ["value1", "value2", "value3"]);
+        configuration.Set(
+            ConfigOptions.Key("nested.test-map-key").MapType().NoDefaultValue(),
+            new Dictionary<string, string> { ["key1"] = "value1", ["key2"] = "value2" });
+        configuration.Set(
+            ConfigOptions.Key("nested.test-duration-key").DurationType().NoDefaultValue(),
+            TimeSpan.FromMilliseconds(3000));
+        configuration.Set(ConfigOptions.Key("nested.test-string-key").StringType().NoDefaultValue(), "*");
+        configuration.Set(ConfigOptions.Key("test-int-key").IntType().NoDefaultValue(), 1);
+
+        IList<string> actual = ConfigurationUtils.ConvertConfigToWritableLines(configuration, flattenYaml);
+
+        string[] expected = flattenYaml
+            ?
+            [
+                "nested.test-list-key: [value1, value2, value3]",
+                "nested.test-map-key: {key1: value1, key2: value2}",
+                "nested.test-duration-key: 3 s",
+                "nested.test-string-key: '*'",
+                "test-int-key: 1",
+            ]
+            :
+            [
+                "nested:",
+                "  test-list-key:",
+                "  - value1",
+                "  - value2",
+                "  - value3",
+                "  test-map-key:",
+                "    key1: value1",
+                "    key2: value2",
+                "  test-duration-key: 3 s",
+                "  test-string-key: '*'",
+                "test-int-key: 1",
+            ];
+        Assert.Equal(expected.Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void TestHideSensitiveValues()
+    {
+        var keyValuePairs = new Dictionary<string, string>
+        {
+            ["foobar"] = "barfoo",
+            ["secret.key"] = "12345",
+            ["my.password"] = "12345",
+        };
+
+        Assert.Equal(
+            new Dictionary<string, string>
+            {
+                ["foobar"] = "barfoo",
+                ["secret.key"] = GlobalConfiguration.HiddenContent,
+                ["my.password"] = GlobalConfiguration.HiddenContent,
+            },
+            ConfigurationUtils.HideSensitiveValues(keyValuePairs, []));
+    }
+
+    [Fact]
+    public void TestGetPrefixedKeyValuePairs()
+    {
+        const string prefix = "test.prefix.";
+        var expectedKeyValuePairs = new Dictionary<string, string> { ["k1"] = "v1", ["k2"] = "v2" };
+
+        var configuration = new Configuration();
+        foreach ((string k, string v) in expectedKeyValuePairs)
+        {
+            configuration.SetString(prefix + k, v);
+        }
+
+        Assert.Equal(
+            expectedKeyValuePairs, ConfigurationUtils.GetPrefixedKeyValuePairs(prefix, configuration));
+    }
+
+    [Fact]
+    public void TestConvertToString()
+    {
+        // String
+        Assert.Equal("Simple String", ConfigurationUtils.ConvertToString("Simple String"));
+
+        // Duration
+        Assert.Equal("0 ms", ConfigurationUtils.ConvertToString(TimeSpan.Zero));
+        Assert.Equal("123 ms", ConfigurationUtils.ConvertToString(TimeSpan.FromMilliseconds(123)));
+        Assert.Equal("1234 s", ConfigurationUtils.ConvertToString(TimeSpan.FromMilliseconds(1_234_000)));
+        Assert.Equal("25 h", ConfigurationUtils.ConvertToString(TimeSpan.FromHours(25)));
+
+        // List
+        Assert.Equal(
+            "[Test;String, 0 ms, 42]",
+            ConfigurationUtils.ConvertToString(new List<object> { "Test;String", TimeSpan.Zero, 42 }));
+
+        // Map
+        Assert.Equal(
+            "{'A:,B': 'C:,D', 10: 20}",
+            ConfigurationUtils.ConvertToString(
+                new Dictionary<object, object> { ["A:,B"] = "C:,D", [10] = 20 }));
+    }
+
     /// <summary>
     /// String values convert with Java's <c>Double.parseDouble</c>/<c>Float.parseFloat</c>
     /// grammar (outcomes verified on a JDK): a grouping comma is rejected rather than read as

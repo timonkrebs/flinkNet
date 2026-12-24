@@ -31,9 +31,14 @@ namespace FlinkNet.Tests.TestUtils.Migration;
 /// <typeparam name="T">The type that the serializer is for.</typeparam>
 /// <param name="compatibility">The compatibility with the last serializer that the snapshot of this
 /// serializer reports. By default, it is compatible as is.</param>
+/// <param name="tokenForEqualityChecks">Ties a snapshot to a serializer. Serializers with different tokens
+/// are neither equal nor compatible.</param>
 internal sealed class SchemaCompatibilityTestingSerializer<T>(
-    TypeSerializerSchemaCompatibility<T>? compatibility = null) : TypeSerializer<T>
+    TypeSerializerSchemaCompatibility<T>? compatibility = null, string? tokenForEqualityChecks = null)
+    : TypeSerializer<T>
 {
+    private readonly string? _tokenForEqualityChecks = tokenForEqualityChecks;
+
     public override bool IsImmutableType => throw new NotSupportedException();
 
     public override int Length => throw new NotSupportedException();
@@ -55,18 +60,23 @@ internal sealed class SchemaCompatibilityTestingSerializer<T>(
     public override void Copy(IDataInputView source, IDataOutputView target) =>
         throw new NotSupportedException();
 
-    public override bool Equals(object? obj) => obj is SchemaCompatibilityTestingSerializer<T>;
+    public override bool Equals(object? obj) =>
+        obj is SchemaCompatibilityTestingSerializer<T> other
+            && other._tokenForEqualityChecks == _tokenForEqualityChecks;
 
-    public override int GetHashCode() => typeof(T).GetHashCode();
+    public override int GetHashCode() => HashCode.Combine(typeof(T), _tokenForEqualityChecks);
 
     public override TypeSerializerSnapshot<T> SnapshotConfiguration() =>
         new SchemaCompatibilityTestingSnapshot(
-            compatibility ?? TypeSerializerSchemaCompatibility<T>.CompatibleAsIs());
+            compatibility ?? TypeSerializerSchemaCompatibility<T>.CompatibleAsIs(), _tokenForEqualityChecks);
 
     /// <summary>A configurable <see cref="TypeSerializerSnapshot{T}"/> for this serializer.</summary>
     private sealed class SchemaCompatibilityTestingSnapshot(
-        TypeSerializerSchemaCompatibility<T> compatibility) : TypeSerializerSnapshot<T>
+        TypeSerializerSchemaCompatibility<T> compatibility, string? tokenForEqualityChecks)
+        : TypeSerializerSnapshot<T>
     {
+        private readonly string? _tokenForEqualityChecks = tokenForEqualityChecks;
+
         public override int CurrentVersion => throw new NotSupportedException();
 
         public override void WriteSnapshot(IDataOutputView output) => throw new NotSupportedException();
@@ -75,11 +85,12 @@ internal sealed class SchemaCompatibilityTestingSerializer<T>(
             throw new NotSupportedException();
 
         public override TypeSerializer<T> RestoreSerializer() =>
-            new SchemaCompatibilityTestingSerializer<T>(compatibility);
+            new SchemaCompatibilityTestingSerializer<T>(compatibility, _tokenForEqualityChecks);
 
         public override TypeSerializerSchemaCompatibility<T> ResolveSchemaCompatibility(
             TypeSerializerSnapshot<T> oldSerializerSnapshot) =>
-            oldSerializerSnapshot is SchemaCompatibilityTestingSnapshot
+            oldSerializerSnapshot is SchemaCompatibilityTestingSnapshot old
+                && old._tokenForEqualityChecks == _tokenForEqualityChecks
                 ? compatibility
                 : TypeSerializerSchemaCompatibility<T>.Incompatible();
     }

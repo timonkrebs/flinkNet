@@ -246,11 +246,14 @@ has a native C# equivalent:
      drives, normalization and dot-segment handling as in
      `URI.normalize()`, which keeps unmatched `..`; equality, hashing
      and ordering as in `java.net.URI`, with case-insensitive scheme
-     and server host; `toUri()` maps to
+     and server host; an invalid URI is an error, so the relative path
+     to a file `12:30.txt` is `./12:30.txt`; `toUri()` maps to
      the `PathUri` component record), `FileSystem` abstract base with a
      scheme registry (plugins/service-loading deferred),
      `FSDataInput/OutputStream` over `System.IO.Stream`,
      `IFileStatus`/`IBlockLocation`, and the full `LocalFileSystem`.
+     If a deleted directory contains links to other directories, the
+     files in those are kept (PORT NOTE); Java deletes them.
      `StringUtils` DataView string I/O unblocked and added.
    - ✅ core.io: `IIOReadableWritable`, `IVersioned`,
      `ISimpleVersionedSerializer` + `SimpleVersionedSerialization`
@@ -284,6 +287,8 @@ has a native C# equivalent:
      version/culture/key token, recursive over generic arguments), so snapshots survive assembly and runtime
      upgrades and rollbacks; streams are structurally identical to
      Java's but not byte-portable across the runtimes (PORT NOTE).
+     `FlinkSerializedDataTest` checks this with the files that Flink 1.7
+     to 2.2 have saved for Java's upgrade tests.
    - ✅ `GenericArraySerializer` + `GenericArraySerializerSnapshot`
      (component class persisted in the outer snapshot for format
      parity and validated against `typeof(C)` on read; the ctor drops

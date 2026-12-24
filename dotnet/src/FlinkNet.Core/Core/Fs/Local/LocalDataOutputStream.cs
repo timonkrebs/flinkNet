@@ -33,9 +33,10 @@ public class LocalDataOutputStream : FSDataOutputStream
     /// Constructs a new <c>LocalDataOutputStream</c> object from a given file.
     /// </summary>
     /// <param name="filePath">the file this data output stream writes to</param>
+    /// <exception cref="FileNotFoundException">if the file cannot be created or accessed</exception>
     public LocalDataOutputStream(string filePath)
     {
-        _fos = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.Read);
+        _fos = LocalDataInputStream.OpenFile(filePath, FileMode.Create, FileAccess.Write, FileShare.Read);
     }
 
     public override long GetPos() => _fos.Position;

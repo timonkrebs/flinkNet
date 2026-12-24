@@ -34,12 +34,12 @@ public class MetricConfig : Dictionary<string, object>
     public void SetProperty(string key, string value) => this[key] = value;
 
     /// <summary>
-    /// Searches for the property with the specified key in this property list, returning the
-    /// default value argument if the property is not found.
+    /// Returns the value associated with the given key as a string. If the value is not a string, the
+    /// result is what Java's <c>toString()</c> returns, for example "true" or "1.0", in every culture.
     /// </summary>
     public string GetString(string key, string? defaultValue)
     {
-        return TryGetValue(key, out object? value) ? value.ToString()! : defaultValue!;
+        return TryGetValue(key, out object? value) ? JavaNumbers.ToString(value) : defaultValue!;
     }
 
     // Like Java's Integer.parseInt/Long.parseLong: an optional sign and digits, no white space
@@ -53,7 +53,7 @@ public class MetricConfig : Dictionary<string, object>
         }
         return JavaNumbers.IsNumber(value)
             ? JavaNumbers.ToInt(value)
-            : int.Parse(value.ToString()!, JavaIntegerStyle, CultureInfo.InvariantCulture);
+            : int.Parse(JavaNumbers.ToString(value), JavaIntegerStyle, CultureInfo.InvariantCulture);
     }
 
     public long GetLong(string key, long defaultValue)
@@ -64,7 +64,7 @@ public class MetricConfig : Dictionary<string, object>
         }
         return JavaNumbers.IsNumber(value)
             ? JavaNumbers.ToLong(value)
-            : long.Parse(value.ToString()!, JavaIntegerStyle, CultureInfo.InvariantCulture);
+            : long.Parse(JavaNumbers.ToString(value), JavaIntegerStyle, CultureInfo.InvariantCulture);
     }
 
     // Like Java's Float/Double.parseFloat, unlike .NET's default parsing: no grouping
@@ -85,7 +85,7 @@ public class MetricConfig : Dictionary<string, object>
             float f => f,
             IConvertible c and (int or long or short or byte or double or decimal) =>
                 c.ToSingle(CultureInfo.InvariantCulture),
-            _ => float.Parse(value.ToString()!, JavaFloatStyle, CultureInfo.InvariantCulture),
+            _ => float.Parse(JavaNumbers.ToString(value), JavaFloatStyle, CultureInfo.InvariantCulture),
         };
     }
 
@@ -100,7 +100,7 @@ public class MetricConfig : Dictionary<string, object>
             double d => d,
             IConvertible c and (int or long or short or byte or float or decimal) =>
                 c.ToDouble(CultureInfo.InvariantCulture),
-            _ => double.Parse(value.ToString()!, JavaFloatStyle, CultureInfo.InvariantCulture),
+            _ => double.Parse(JavaNumbers.ToString(value), JavaFloatStyle, CultureInfo.InvariantCulture),
         };
     }
 

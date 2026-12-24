@@ -19,6 +19,7 @@
 using System.Diagnostics.CodeAnalysis;
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common;
+using FlinkNet.Util;
 
 namespace FlinkNet.Configuration;
 
@@ -117,7 +118,8 @@ public class Configuration
             return bytes;
         }
         throw new ArgumentException(
-            $"Configuration cannot evaluate value {rawValue} as a byte[] value");
+            "Configuration cannot evaluate value " + JavaPrimitives.DeepToString(rawValue)
+                + " as a byte[] value");
     }
 
     /// <summary>
@@ -321,7 +323,8 @@ public class Configuration
                 GlobalConfiguration.IsSensitive(
                         option.Key, Get(SecurityOptions.AdditionalSensitiveKeys) ?? [])
                     ? $"Could not parse value for key '{option.Key}'."
-                    : $"Could not parse value '{rawValue}' for key '{option.Key}'.",
+                    : $"Could not parse value '{JavaPrimitives.DeepToString(rawValue)}' for key "
+                        + $"'{option.Key}'.",
                 e);
         }
     }

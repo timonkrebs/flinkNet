@@ -158,6 +158,16 @@ public class Tuple2Test
         Assert.Equal("([1.0, 2.5],-0.0)", Tuple2.Of(new[] { 1.0, 2.5 }, -0.0f).ToString());
     }
 
+    /// <summary>Java prints the elements of collections, too (outcomes verified on a JDK).</summary>
+    [Fact]
+    public void TestToStringPrintsCollectionsLikeJava()
+    {
+        var map = new Dictionary<string, object?> { ["k"] = 1.0, ["list"] = new List<bool> { true } };
+        Assert.Equal(
+            "([1, 2.0, a, null],{k=1.0, list=[true]})",
+            Tuple2.Of(new List<object?> { 1, 2.0, "a", null }, map).ToString());
+    }
+
     /// <summary>A self-referencing array field prints as <c>[...]</c>, as Java's
     /// <c>Arrays.deepToString</c> does, instead of overflowing the stack.</summary>
     [Fact]
