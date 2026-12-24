@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Api.Common.Functions;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
@@ -33,7 +34,7 @@ namespace FlinkNet.Api.Common.State;
 /// than replacing the full list on write.</para>
 ///
 /// <para>To create keyed list state (on a KeyedStream), use
-/// <see cref="IKeyedStateStore.GetListState{T}(ListStateDescriptor{T})"/>.</para>
+/// <see cref="IRuntimeContext.GetListState{T}(ListStateDescriptor{T})"/>.</para>
 /// </summary>
 /// <typeparam name="T">The type of the values that can be added to the list state.</typeparam>
 [PublicEvolving]

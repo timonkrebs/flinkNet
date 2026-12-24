@@ -67,6 +67,7 @@ dotnet test
 | `org.apache.flink.api.common.cache`       | `FlinkNet.Api.Common.Cache`       |
 | `org.apache.flink.api.common.externalresource` | `FlinkNet.Api.Common.ExternalResource` |
 | `org.apache.flink.api.common.functions`   | `FlinkNet.Api.Common.Functions`   |
+| `org.apache.flink.api.common.functions.util` | `FlinkNet.Api.Common.Functions.Util` |
 | `org.apache.flink.api.common.operators`   | `FlinkNet.Api.Common.Operators`   |
 | `org.apache.flink.api.common.state`       | `FlinkNet.Api.Common.State`       |
 | `org.apache.flink.api.common.state.v2`    | `FlinkNet.Api.Common.State.V2`    |
@@ -458,13 +459,32 @@ has a native C# equivalent:
      `StateDescriptor` is called `StateType` (PORT NOTE). If the builder
      of a `StateTtlConfig` is used again, the configurations that it has
      already built stay as they are; in Java, they change (PORT NOTE).
-     Deferred: the error for a `RichFunction` in a
-     `ReducingStateDescriptor`.
-   - ⬜ next slices: the functions (`RichFunction`, `RuntimeContext`), the
-     `Types` shortcuts for type information, the other options of the
-     option classes as their subsystems are ported, `DescribedEnum` and
-     `ConfigUtils.getAllConfigOptions` (both need a C# pattern for the
-     erased/raw `ConfigOption` type), remaining Value types.
+     All constructors of a `ReducingStateDescriptor` reject a rich
+     function, in Java only one of them (PORT NOTE).
+   - ✅ functions: `IMapFunction<TIn, TOut>`,
+     `IFlatMapFunction<TIn, TOut>`, `IFilterFunction<T>` and the others
+     that programs still use, with their rich versions such as
+     `RichMapFunction<TIn, TOut>`. A rich function has `Open` and
+     `Close`. Its `IRuntimeContext` gives it its state, metrics,
+     accumulators and cached files (`DistributedCache`), and tells it
+     about its job and task (`IJobInfo`, `ITaskInfo`). The accumulators
+     and `AbstractRuntimeUDFContext`, the base class of the contexts,
+     are ported as well. Accumulators of the same name must also have the
+     same element type (PORT NOTE on `AccumulatorHelper`), and a cached
+     file without a name or path is an error right away (PORT NOTE on
+     `DistributedCache`). Left out is what only the old batch API used:
+     `CrossFunction`, `CombineFunction`, `GroupCombineFunction`, their
+     rich versions, iterations, broadcast variables and
+     `RuntimeUDFContext`. The methods for class loaders are left out as
+     well, since .NET loads the code of a job differently (PORT NOTE on
+     `IRuntimeContext`). Deferred: `JobExecutionResult` and the text
+     output of its accumulators, `PrintSinkOutputWriter`, and
+     `ExternalResourceDriver` with its factory.
+   - ⬜ next slices: the `Types` shortcuts for type information, the
+     other options of the option classes as their subsystems are ported,
+     `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a C#
+     pattern for the erased/raw `ConfigOption` type), remaining Value
+     types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,

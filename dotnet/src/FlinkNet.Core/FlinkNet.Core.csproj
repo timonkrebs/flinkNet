@@ -27,6 +27,7 @@ limitations under the License.
   <ItemGroup>
     <ProjectReference Include="..\FlinkNet.Annotations\FlinkNet.Annotations.csproj" />
     <ProjectReference Include="..\FlinkNet.Core.Api\FlinkNet.Core.Api.csproj" />
+    <ProjectReference Include="..\FlinkNet.Metrics.Core\FlinkNet.Metrics.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

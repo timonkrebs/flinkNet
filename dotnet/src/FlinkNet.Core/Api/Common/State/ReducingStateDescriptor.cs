@@ -18,6 +18,7 @@
 
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.Functions;
+using FlinkNet.Api.Common.Functions.Util;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 
@@ -26,10 +27,12 @@ namespace FlinkNet.Api.Common.State;
 /// <summary>
 /// <see cref="StateDescriptor{TState, T}"/> for <see cref="IReducingState{T}"/>. This can be used to
 /// create partitioned reducing state using
-/// <see cref="IKeyedStateStore.GetReducingState{T}(ReducingStateDescriptor{T})"/>.
+/// <see cref="IRuntimeContext.GetReducingState{T}(ReducingStateDescriptor{T})"/>.
 ///
-/// <para>PORT NOTE: in Java, a <c>RichFunction</c> is an error, but only one of the constructors checks
-/// it. The port does not have rich functions yet.</para>
+/// <para>The function can not be a <see cref="IRichFunction"/>, because the state does not open
+/// it.</para>
+///
+/// <para>PORT NOTE: Java only checks this in one of the constructors.</para>
 /// </summary>
 /// <typeparam name="T">The type of the values that can be added to the state.</typeparam>
 [PublicEvolving]
@@ -43,8 +46,7 @@ public class ReducingStateDescriptor<T> : StateDescriptor<IReducingState<T>, T>
     public ReducingStateDescriptor(string name, IReduceFunction<T> reduceFunction)
         : base(name)
     {
-        ArgumentNullException.ThrowIfNull(reduceFunction);
-        ReduceFunction = reduceFunction;
+        ReduceFunction = FunctionUtils.CheckNotRich(reduceFunction);
     }
 
     /// <summary>Creates a new <c>ReducingStateDescriptor</c> with the given name, function and
@@ -56,8 +58,7 @@ public class ReducingStateDescriptor<T> : StateDescriptor<IReducingState<T>, T>
         string name, IReduceFunction<T> reduceFunction, TypeInformation<T> typeInfo)
         : base(name, typeInfo)
     {
-        ArgumentNullException.ThrowIfNull(reduceFunction);
-        ReduceFunction = reduceFunction;
+        ReduceFunction = FunctionUtils.CheckNotRich(reduceFunction);
     }
 
     /// <summary>Creates a new <c>ReducingStateDescriptor</c> with the given name, function and
@@ -69,8 +70,7 @@ public class ReducingStateDescriptor<T> : StateDescriptor<IReducingState<T>, T>
         string name, IReduceFunction<T> reduceFunction, TypeSerializer<T> typeSerializer)
         : base(name, typeSerializer)
     {
-        ArgumentNullException.ThrowIfNull(reduceFunction);
-        ReduceFunction = reduceFunction;
+        ReduceFunction = FunctionUtils.CheckNotRich(reduceFunction);
     }
 
     /// <inheritdoc cref="ReducingStateDescriptor{T}(string, IReduceFunction{T})"/>

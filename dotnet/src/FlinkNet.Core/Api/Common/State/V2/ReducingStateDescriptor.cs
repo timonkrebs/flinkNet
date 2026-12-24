@@ -18,12 +18,20 @@
 
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.Functions;
+using FlinkNet.Api.Common.Functions.Util;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 
 namespace FlinkNet.Api.Common.State.V2;
 
-/// <summary><see cref="StateDescriptor{T}"/> for <see cref="IReducingState{T}"/>.</summary>
+/// <summary>
+/// <see cref="StateDescriptor{T}"/> for <see cref="IReducingState{T}"/>.
+///
+/// <para>The function can not be a <see cref="IRichFunction"/>, because the state does not open
+/// it.</para>
+///
+/// <para>PORT NOTE: Java only checks this in its first generation of state descriptors.</para>
+/// </summary>
 /// <typeparam name="T">The type of the values that can be added to the state.</typeparam>
 [Experimental]
 public class ReducingStateDescriptor<T> : StateDescriptor<T>
@@ -36,8 +44,7 @@ public class ReducingStateDescriptor<T> : StateDescriptor<T>
     public ReducingStateDescriptor(string stateId, IReduceFunction<T> reduceFunction)
         : base(stateId)
     {
-        ArgumentNullException.ThrowIfNull(reduceFunction);
-        ReduceFunction = reduceFunction;
+        ReduceFunction = FunctionUtils.CheckNotRich(reduceFunction);
     }
 
     /// <summary>Creates a new <c>ReducingStateDescriptor</c> with the given stateId, function and
@@ -49,8 +56,7 @@ public class ReducingStateDescriptor<T> : StateDescriptor<T>
         string stateId, IReduceFunction<T> reduceFunction, TypeInformation<T> typeInfo)
         : base(stateId, typeInfo)
     {
-        ArgumentNullException.ThrowIfNull(reduceFunction);
-        ReduceFunction = reduceFunction;
+        ReduceFunction = FunctionUtils.CheckNotRich(reduceFunction);
     }
 
     /// <summary>Creates a new <c>ReducingStateDescriptor</c> with the given stateId, function and
@@ -62,8 +68,7 @@ public class ReducingStateDescriptor<T> : StateDescriptor<T>
         string stateId, IReduceFunction<T> reduceFunction, TypeSerializer<T> serializer)
         : base(stateId, serializer)
     {
-        ArgumentNullException.ThrowIfNull(reduceFunction);
-        ReduceFunction = reduceFunction;
+        ReduceFunction = FunctionUtils.CheckNotRich(reduceFunction);
     }
 
     /// <inheritdoc cref="ReducingStateDescriptor{T}(string, IReduceFunction{T})"/>

@@ -45,6 +45,20 @@ public class ReducingStateDescriptorTest
                 "testName", Reducer, BasicTypeInfo.IntTypeInfo).ReduceFunction);
     }
 
+    /// <summary>Java does not check this.</summary>
+    [Fact]
+    public void TestRichFunctionIsRejected()
+    {
+        var reducer = new State.ReducingStateDescriptorTest.RichFirstValue();
+
+        State.ReducingStateDescriptorTest.AssertRejected(
+            () => new ReducingStateDescriptor<int>("testName", reducer));
+        State.ReducingStateDescriptorTest.AssertRejected(
+            () => new ReducingStateDescriptor<int>("testName", reducer, BasicTypeInfo.IntTypeInfo));
+        State.ReducingStateDescriptorTest.AssertRejected(
+            () => new ReducingStateDescriptor<int>("testName", reducer, IntSerializer.Instance));
+    }
+
     [Fact]
     public void TestTypeInformation()
     {
