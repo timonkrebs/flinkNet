@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using FlinkNet.Api.Common.Operators;
 using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
@@ -61,6 +62,12 @@ public class PojoRecordSerializerTest : SerializerTestBase<PojoRecordSerializerT
             CreateComparator<TestUserClass>("NestedClass.Dumm2").Hash(record));
 
         // the fields of the tuple are in another order
+        var fieldKey = new ExpressionKeys<Tuple3<int, string, double>>(
+            [1, 0, 2], TypeInformation.Of<Tuple3<int, string, double>>());
+        var expressKey = new ExpressionKeys<TestUserClass>(
+            ["NestedClass.Dumm2", "NestedClass.Dumm1", "NestedClass.Dumm3"],
+            TypeInformation.Of<TestUserClass>());
+        Assert.True(fieldKey.AreCompatible(expressKey));
         Assert.Equal(
             CreateComparator<Tuple3<int, string, double>>("f1", "f0", "f2").Hash(new(1, "haha", 4d)),
             CreateComparator<TestUserClass>("NestedClass.Dumm2", "NestedClass.Dumm1", "NestedClass.Dumm3")

@@ -301,6 +301,15 @@ public class JavaPrimitivesTest
         Assert.Throws<FormatException>(() => JavaPrimitives.ParseFloat("1,5"));
     }
 
+    /// <summary>Java's white space ends at U+0020.</summary>
+    [Theory]
+    [InlineData("", "")]
+    [InlineData(" \0 ", "")]
+    [InlineData("a", "a")]
+    [InlineData("\t a b\u001F\r\n", "a b")]
+    [InlineData("\u00A0a\u3000", "\u00A0a\u3000")]
+    public void TestTrim(string value, string expected) => Assert.Equal(expected, JavaPrimitives.Trim(value));
+
     /// <summary>Java's collection equality and hashing (values from a JDK): lists are ordered
     /// and equal across implementations; maps and sets compare by content and hash as sums;
     /// elements use Java's equality (so [-0.0] differs from [0.0]); a list never equals a set or

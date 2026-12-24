@@ -162,7 +162,7 @@ internal static partial class TupleFieldExpression
 {
     public const string SelectAll = "*";
 
-    private const string SelectAllScala = "_";
+    public const string SelectAllScala = "_";
 
     public static bool IsWildcard(string expression) => expression is SelectAll or SelectAllScala;
 
