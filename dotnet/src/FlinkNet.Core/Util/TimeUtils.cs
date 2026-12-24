@@ -221,6 +221,12 @@ public static class TimeUtils
     internal static long ToMillis(TimeSpan duration) =>
         duration.Ticks / TimeSpan.TicksPerMillisecond;
 
+    /// <summary>Java's <c>Duration.toNanos</c>.</summary>
+    /// <exception cref="OverflowException">If the duration has too many nanoseconds for a <c>long</c>, which
+    /// ends at about 292 years.</exception>
+    internal static long ToNanos(TimeSpan duration) =>
+        checked(duration.Ticks * TimeSpan.NanosecondsPerTick);
+
     /// <summary>
     /// Java's <c>Duration.ofMillis</c>. Unlike <see cref="TimeSpan.FromMilliseconds(double)"/> it
     /// is exact for every value in the range.

@@ -89,6 +89,7 @@ dotnet test
 | `org.apache.flink.core.memory`            | `FlinkNet.Core.Memory`            |
 | `org.apache.flink.types`                  | `FlinkNet.Types`                  |
 | `org.apache.flink.util`                   | `FlinkNet.Util`                   |
+| `org.apache.flink.util.clock`             | `FlinkNet.Util.Clocks`            |
 
 The `java` segment of Java package names is dropped — it is meaningless in .NET.
 
