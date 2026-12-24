@@ -93,7 +93,7 @@ public abstract class TypeComparator
 
     /// <summary>Creates a key of a tuple comparator, which compares the field at the given position
     /// with this comparator.</summary>
-    internal abstract TupleKey<TTuple> CreateTupleKey<TTuple>(int position)
+    internal abstract KeyField<TTuple> CreateTupleKey<TTuple>(int position)
         where TTuple : Tuple;
 }
 
@@ -184,6 +184,6 @@ public abstract class TypeComparator<T> : TypeComparator
     public virtual int CompareAgainstReference(IComparable[] keys) =>
         throw new NotSupportedException("Workaround hack.");
 
-    internal sealed override TupleKey<TTuple> CreateTupleKey<TTuple>(int position) =>
+    internal sealed override KeyField<TTuple> CreateTupleKey<TTuple>(int position) =>
         new TupleKey<TTuple, T>(position, this);
 }

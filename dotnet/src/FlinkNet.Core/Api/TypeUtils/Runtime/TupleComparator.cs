@@ -24,30 +24,17 @@ using Tuple = FlinkNet.Api.Tuples.Tuple;
 
 namespace FlinkNet.Api.TypeUtils.Runtime;
 
-/// <summary>
-/// Comparator for Flink tuples. The key fields are compared one after the other, each with its own
-/// comparator, until a field decides.
-///
-/// <para>PORT NOTE: Java's <c>TupleComparatorBase</c>/<c>TupleComparator</c> pair is merged. Java
-/// also wraps the loops over the keys in try blocks and so reports an error inside the comparator
-/// of a field as a null or missing key. Here, only reading a key reports these.</para>
-/// </summary>
+/// <summary>Comparator for Flink tuples.</summary>
 /// <typeparam name="T">The tuple type.</typeparam>
 [Internal]
-public sealed class TupleComparator<T> : CompositeTypeComparator<T>
+public sealed class TupleComparator<T> : KeyFieldsComparator<T>
     where T : Tuple
 {
-    // the key fields, in the order in which they are compared
-    private readonly TupleKey<T>[] _keys;
+    // the positions of the key fields
+    private readonly int[] _keyPositions;
 
     // the first n fields, to deserialize them for comparison
     private readonly SerializedFieldPair[] _serializedFields;
-
-    // the lengths of the leading keys that make up the normalized key
-    private readonly int[] _normalizedKeyLengths;
-
-    // whether the normalized key lacks a part of the keys, even at its full length
-    private readonly bool _isNormalizedKeyIncomplete;
 
     /// <param name="keyPositions">The positions of the key fields, in the order in which they are
     /// compared.</param>
@@ -55,6 +42,22 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
     /// <param name="serializers">The serializers of the first fields of the tuple, at least up to
     /// the last key field.</param>
     public TupleComparator(int[] keyPositions, TypeComparator[] comparators, TypeSerializer[] serializers)
+        : base(CreateKeys(keyPositions, comparators))
+    {
+        _keyPositions = [.. keyPositions];
+        _serializedFields = serializers
+            .Select((serializer, pos) => serializer.CreateFieldPair(pos))
+            .ToArray();
+    }
+
+    private TupleComparator(TupleComparator<T> toClone)
+        : base(toClone)
+    {
+        _keyPositions = toClone._keyPositions;
+        _serializedFields = Array.ConvertAll(toClone._serializedFields, field => field.Duplicate());
+    }
+
+    private static KeyField<T>[] CreateKeys(int[] keyPositions, TypeComparator[] comparators)
     {
         if (keyPositions.Length != comparators.Length)
         {
@@ -62,138 +65,9 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
                 $"The number of key positions ({keyPositions.Length}) does not match the number of "
                     + $"comparators ({comparators.Length}).");
         }
-        _keys = comparators
+        return comparators
             .Zip(keyPositions, (comparator, pos) => comparator.CreateTupleKey<T>(pos))
             .ToArray();
-        _serializedFields = serializers
-            .Select((serializer, pos) => serializer.CreateFieldPair(pos))
-            .ToArray();
-
-        // set up auxiliary fields for normalized key support
-        var normalizedKeyLengths = new List<int>(comparators.Length);
-        int numCompleteKeys = 0;
-        foreach (TypeComparator k in comparators)
-        {
-            // as long as the leading keys support normalized keys, we can build up the composite
-            // key; the first comparator decides whether we need to invert the key direction, and a
-            // successor that does not agree cannot be part of the normalized key
-            if (!k.SupportsNormalizedKey
-                || (normalizedKeyLengths.Count > 0 && k.InvertNormalizedKey != InvertNormalizedKey))
-            {
-                break;
-            }
-            InvertNormalizedKey = k.InvertNormalizedKey;
-
-            int len = k.NormalizeKeyLen;
-            if (len < 0)
-            {
-                throw new ArgumentException(
-                    $"Comparator {k.GetType()} specifies an invalid length for the normalized key: {len}");
-            }
-            normalizedKeyLengths.Add(len);
-
-            if (len > int.MaxValue - NormalizeKeyLen)
-            {
-                // overflow, which means we are out of budget for normalized key space anyways
-                NormalizeKeyLen = int.MaxValue;
-                break;
-            }
-            NormalizeKeyLen += len;
-
-            // PORT NOTE: Java goes on with the next key even if the normalized key of this one does
-            // not decide its order, as for a BigDecimal. The normalized key of the tuple then sorts
-            // wrongly, or is not reported as a prefix.
-            if (k.IsNormalizedKeyPrefixOnly(len))
-            {
-                break;
-            }
-            numCompleteKeys++;
-        }
-        _normalizedKeyLengths = normalizedKeyLengths.ToArray();
-        _isNormalizedKeyIncomplete = numCompleteKeys < comparators.Length;
-    }
-
-    private TupleComparator(TupleComparator<T> toClone)
-    {
-        _keys = Array.ConvertAll(
-            toClone._keys, key => key.Comparator.Duplicate().CreateTupleKey<T>(key.Position));
-        _serializedFields = Array.ConvertAll(toClone._serializedFields, field => field.Duplicate());
-
-        _normalizedKeyLengths = toClone._normalizedKeyLengths;
-        _isNormalizedKeyIncomplete = toClone._isNormalizedKeyIncomplete;
-        NormalizeKeyLen = toClone.NormalizeKeyLen;
-        InvertNormalizedKey = toClone.InvertNormalizedKey;
-    }
-
-    // --------------------------------------------------------------------------------------------
-    //  Comparator Methods
-    // --------------------------------------------------------------------------------------------
-
-    public override void GetFlatComparator(List<TypeComparator> flatComparators)
-    {
-        foreach (TupleKey<T> key in _keys)
-        {
-            flatComparators.AddRange(key.Comparator.GetFlatComparators());
-        }
-    }
-
-    public override int Hash(T record)
-    {
-        int code = _keys[0].Hash(record);
-        for (int i = 1; i < _keys.Length; i++)
-        {
-            // salt code with (i % HashSalt.Length)-th salt component
-            code = unchecked(code * TupleComparator.HashSalt[i & 0x1F]);
-            code = unchecked(code + _keys[i].Hash(record));
-        }
-        return code;
-    }
-
-    public override void SetReference(T toCompare)
-    {
-        foreach (TupleKey<T> key in _keys)
-        {
-            key.SetReference(toCompare);
-        }
-    }
-
-    public override bool EqualToReference(T candidate)
-    {
-        foreach (TupleKey<T> key in _keys)
-        {
-            if (!key.EqualToReference(candidate))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    public override int CompareToReference(TypeComparator<T> referencedComparator)
-    {
-        TupleKey<T>[] otherKeys = ((TupleComparator<T>)referencedComparator)._keys;
-        for (int i = 0; i < _keys.Length; i++)
-        {
-            int cmp = _keys[i].CompareToReference(otherKeys[i]);
-            if (cmp != 0)
-            {
-                return cmp;
-            }
-        }
-        return 0;
-    }
-
-    public override int Compare(T first, T second)
-    {
-        foreach (TupleKey<T> key in _keys)
-        {
-            int cmp = key.Compare(first, second);
-            if (cmp != 0)
-            {
-                return cmp;
-            }
-        }
-        return 0;
     }
 
     public override int CompareSerialized(IDataInputView firstSource, IDataInputView secondSource)
@@ -203,13 +77,14 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
             field.Deserialize(firstSource, secondSource);
         }
 
-        foreach (TupleKey<T> key in _keys)
+        for (int i = 0; i < _keyPositions.Length; i++)
         {
-            if ((uint)key.Position >= (uint)_serializedFields.Length)
+            int position = _keyPositions[i];
+            if ((uint)position >= (uint)_serializedFields.Length)
             {
-                throw new KeyFieldOutOfBoundsException(key.Position);
+                throw new KeyFieldOutOfBoundsException(position);
             }
-            int cmp = _serializedFields[key.Position].Compare(key.Comparator);
+            int cmp = _serializedFields[position].Compare(Keys[i].Comparator);
             if (cmp != 0)
             {
                 return cmp;
@@ -218,64 +93,5 @@ public sealed class TupleComparator<T> : CompositeTypeComparator<T>
         return 0;
     }
 
-    public override bool SupportsNormalizedKey => _normalizedKeyLengths.Length > 0;
-
-    public override int NormalizeKeyLen { get; }
-
-    public override bool IsNormalizedKeyPrefixOnly(int keyBytes) =>
-        _isNormalizedKeyIncomplete || NormalizeKeyLen == int.MaxValue || NormalizeKeyLen > keyBytes;
-
-    public override void PutNormalizedKey(T record, MemorySegment target, int offset, int numBytes)
-    {
-        for (int i = 0; i < _normalizedKeyLengths.Length && numBytes > 0; i++)
-        {
-            int len = Math.Min(numBytes, _normalizedKeyLengths[i]);
-            _keys[i].PutNormalizedKey(record, target, offset, len);
-            numBytes -= len;
-            offset += len;
-        }
-    }
-
-    public override bool InvertNormalizedKey { get; }
-
-    public override bool SupportsSerializationWithKeyNormalization => false;
-
-    public override void WriteWithKeyNormalization(T record, IDataOutputView target) =>
-        throw new NotSupportedException();
-
-    public override T ReadWithKeyDenormalization(T reuse, IDataInputView source) =>
-        throw new NotSupportedException();
-
-    public override int ExtractKeys(object record, object?[] target, int index)
-    {
-        int localIndex = index;
-        foreach (TupleKey<T> key in _keys)
-        {
-            // unlike the methods above, this one accepts null keys
-            object? field = ((Tuple)record).GetField<object>(key.Position);
-            localIndex += key.Comparator.ExtractKeys(field!, target, localIndex);
-        }
-        return localIndex - index;
-    }
-
     public override TypeComparator<T> Duplicate() => new TupleComparator<T>(this);
-}
-
-/// <summary>The constants of <see cref="TupleComparator{T}"/>.</summary>
-internal static class TupleComparator
-{
-    /// <summary>
-    /// A sequence of prime numbers to be used for salting the computed hash values. Based on some
-    /// empirical evidence, we are using a 32-element subsequence of the OEIS sequence #A068652
-    /// (numbers such that every cyclic permutation is a prime).
-    /// </summary>
-    /// <seealso href="http://en.wikipedia.org/wiki/List_of_prime_numbers"/>
-    /// <seealso href="http://oeis.org/A068652"/>
-    public static ReadOnlySpan<int> HashSalt =>
-    [
-        73, 79, 97, 113, 131, 197, 199, 311,
-        337, 373, 719, 733, 919, 971, 991, 1193,
-        1931, 3119, 3779, 7793, 7937, 9311, 9377, 11939,
-        19391, 19937, 37199, 39119, 71993, 91193, 93719, 93911,
-    ];
 }
