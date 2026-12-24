@@ -33,9 +33,26 @@ public class LocalDataInputStream : FSDataInputStream
     /// Constructs a new <c>LocalDataInputStream</c> object from a given file.
     /// </summary>
     /// <param name="filePath">the file this data input stream reads from</param>
+    /// <exception cref="FileNotFoundException">if the file does not exist, or if it cannot be
+    /// accessed</exception>
     public LocalDataInputStream(string filePath)
     {
-        _fis = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        _fis = OpenFile(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+    }
+
+    /// <summary>Opens a file. Like Java's file streams, this throws a <see cref="FileNotFoundException"/> for
+    /// a missing directory, for missing permissions and for a path that denotes a directory. Callers of the
+    /// file system only expect an <see cref="IOException"/>.</summary>
+    internal static FileStream OpenFile(string filePath, FileMode mode, FileAccess access, FileShare share)
+    {
+        try
+        {
+            return new FileStream(filePath, mode, access, share);
+        }
+        catch (Exception e) when (e is DirectoryNotFoundException or UnauthorizedAccessException)
+        {
+            throw new FileNotFoundException(e.Message, filePath, e);
+        }
     }
 
     public override void Seek(long desired) => _fis.Seek(desired, SeekOrigin.Begin);

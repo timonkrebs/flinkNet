@@ -252,6 +252,8 @@ has a native C# equivalent:
      scheme registry (plugins/service-loading deferred),
      `FSDataInput/OutputStream` over `System.IO.Stream`,
      `IFileStatus`/`IBlockLocation`, and the full `LocalFileSystem`.
+     If a deleted directory contains links to other directories, the
+     files in those are kept (PORT NOTE); Java deletes them.
      `StringUtils` DataView string I/O unblocked and added.
    - ✅ core.io: `IIOReadableWritable`, `IVersioned`,
      `ISimpleVersionedSerializer` + `SimpleVersionedSerialization`

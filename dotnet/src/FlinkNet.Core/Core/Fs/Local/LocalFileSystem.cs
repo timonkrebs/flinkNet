@@ -43,8 +43,14 @@ public class LocalFileSystem : FileSystem
         new(new PathUri("file", null, Path.AbsoluteUriPath(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))));
 
-    public override IBlockLocation[] GetFileBlockLocations(IFileStatus file, long start, long len) =>
-        [new LocalBlockLocation(file.Len)];
+    public override IBlockLocation[] GetFileBlockLocations(IFileStatus file, long start, long len)
+    {
+        if (file is LocalFileStatus)
+        {
+            return [new LocalBlockLocation(file.Len)];
+        }
+        throw new IOException("File status does not belong to the LocalFileSystem: " + file);
+    }
 
     public override IFileStatus GetFileStatus(Path f)
     {
@@ -53,7 +59,7 @@ public class LocalFileSystem : FileSystem
         {
             return new LocalFileStatus(new DirectoryInfo(filePath), this);
         }
-        if (File.Exists(filePath))
+        if (FileExists(filePath))
         {
             return new LocalFileStatus(new FileInfo(filePath), this);
         }
@@ -75,68 +81,68 @@ public class LocalFileSystem : FileSystem
         return new LocalDataInputStream(filePath);
     }
 
+    /// <inheritdoc/>
+    /// <remarks>PORT NOTE: if the directory contains a link to another directory, only the link is
+    /// deleted. Java also deletes everything in that other directory.</remarks>
     public override bool Delete(Path f, bool recursive)
     {
         string filePath = PathToFilePath(f);
-        try
+        if (Directory.Exists(filePath))
         {
-            if (File.Exists(filePath))
+            if (!recursive)
             {
-                File.Delete(filePath);
-                return true;
-            }
-            if (Directory.Exists(filePath))
-            {
-                if (!recursive && Directory.EnumerateFileSystemEntries(filePath).Any())
+                string[] containedFiles = GetEntries(filePath)
+                    ?? throw new IOException(
+                        "Directory " + filePath + " does not exist or an I/O error occurred");
+                if (containedFiles.Length != 0)
                 {
-                    throw new IOException(
-                        "Directory " + filePath + " is not empty and cannot be deleted "
-                            + "non-recursively.");
+                    throw new IOException("Directory " + filePath + " is not empty");
                 }
-                Directory.Delete(filePath, recursive);
-                return true;
             }
-            return false;
+            return TryAccess(() => Directory.Delete(filePath, recursive));
         }
-        catch (FileNotFoundException)
-        {
-            return false;
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return false;
-        }
+        return File.Exists(filePath) && TryAccess(() => File.Delete(filePath));
     }
 
-    public override IFileStatus[] ListStatus(Path f)
+    /// <summary>
+    /// List the statuses of the files/directories in the given path if the path is a directory.
+    /// </summary>
+    /// <param name="f">given path</param>
+    /// <returns>the statuses of the files/directories in the given path, or null if the path does not
+    /// exist or cannot be accessed</returns>
+    public override IFileStatus[]? ListStatus(Path f)
     {
         string filePath = PathToFilePath(f);
-        if (File.Exists(filePath))
+        if (FileExists(filePath))
         {
             return [GetFileStatus(f)];
         }
-        if (!Directory.Exists(filePath))
-        {
-            throw new FileNotFoundException("File " + f + " does not exist.");
-        }
-
-        return Directory
-            .EnumerateFileSystemEntries(filePath)
-            .Select(entry => GetFileStatus(new Path(f, System.IO.Path.GetFileName(entry))))
-            .ToArray();
+        return Directory.Exists(filePath)
+            ? GetEntries(filePath)
+                ?.Select(entry => GetFileStatus(new Path(f, System.IO.Path.GetFileName(entry))))
+                .ToArray()
+            : null;
     }
 
     public override bool Mkdirs(Path f)
     {
         ArgumentNullException.ThrowIfNull(f);
-        string filePath = PathToFilePath(f);
-        if (File.Exists(filePath))
+        return MkdirsInternal(PathToFilePath(f));
+    }
+
+    private static bool MkdirsInternal(string filePath)
+    {
+        if (Directory.Exists(filePath))
         {
-            // a file with this name already exists
-            return false;
+            return true;
         }
-        Directory.CreateDirectory(filePath);
-        return true;
+        if (FileExists(filePath))
+        {
+            throw new IOException("Cannot create the directory " + filePath + ", because it is a file.");
+        }
+        string? parent = System.IO.Path.GetDirectoryName(filePath);
+        return (string.IsNullOrEmpty(parent) || MkdirsInternal(parent))
+            && TryAccess(() => Directory.CreateDirectory(filePath));
     }
 
     public override FSDataOutputStream Create(Path f, WriteMode overwriteMode)
@@ -149,7 +155,7 @@ public class LocalFileSystem : FileSystem
         }
 
         Path? parent = f.GetParent();
-        if (parent != null && !Mkdirs(parent) && !Exists(parent))
+        if (parent != null && !Mkdirs(parent))
         {
             throw new IOException("Mkdirs failed to create " + parent);
         }
@@ -168,89 +174,57 @@ public class LocalFileSystem : FileSystem
         string? dstParent = System.IO.Path.GetDirectoryName(dstPath);
         if (!string.IsNullOrEmpty(dstParent))
         {
-            try
-            {
-                Directory.CreateDirectory(dstParent);
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
+            TryAccess(() => Directory.CreateDirectory(dstParent));
         }
 
         string srcFull = System.IO.Path.GetFullPath(srcPath);
         string dstFull = System.IO.Path.GetFullPath(dstPath);
-        bool srcExists = File.Exists(srcPath) || Directory.Exists(srcPath);
+        bool srcIsDirectory = Directory.Exists(srcPath);
+        if (!srcIsDirectory && !File.Exists(srcPath))
+        {
+            return false;
+        }
 
         // Files.move onto the very same path is a successful no-op; without this check the
         // replace-existing handling below would delete the source before moving it
-        if (srcExists && string.Equals(srcFull, dstFull, StringComparison.Ordinal))
+        if (string.Equals(srcFull, dstFull, StringComparison.Ordinal))
         {
             return true;
         }
 
-        // on case-insensitive file systems, a case-only rename names the same entry: rename it
-        // directly, since the replace-existing handling below would delete the source as the
-        // "existing destination"
-        if (srcExists && string.Equals(srcFull, dstFull, FileSystemPathComparison))
-        {
-            try
-            {
-                if (File.Exists(srcPath))
-                {
-                    File.Move(srcPath, dstPath);
-                }
-                else
-                {
-                    Directory.Move(srcPath, dstPath);
-                }
-                return true;
-            }
-            catch (IOException)
-            {
-                return false;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return false;
-            }
-        }
+        // on case-insensitive file systems, a case-only rename names the same entry, which must not
+        // be deleted as the "existing destination"
+        bool isSameEntry = string.Equals(srcFull, dstFull, FileSystemPathComparison);
 
         // Java moves with REPLACE_EXISTING: an existing destination file or empty directory
         // is replaced, while the regular "move failed" conditions come back as false
         try
         {
-            if (File.Exists(srcPath))
+            if (!isSameEntry && Directory.Exists(dstPath))
             {
-                if (Directory.Exists(dstPath))
+                if (GetEntries(dstPath) is not { Length: 0 })
                 {
-                    Directory.Delete(dstPath, recursive: false);
+                    return false;
                 }
-                File.Move(srcPath, dstPath, overwrite: true);
-                return true;
+                Directory.Delete(dstPath, recursive: false);
             }
-            if (Directory.Exists(srcPath))
+
+            if (srcIsDirectory)
             {
-                if (File.Exists(dstPath))
+                if (!isSameEntry)
                 {
                     File.Delete(dstPath);
                 }
-                else if (Directory.Exists(dstPath))
-                {
-                    Directory.Delete(dstPath, recursive: false);
-                }
                 Directory.Move(srcPath, dstPath);
-                return true;
             }
-            return false;
+            else
+            {
+                File.Move(srcPath, dstPath, overwrite: !isSameEntry);
+            }
+            return true;
         }
-        catch (IOException)
-        {
-            return false;
-        }
-        catch (UnauthorizedAccessException)
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException
+            or UnauthorizedAccessException)
         {
             return false;
         }
@@ -267,6 +241,56 @@ public class LocalFileSystem : FileSystem
             || OperatingSystem.IsTvOS() || OperatingSystem.IsMacCatalyst()
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
+
+    /// <summary>
+    /// Whether a file exists. In contrast to <see cref="File.Exists(string)"/>, this is false for a link
+    /// to a file that does not exist, as in Java.
+    /// </summary>
+    private static bool FileExists(string filePath)
+    {
+        try
+        {
+            return File.Exists(filePath) && FollowLinks(new FileInfo(filePath)).Exists;
+        }
+        catch (IOException)
+        {
+            // the links form a circle
+            return false;
+        }
+    }
+
+    /// <summary>Returns the file or directory at the end of a chain of links, or the given one if it is not
+    /// a link.</summary>
+    internal static FileSystemInfo FollowLinks(FileSystemInfo file) =>
+        (file.LinkTarget is null ? null : file.ResolveLinkTarget(returnFinalTarget: true)) ?? file;
+
+    /// <summary>Returns the files and directories in a directory, or null if it cannot be read.</summary>
+    private static string[]? GetEntries(string directoryPath)
+    {
+        try
+        {
+            return Directory.GetFileSystemEntries(directoryPath);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Runs an operation and returns whether it succeeded, like the methods of Java's
+    /// <c>File</c>.</summary>
+    private static bool TryAccess(Action operation)
+    {
+        try
+        {
+            operation();
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Converts the given Flink path to a local file system path.</summary>
     internal static string PathToFilePath(Path path)

@@ -30,6 +30,10 @@ public class LocalFileStatus : IFileStatus
     /// <summary>The file/directory this status belongs to.</summary>
     private readonly FileSystemInfo _file;
 
+    /// <summary>What a link points to, or the file/directory itself if it is not a link. As in Java, the
+    /// length and the modification time are those of the target of a link.</summary>
+    private readonly FileSystemInfo _target;
+
     /// <summary>The path of this status.</summary>
     private readonly Path _path;
 
@@ -49,7 +53,8 @@ public class LocalFileStatus : IFileStatus
         // turns the server of a UNC path (//server/share) into an authority; the port builds
         // the path from components, keeping it a local path like Path.fromLocalFile does
         _path = new Path(new PathUri(fs.GetUri().Scheme, null, Path.AbsoluteUriPath(f.FullName)));
-        _len = f is FileInfo info && info.Exists ? info.Length : 0;
+        _target = LocalFileSystem.FollowLinks(f);
+        _len = _target is FileInfo { Exists: true } info ? info.Length : 0;
     }
 
     // we don't have access times for local files (as in Java)
@@ -60,7 +65,7 @@ public class LocalFileStatus : IFileStatus
     public long Len => _len;
 
     public long ModificationTime =>
-        new DateTimeOffset(_file.LastWriteTimeUtc).ToUnixTimeMilliseconds();
+        new DateTimeOffset(_target.LastWriteTimeUtc).ToUnixTimeMilliseconds();
 
     public short Replication => 1;
 
