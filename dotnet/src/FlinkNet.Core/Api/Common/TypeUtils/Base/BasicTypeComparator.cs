@@ -30,9 +30,10 @@ namespace FlinkNet.Api.Common.TypeUtils.Base;
 /// (culture-sensitive string comparison, a per-process randomized string hash, other
 /// primitive hashes, an IEEE-style floating-point order), so subclasses supply Java's natural
 /// order in <see cref="CompareValues"/> and Java's hash in <see cref="JavaHashCode"/>. Java's
-/// <c>equals</c> agrees with its <c>compareTo</c> for every basic type, so
-/// <see cref="EqualToReference"/> is <c>CompareValues(..) == 0</c>. The Java
-/// <c>Serializable</c> marker is dropped (no Java serialization in the port).</para>
+/// <c>equals</c> agrees with its <c>compareTo</c> for every basic type except <c>BigDecimal</c>
+/// (see <see cref="BigDecComparator"/>), so <see cref="EqualToReference"/> is
+/// <c>CompareValues(..) == 0</c>. The Java <c>Serializable</c> marker is dropped (no Java
+/// serialization in the port).</para>
 /// </summary>
 /// <typeparam name="T">The basic type.</typeparam>
 [Internal]

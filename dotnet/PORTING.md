@@ -292,13 +292,14 @@ has a native C# equivalent:
      (`Util.JavaPrimitives`: Java's `hashCode`, `Float/Double.compare`,
      canonical NaN bits; ordinal string order); the float/double
      serialized comparison keeps Java's IEEE-operator semantics.
-     Deferred: Date/BigInteger/... comparators.
-   - ✅ big numbers, dates and times: the serializers of `BigInteger`,
-     `decimal` (`BigDecSerializer`), `DateOnly`, `TimeOnly`, `DateTime`
-     (`LocalDateTimeSerializer`) and `DateTimeOffset`
-     (`InstantSerializer`), with their snapshots. The format is Java's
-     with two additions (PORT NOTEs): a `DateTime` has one more byte for
-     its `Kind`, a `DateTimeOffset` two more for its offset. `Guid` and
+   - ✅ big numbers, dates and times: the serializers with their snapshots
+     and the comparators of `BigInteger`, `decimal` (`BigDecSerializer`),
+     `DateOnly`, `TimeOnly`, `DateTime` (`LocalDateTimeSerializer`) and
+     `DateTimeOffset` (`InstantSerializer`). The format is Java's with
+     two additions (PORT NOTEs): a `DateTime` has one more byte for its
+     `Kind`, a `DateTimeOffset` two more for its offset. As keys, values
+     that are equal in .NET are equal: a kind, an offset and the trailing
+     zeros of a `decimal` do not matter (PORT NOTEs). `Guid` and
      `TimeSpan` have a format of their own, as Java uses Kryo for `UUID`
      and `Duration`. Java's serializers of these types also write null;
      here, `NullSupportingSerializer<T>` does that for the nullable
