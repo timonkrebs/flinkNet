@@ -169,21 +169,29 @@ public class LocalFileSystem : FileSystem
         string srcPath = PathToFilePath(src);
         string dstPath = PathToFilePath(dst);
 
+        bool srcIsDirectory = Directory.Exists(srcPath);
+        bool srcExists = srcIsDirectory || File.Exists(srcPath);
+
         // the move fails if the destination directory doesn't exist; Java ignores the
-        // mkdirs() result, so creation failures surface through the move below
+        // mkdirs() result, so creation failures surface through the move below. Only a file in
+        // the place of the directory is reported here, because .NET's move does not distinguish
+        // it from a missing directory.
         string? dstParent = System.IO.Path.GetDirectoryName(dstPath);
-        if (!string.IsNullOrEmpty(dstParent))
+        try
         {
-            TryAccess(() => Directory.CreateDirectory(dstParent));
+            _ = string.IsNullOrEmpty(dstParent) || MkdirsInternal(dstParent);
+        }
+        catch (IOException) when (!srcExists)
+        {
+            // there is nothing to move, which is not an error
+        }
+        if (!srcExists)
+        {
+            return false;
         }
 
         string srcFull = System.IO.Path.GetFullPath(srcPath);
         string dstFull = System.IO.Path.GetFullPath(dstPath);
-        bool srcIsDirectory = Directory.Exists(srcPath);
-        if (!srcIsDirectory && !File.Exists(srcPath))
-        {
-            return false;
-        }
 
         // Files.move onto the very same path is a successful no-op; without this check the
         // replace-existing handling below would delete the source before moving it

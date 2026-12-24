@@ -318,6 +318,27 @@ public class LocalFileSystemTest : IDisposable
     }
 
     [Fact]
+    public void TestRenameToPathBelowFile()
+    {
+        FileSystem fs = FileSystem.GetLocalFileSystem();
+        Path file = TempPath("file");
+        CreateFile(file, "content");
+        CreateFile(TempPath("directory/source"), "source");
+
+        foreach (Path source in new[] { TempPath("directory/source"), TempPath("directory") })
+        {
+            Assert.Throws<IOException>(() => fs.Rename(source, new Path(file, "target")));
+            Assert.Throws<IOException>(() => fs.Rename(source, new Path(file, "sub/target")));
+            Assert.True(fs.Exists(source));
+        }
+
+        // a missing source is not an error, and the directory of the destination is still created
+        Assert.False(fs.Rename(TempPath("missing"), new Path(file, "target")));
+        Assert.False(fs.Rename(TempPath("missing"), TempPath("new/target")));
+        Assert.True(fs.GetFileStatus(TempPath("new")).IsDir);
+    }
+
+    [Fact]
     public async Task TestConcurrentMkdirs()
     {
         const int directoryDepth = 10;
