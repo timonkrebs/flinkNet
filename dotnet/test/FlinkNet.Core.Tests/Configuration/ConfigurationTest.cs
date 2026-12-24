@@ -722,6 +722,31 @@ public class ConfigurationTest
         Assert.DoesNotContain("System.Collections", rendered);
     }
 
+    /// <summary>The strings of Java's options (outcomes verified on a JDK).</summary>
+    [Fact]
+    public void TestOptionToString()
+    {
+        Assert.Equal(
+            "Key: 'a' , default: true (fallback keys: [])",
+            ConfigOptions.Key("a").BooleanType().DefaultValue(true).ToString());
+        Assert.Equal(
+            "Key: 'a' , default: 1.5 (fallback keys: [])",
+            ConfigOptions.Key("a").DoubleType().DefaultValue(1.5).ToString());
+        Assert.Equal(
+            "Key: 'a' , default: null (fallback keys: [])",
+            ConfigOptions.Key("a").StringType().NoDefaultValue().ToString());
+        Assert.Equal(
+            "Key: 'a' , default: [1, 2] (fallback keys: [])",
+            ConfigOptions.Key("a").IntType().AsList().DefaultValues(1, 2).ToString());
+        Assert.Equal(
+            "Key: 'a' , default: {k=v} (fallback keys: [{key=b, isDeprecated=false}])",
+            ConfigOptions.Key("a")
+                .MapType()
+                .DefaultValue(new Dictionary<string, string> { ["k"] = "v" })
+                .WithFallbackKeys("b")
+                .ToString());
+    }
+
     /// <summary>Like Java's Map.equals/List.equals, option defaults compare structurally:
     /// maps independent of insertion order, lists of maps element-wise.</summary>
     [Fact]

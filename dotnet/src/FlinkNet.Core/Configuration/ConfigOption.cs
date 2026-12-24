@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Util;
 // The child namespace FlinkNet.Configuration.Description shadows the type name, so the
 // Description type needs an alias inside this namespace.
 using DescriptionDoc = FlinkNet.Configuration.Description.Description;
@@ -223,7 +224,7 @@ public class ConfigOption<T>
             System.Globalization.CultureInfo.InvariantCulture,
             "Key: '{0}' , default: {1} (fallback keys: [{2}])",
             _key,
-            ConfigOptionShared.DefaultValueToString(_defaultValue),
+            JavaPrimitives.DeepToString(_defaultValue),
             string.Join(", ", (IEnumerable<FallbackKey>)_fallbackKeys));
 }
 
@@ -254,18 +255,4 @@ internal static class ConfigOptionShared
 
     internal static int DefaultValueHashCode(object? defaultValue) =>
         ConfigurationUtils.ValueHashCode(defaultValue);
-
-    /// <summary>Renders a boxed default for ToString, mirroring Java's implicit conversions.</summary>
-    internal static string DefaultValueToString(object? defaultValue)
-    {
-        if (defaultValue is null)
-        {
-            return "null";
-        }
-        if (defaultValue is not string && defaultValue is System.Collections.IEnumerable seq)
-        {
-            return "[" + string.Join(", ", seq.Cast<object?>()) + "]";
-        }
-        return defaultValue.ToString() ?? "null";
-    }
 }
