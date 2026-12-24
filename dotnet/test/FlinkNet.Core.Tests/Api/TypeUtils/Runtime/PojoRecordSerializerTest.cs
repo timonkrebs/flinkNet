@@ -115,6 +115,35 @@ public class PojoRecordSerializerTest : SerializerTestBase<PojoRecordSerializerT
         AssertRoundTrip(new RecordWithInitProperties { Id = 1, Name = "a" });
     }
 
+    /// <summary>The constructor gets a list, although one of the parameters is of type
+    /// <c>IEnumerable</c>, and the serializer creates an <c>IDictionary</c>.</summary>
+    [Fact]
+    public void TestCollections()
+    {
+        PojoSerializer<RecordWithCollections> serializer = CreateSerializer<RecordWithCollections>();
+        var record = new RecordWithCollections(["a", null], new HashSet<int> { 1, 2 }, new() { ["b"] = 3 })
+        {
+            Set = new SortedSet<int> { 4, 5 },
+        };
+        byte[] data = Write(serializer, record);
+
+        AssertCopy(Read(serializer, data));
+        AssertCopy(Read(serializer, data, new(null, null, null)));
+        AssertCopy(serializer.Copy(record));
+        AssertCopy(serializer.Copy(record, record));
+        AssertRoundTrip(new RecordWithCollections(null, null, null));
+
+        void AssertCopy(RecordWithCollections copy)
+        {
+            Assert.Equal(["a", null], copy.List);
+            Assert.NotSame(record.List, copy.List);
+            Assert.Equal([1, 2], Assert.IsType<List<int>>(copy.Enumerable));
+            Assert.Equal(new() { ["b"] = 3 }, copy.Dictionary);
+            Assert.NotSame(record.Dictionary, copy.Dictionary);
+            Assert.Equal(new HashSet<int> { 4, 5 }, Assert.IsType<HashSet<int>>(copy.Set));
+        }
+    }
+
     [Fact]
     public void TestSubrecords()
     {
@@ -257,6 +286,12 @@ public class PojoRecordSerializerTest : SerializerTestBase<PojoRecordSerializerT
     }
 
     public record Subrecord(int Id, string? Name, double Factor) : RecordWithProperties(Id, Name);
+
+    public record RecordWithCollections(
+        List<string?>? List, IEnumerable<int>? Enumerable, Dictionary<string, int>? Dictionary)
+    {
+        public IReadOnlySet<int>? Set { get; init; }
+    }
 
     public record RecordWithSetters
     {

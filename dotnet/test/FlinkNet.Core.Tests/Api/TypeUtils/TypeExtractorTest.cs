@@ -366,6 +366,134 @@ public class TypeExtractorTest
             serializer, SerializerTestUtils.WriteAndReadSnapshot(serializer).RestoreSerializer());
     }
 
+    // --------------------------------------------------------------------------------------------
+    //  Collections
+    // --------------------------------------------------------------------------------------------
+
+    /// <summary>Java uses Kryo for a class such as <c>LinkedList</c>, for raw types, and for lists of type
+    /// variables.</summary>
+    [Fact]
+    public void TestCollectionTypes()
+    {
+        TypeInformation<PojoWithCollections<int>> typeInfo =
+            TypeInformation.Of<PojoWithCollections<int>>();
+
+        AssertCollectionTypes(typeInfo);
+        AssertCollectionTypes(TypeExtractor.GetForObject(new PojoWithCollections<int>()));
+
+        static void AssertCollectionTypes(TypeInformation typeInfo)
+        {
+            var pojoType = Assert.IsType<PojoTypeInfo<PojoWithCollections<int>>>(typeInfo);
+            Assert.Equal(
+                [
+                    ("CollectionVal", new NullableListTypeInfo<string>()),
+                    ("GenericListVal", new NullableListTypeInfo<int>()),
+                    ("ListVal", new NullableListTypeInfo<string>()),
+                    ("MapVal", new NullableMapTypeInfo<string, int>()),
+                    ("SetVal", new NullableSetTypeInfo<string>()),
+                ],
+                Enumerable.Range(0, pojoType.Arity)
+                    .Select(pojoType.GetPojoFieldAt)
+                    .Select(field => (field.Name, field.TypeInformation)));
+        }
+
+        AssertUnsupported(
+            typeof(LinkedList<string>), $"type '{typeof(LinkedList<string>)}': Only basic types");
+        AssertUnsupported(
+            typeof(System.Collections.IList), "type 'System.Collections.IList': Only basic types");
+        AssertUnsupported(
+            typeof(Tuple1<System.Collections.ArrayList>), "type 'System.Collections.ArrayList' of field F0");
+    }
+
+    /// <summary>The type information of the interfaces is that of Java. The other types have the same, but
+    /// for their own type.</summary>
+    [Fact]
+    public void TestDeclaredTypesOfCollections()
+    {
+        AssertTypeInfo(new NullableListTypeInfo<int?>());
+        AssertTypeInfo(new NullableMapTypeInfo<string, int?>());
+        AssertTypeInfo(new NullableSetTypeInfo<int?>());
+
+        AssertConverted<List<int>>(new NullableListTypeInfo<int>());
+        AssertConverted<IReadOnlyList<int>>(new NullableListTypeInfo<int>());
+        AssertConverted<ICollection<int>>(new NullableListTypeInfo<int>());
+        AssertConverted<IReadOnlyCollection<int>>(new NullableListTypeInfo<int>());
+        AssertConverted<IEnumerable<int>>(new NullableListTypeInfo<int>());
+        AssertConverted<Dictionary<int, long>>(new NullableMapTypeInfo<int, long>());
+        AssertConverted<IReadOnlyDictionary<int, long>>(new NullableMapTypeInfo<int, long>());
+        AssertConverted<HashSet<int>>(new NullableSetTypeInfo<int>());
+        AssertConverted<IReadOnlySet<int>>(new NullableSetTypeInfo<int>());
+
+        static void AssertConverted<T>(TypeInformation expected)
+        {
+            TypeInformation<T> typeInfo = TypeInformation.Of<T>();
+            Assert.Equal(expected, typeInfo.WithoutConversion);
+            Assert.Equal(expected.ToString(), typeInfo.ToString());
+            Assert.Equal(typeof(T), typeInfo.TypeClass);
+            Assert.Equal((0, 1), (typeInfo.Arity, typeInfo.TotalFields));
+            Assert.False(typeInfo.IsKeyType);
+            Assert.Equal(typeInfo, TypeInformation.Of<T>());
+            Assert.Equal(typeInfo.GetHashCode(), TypeInformation.Of<T>().GetHashCode());
+            Assert.False(typeInfo.Equals(expected));
+            Assert.False(expected.Equals(typeInfo));
+        }
+    }
+
+    [Fact]
+    public void TestNestedCollections()
+    {
+        Assert.Equal(
+            "NullableMap<String, NullableList<NullableSet<Int32>>>",
+            TypeInformation.Of<Dictionary<string, List<HashSet<int?>>>>().ToString());
+        Assert.Equal(
+            "NullableList<ObjectArrayTypeInfo<NullableList<Tuple2<String, NullableList<Int32[]>>>>>",
+            TypeInformation.Of<List<List<Tuple2<string, IList<int[]>>>[]>>().ToString());
+        AssertTypeInfo(
+            new NullableListTypeInfo<CustomType>(
+                Assert.IsType<PojoTypeInfo<CustomType>>(TypeInformation.Of<CustomType>())));
+        AssertTypeInfo(
+            new TupleTypeInfo<Tuple2<List<int>, IReadOnlySet<MyEnum>>>(
+                new NullableListTypeInfo<int>(), new NullableSetTypeInfo<MyEnum>()));
+    }
+
+    /// <summary>The classes that a field gets are those that serializers create, whatever the original
+    /// class was.</summary>
+    [Fact]
+    public void TestSerializerOfCollections()
+    {
+        TypeSerializer<PojoWithCollections<int>> serializer = TypeInformation.Of<PojoWithCollections<int>>()
+            .CreateSerializer(new ExecutionConfig().SerializerConfig);
+        var pojo = new PojoWithCollections<int>
+        {
+            MapVal = new() { ["a"] = 1 },
+            ListVal = ["b", null],
+            CollectionVal = new SortedSet<string> { "d", "c" },
+            SetVal = new SortedSet<string> { "f", "e" },
+        };
+
+        PojoWithCollections<int> copy =
+            SerializerTestUtils.Read(serializer, SerializerTestUtils.Write(serializer, pojo));
+
+        Assert.Equal(1, Assert.Single(copy.MapVal!).Value);
+        Assert.Equal(["b", null], copy.ListVal);
+        Assert.Equal(["c", "d"], Assert.IsType<List<string>>(copy.CollectionVal));
+        Assert.True(Assert.IsType<HashSet<string>>(copy.SetVal).SetEquals(["e", "f"]));
+        Assert.Null(copy.GenericListVal);
+    }
+
+    /// <summary>As in Java, collections cannot be keys.</summary>
+    [Fact]
+    public void TestCollectionAsKey()
+    {
+        var typeInfo = Assert.IsType<TupleTypeInfo<Tuple2<List<int>, int>>>(
+            TypeInformation.Of<Tuple2<List<int>, int>>());
+
+        Assert.Equal(2, typeInfo.TotalFields);
+        Assert.NotNull(typeInfo.CreateComparator([1], [true], 0, new ExecutionConfig()));
+        Assert.Throws<ArgumentException>(
+            () => typeInfo.CreateComparator([0], [true], 0, new ExecutionConfig()));
+    }
+
     /// <summary>The extracted type information can create serializers and comparators, also for
     /// nested tuples.</summary>
     [Fact]
@@ -403,7 +531,7 @@ public class TypeExtractorTest
         Type[] types =
         [
             typeof(object), typeof(ITestable), typeof(StructType), typeof(Enum), typeof(Array),
-            typeof(List<int>), typeof(DateTime), typeof(byte), typeof((int, int)), typeof(Uri),
+            typeof(Queue<int>), typeof(DateTime), typeof(byte), typeof((int, int)), typeof(Uri),
             typeof(Action), typeof(System.Text.StringBuilder), typeof(int).MakePointerType(),
         ];
         foreach (Type type in types)
@@ -411,8 +539,8 @@ public class TypeExtractorTest
             AssertUnsupported(
                 type,
                 $"type '{type}': Only basic types such as int and string, enums, IValue types, tuples such"
-                    + " as Tuple2, POJOs, which are public classes or records, arrays, and types with a"
-                    + " TypeInfoFactory are supported.");
+                    + " as Tuple2, POJOs, which are public classes or records, arrays, List, Dictionary,"
+                    + " HashSet and their interfaces, and types with a TypeInfoFactory are supported.");
         }
     }
 
@@ -443,6 +571,21 @@ public class TypeExtractorTest
                 + " as int[][] instead of a multidimensional array.");
     }
 
+    [Fact]
+    public void TestUnsupportedElementsOfCollections()
+    {
+        AssertUnsupported(
+            typeof(List<DateTime>),
+            $"type '{typeof(DateTime)}' in '{typeof(List<DateTime>)}': Only basic types");
+        AssertUnsupported(
+            typeof(Tuple1<Dictionary<string, HashSet<DateTime?>>>),
+            $"type '{typeof(DateTime)}' of field F0 in"
+                + $" '{typeof(Tuple1<Dictionary<string, HashSet<DateTime?>>>)}': Only basic types");
+        AssertUnsupported(
+            typeof(IDictionary<Uri, string>),
+            $"type '{typeof(Uri)}' in '{typeof(IDictionary<Uri, string>)}': Only basic types");
+    }
+
     /// <summary>Java already fails with a <c>StackOverflowError</c>, which would end the process in
     /// .NET.</summary>
     [Fact]
@@ -461,6 +604,10 @@ public class TypeExtractorTest
             typeof(NodeWithArray),
             $"type '{typeof(NodeWithArray)}' of field Children in '{typeof(NodeWithArray)}': The type"
                 + " contains itself.");
+        AssertUnsupported(
+            typeof(NodeWithList),
+            $"type '{typeof(NodeWithList)}' of field Children in '{typeof(NodeWithList)}': The type"
+                + " contains itself.");
     }
 
     /// <summary>The type arguments of a class can lead to ever larger types. Java uses Kryo for each class
@@ -475,6 +622,7 @@ public class TypeExtractorTest
         AssertUnsupported(typeof(Tuple1<Growing<string>[]>), "with larger and larger type arguments.");
         AssertUnsupported(typeof(GrowingFirst<int>), "with larger and larger type arguments.");
         AssertUnsupported(typeof(GrowingArray<int>), "with larger and larger type arguments.");
+        AssertUnsupported(typeof(GrowingList<int>), "with larger and larger type arguments.");
 
         // these types get smaller again
         Assert.IsType<PojoTypeInfo<Box<Box<Box<Box<Box<Box<Box<Box<int>>>>>>>>>>(
@@ -621,6 +769,20 @@ public class TypeExtractorTest
         public NodeWithArray[]? Children;
     }
 
+    public class NodeWithList
+    {
+        public List<NodeWithList>? Children;
+    }
+
+    public class PojoWithCollections<T>
+    {
+        public Dictionary<string, int>? MapVal;
+        public List<string?>? ListVal;
+        public ICollection<string>? CollectionVal;
+        public ISet<string>? SetVal;
+        public List<T>? GenericListVal;
+    }
+
     public class Growing<T>
     {
         public Growing<Tuple1<T>>? Next;
@@ -637,6 +799,11 @@ public class TypeExtractorTest
     public class GrowingArray<T>
     {
         public GrowingArray<T[]>? Next;
+    }
+
+    public class GrowingList<T>
+    {
+        public GrowingList<List<T>>? Next;
     }
 
     public class Box<T>

@@ -16,10 +16,13 @@
  * limitations under the License.
  */
 
+using FlinkNet.Api.Common.Serialization;
+using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
+using FlinkNet.Types;
 using FlinkNet.Util;
 using Xunit;
 using static FlinkNet.Tests.Api.Common.TypeUtils.SerializerTestUtils;
@@ -92,6 +95,91 @@ public class ConvertingSerializerTest : Common.TypeUtils.SerializerTestBase<int?
     }
 }
 
+/// <summary>Tests for the <see cref="ConvertingSerializer{T, TSerialized}"/> with
+/// collections.</summary>
+public abstract class ConvertingCollectionSerializerTestBase<T>(params T[] data)
+    : Common.TypeUtils.SerializerTestBase<T>
+{
+    protected override TypeSerializer<T> CreateSerializer() =>
+        TypeInformation.Of<T>().CreateSerializer(new SerializerConfigImpl());
+
+    protected override int ExpectedLength => -1;
+
+    protected override T[] GetTestData() => data;
+
+    protected override bool DeepEquals(T expected, T actual)
+    {
+        // compares the elements of nested collections, too
+        Assert.Equal(expected, actual);
+        return true;
+    }
+
+    [Fact]
+    public void TestProperties()
+    {
+        TypeSerializer<T> serializer = CreateSerializer();
+
+        Assert.False(serializer.IsImmutableType);
+        Assert.Equal(
+            typeof(ConvertingSerializer<,>), serializer.GetType().GetGenericTypeDefinition());
+        Assert.Equal(
+            typeof(NullableSerializer<>),
+            serializer.WithoutConversion.GetType().GetGenericTypeDefinition());
+    }
+
+    [Fact]
+    public void TestDuplicateOfStatefulSerializer()
+    {
+        TypeSerializer<List<IntValue>> serializer =
+            new ConvertingSerializer<List<IntValue>, IList<IntValue>>(
+                new ListSerializer<IntValue>(
+                    new RecordingSerializer<IntValue>((value, number) => value.SetValue(number))));
+
+        TypeSerializer<List<IntValue>> duplicate = serializer.Duplicate();
+
+        Assert.NotSame(serializer, duplicate);
+        Assert.NotSame(serializer.WithoutConversion, duplicate.WithoutConversion);
+        Assert.Equal(serializer, duplicate);
+        Assert.False(serializer.Equals(
+            new ConvertingSerializer<List<IntValue>, IList<IntValue>>(
+                new ListSerializer<IntValue>(IntValueSerializer.Instance))));
+    }
+
+    /// <summary>Later changes of the original do not change the copy.</summary>
+    [Fact]
+    public void TestCopyIsAnotherObject()
+    {
+        TypeSerializer<T> serializer = CreateSerializer();
+        Assert.All(data.Where(value => value is not null), value =>
+        {
+            Assert.False(ReferenceEquals(value, serializer.Copy(value)));
+            Assert.False(ReferenceEquals(value, serializer.Copy(value, value)));
+        });
+    }
+}
+
+/// <inheritdoc/>
+public class ConvertingListSerializerTest() : ConvertingCollectionSerializerTestBase<List<string?>?>(
+    [], ["a"], null, ["", null, "b"]);
+
+/// <inheritdoc/>
+public class ConvertingEnumerableSerializerTest() : ConvertingCollectionSerializerTestBase<IEnumerable<int>>(
+    new List<int>(), new[] { 1, 2 }, new HashSet<int> { 3 }, Enumerable.Range(4, 5));
+
+/// <inheritdoc/>
+public class ConvertingDictionarySerializerTest()
+    : ConvertingCollectionSerializerTestBase<Dictionary<string, int?>?>(
+        [], null, new() { ["a"] = 1, [""] = null });
+
+/// <inheritdoc/>
+public class ConvertingSetSerializerTest() : ConvertingCollectionSerializerTestBase<IReadOnlySet<long>?>(
+    new HashSet<long> { 1, 2 }, null, new SortedSet<long> { 5, 3, 4 });
+
+/// <inheritdoc/>
+public class ConvertingNestedCollectionSerializerTest()
+    : ConvertingCollectionSerializerTestBase<List<Dictionary<string, HashSet<int>?>?>>(
+        [], [null, new() { ["a"] = [1, 2], ["b"] = null }, []]);
+
 /// <summary>Migration tests for the <see cref="ConvertingSerializer{T, TSerialized}"/>.</summary>
 public class ConvertingSerializerUpgradeTest : Common.TypeUtils.TypeSerializerUpgradeTestBase
 {
@@ -129,21 +217,81 @@ public class ConvertingSerializerUpgradeTest : Common.TypeUtils.TypeSerializerUp
             snapshot.ResolveSchemaCompatibility(new OtherNullableSnapshot()).IsIncompatible());
     }
 
+    /// <summary>The elements of a collection are migrated with it.</summary>
+    [Fact]
+    public void TestMigrationOfElements()
+    {
+        AssertUpgrade(
+            CreateCollectionSerializer<List<Version1.Item?>>(),
+            [new Version1.Item(1), null],
+            CreateCollectionSerializer<List<Version2.Item?>>(),
+            Compatibility.AfterMigration,
+            expectedData: [new Version2.Item(1, null), null],
+            newData: [new Version2.Item(2, "a")]);
+        AssertUpgrade(
+            CreateCollectionSerializer<Dictionary<int, Version1.Item>>(),
+            new() { [5] = new Version1.Item(1) },
+            CreateCollectionSerializer<Dictionary<int, Version2.Item>>(),
+            Compatibility.AfterMigration,
+            expectedData: new() { [5] = new Version2.Item(1, null) },
+            newData: new() { [6] = new Version2.Item(2, "a") });
+        AssertUpgrade(
+            CreateCollectionSerializer<HashSet<Version1.Item>>(),
+            [new Version1.Item(1)],
+            CreateCollectionSerializer<HashSet<Version2.Item>>(),
+            Compatibility.AfterMigration,
+            expectedData: [new Version2.Item(1, null)],
+            newData: [new Version2.Item(2, "a")]);
+    }
+
+    /// <summary>A field can get another type, as long as that is serialized in the same way.</summary>
+    [Fact]
+    public void TestOtherTypeOfField() =>
+        AssertUpgrade(
+            CreateCollectionSerializer<Version1.PojoWithList>(),
+            new Version1.PojoWithList { List = ["a", "b"] },
+            CreateCollectionSerializer<Version2.PojoWithList>(),
+            Compatibility.AsIs,
+            expectedData: new Version2.PojoWithList { List = ["a", "b"] },
+            newData: new Version2.PojoWithList { List = ["c"] });
+
     private static ConvertingSerializer<T?, T> CreateSerializer<T>()
         where T : struct, Enum => new(new EnumSerializer<T>());
 
-    private static class Version1
+    private static TypeSerializer<T> CreateCollectionSerializer<T>() =>
+        TypeInformation.Of<T>().CreateSerializer(new SerializerConfigImpl());
+
+    public static class Version1
     {
         public enum Color { Red, Green, Blue }
 
         public enum ReorderedColor { Red, Green, Blue }
+
+        public record Item(int Id);
+
+        public class PojoWithList
+        {
+            public List<string>? List;
+        }
     }
 
-    private static class Version2
+    public static class Version2
     {
         public enum Color { Red, Green, Blue }
 
         public enum ReorderedColor { Green, Blue, Red }
+
+        public record Item(int Id, string? Name);
+
+        public class PojoWithList
+        {
+            public IReadOnlyList<string>? List;
+
+            public override bool Equals(object? obj) =>
+                obj is PojoWithList other && List!.SequenceEqual(other.List!);
+
+            public override int GetHashCode() => List!.Count;
+        }
     }
 
     private sealed class OtherSerializer : TypeSerializerSingleton<int>

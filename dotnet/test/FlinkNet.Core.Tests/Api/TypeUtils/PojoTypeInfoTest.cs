@@ -198,12 +198,31 @@ public class PojoTypeInfoTest : TypeInformationTestBase
         AssertInvalid<TestPojo>(
             "The field 'SomeInt' is of type System.Int32, but its type information is for System.Int64.",
             CreateField<TestPojo>("SomeInt", BasicTypeInfo.LongTypeInfo));
+        AssertInvalid<PojoWithCollection>(
+            $"The field 'List' is of type {typeof(IReadOnlyList<int>)}, but its type information is for"
+                + $" {typeof(ISet<int>)}.",
+            CreateField<PojoWithCollection>("List", new SetTypeInfo<int>()));
         Assert.Throws<ArgumentNullException>(() => new PojoTypeInfo<TestPojo>(null!));
 
         static void AssertInvalid<T>(string message, params PojoField[] fields)
             where T : class =>
             Assert.Equal(
                 message, Assert.Throws<ArgumentException>(() => new PojoTypeInfo<T>(fields)).Message);
+    }
+
+    /// <summary>The type information of a list is for <c>IList&lt;T&gt;</c>, as <c>List</c> is an interface
+    /// in Java. A field does not have to be of this type.</summary>
+    [Fact]
+    public void TestTypeInformationOfInterfaces()
+    {
+        TypeSerializer<PojoWithCollection> serializer =
+            CreateTypeInfo<PojoWithCollection>(("List", new ListTypeInfo<int>()))
+                .CreateSerializer(new SerializerConfigImpl());
+        var pojo = new PojoWithCollection { List = [1, 2] };
+
+        Assert.Equal([1, 2], serializer.Copy(pojo).List);
+        Assert.Equal(
+            [1, 2], SerializerTestUtils.Read(serializer, SerializerTestUtils.Write(serializer, pojo)).List);
     }
 
     [Fact]
@@ -350,6 +369,11 @@ public class PojoTypeInfoTest : TypeInformationTestBase
         public int Id;
 
         public TupleTypeInfoTest.NotComparable? Value;
+    }
+
+    public class PojoWithCollection
+    {
+        public IReadOnlyList<int>? List;
     }
 
     public class BaseClass

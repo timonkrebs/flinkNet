@@ -34,8 +34,8 @@ namespace FlinkNet.Api.TypeUtils.Runtime;
 /// <typeparamref name="T"/> does.</para>
 /// </summary>
 /// <typeparam name="T">The tuple type.</typeparam>
-/// <typeparam name="TValue">The type to read and write. It can differ from the type of the field,
-/// for example <c>int</c> for a field of type <c>int?</c>.</typeparam>
+/// <typeparam name="TValue">The type to read and write. It is the type of the field, or the type that
+/// the field is serialized as, see <see cref="TypeConversion"/>.</typeparam>
 internal sealed class TupleFieldAccessor<T, TValue>
     where T : Tuple
 {
@@ -65,10 +65,12 @@ internal sealed class TupleFieldAccessor<T, TValue>
         ParameterExpression value = Expression.Parameter(typeof(TValue));
         MemberExpression member = Expression.Field(tuple, field);
         _get = Expression.Lambda<Func<T, TValue?>>(
-            Expression.Convert(member, typeof(TValue)), tuple).Compile();
+            TypeConversion.Convert(member, typeof(TValue)), tuple).Compile();
         _set = Expression.Lambda<Action<T, TValue?>>(
-            Expression.Assign(member, Expression.Convert(value, field.FieldType)), tuple, value).Compile();
-        if (field.FieldType != typeof(TValue))
+            Expression.Assign(member, TypeConversion.Convert(value, field.FieldType)),
+            tuple,
+            value).Compile();
+        if (PojoFieldUtils.CanBeNull(field.FieldType) && !PojoFieldUtils.CanBeNull(typeof(TValue)))
         {
             _isNull = Expression.Lambda<Func<T, bool>>(
                 Expression.Equal(member, Expression.Constant(null, field.FieldType)), tuple).Compile();
@@ -95,7 +97,7 @@ internal sealed class TupleFieldAccessor<T, TValue>
         }
         return getter.GetField("F" + position) is { } member
             && (member.FieldType == typeof(TValue)
-                || Nullable.GetUnderlyingType(member.FieldType) == typeof(TValue))
+                || TypeConversion.GetSerializedType(member.FieldType) == typeof(TValue))
                     ? member
                     : null;
     }

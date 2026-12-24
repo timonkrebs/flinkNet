@@ -111,7 +111,7 @@ public class PojoTypeInfo<T> : CompositeType<T>
                 throw new ArgumentException($"{typeof(T)} has more than one field with the name '{name}'.");
             }
             Type typeClass = _fields[i].TypeInformation.TypeClass;
-            if (!field.FieldType.IsAssignableFrom(typeClass))
+            if (!TypeConversion.IsAssignable(field.FieldType, typeClass))
             {
                 throw new ArgumentException(
                     $"The field '{name}' is of type {field.FieldType}, but its type information is for"

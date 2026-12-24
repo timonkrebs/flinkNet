@@ -50,6 +50,31 @@ public class PojoFieldAccessorTest
         AssertAccess(nameof(TestPojo.ReadOnlyProperty), 'c', canBeNull: false);
     }
 
+    /// <summary>Collections are read and written as the interface that they are serialized
+    /// as.</summary>
+    [Fact]
+    public void TestCollections()
+    {
+        AssertAccess<IList<string>>(nameof(TestPojo.List), new List<string> { "a" }, canBeNull: true);
+        AssertAccess<IList<string>>(nameof(TestPojo.ReadOnlyList), new List<string> { "a" }, canBeNull: true);
+        AssertAccess<IDictionary<string, int>>(
+            nameof(TestPojo.Dictionary), new Dictionary<string, int> { ["a"] = 1 }, canBeNull: true);
+        AssertAccess<ISet<int>>(nameof(TestPojo.Set), new HashSet<int> { 1 }, canBeNull: true);
+
+        // a set is written into the field of a list, and the other way around
+        FieldInfo field = TypeExtractor.GetDeclaredField(typeof(TestPojo), nameof(TestPojo.Enumerable))!;
+        PojoFieldAccessor<TestPojo, IList<string>> accessor =
+            PojoFieldAccessor<TestPojo, IList<string>>.ForField(field);
+        var pojo = new TestPojo { Enumerable = new HashSet<string> { "a" } };
+        Assert.True(accessor.TryGet(pojo, out IList<string>? list));
+        Assert.Equal(["a"], Assert.IsType<List<string>>(list));
+
+        field = TypeExtractor.GetDeclaredField(typeof(TestPojo), nameof(TestPojo.List))!;
+        accessor = PojoFieldAccessor<TestPojo, IList<string>>.ForField(field);
+        accessor.Set(pojo, new[] { "b" });
+        Assert.Equal(["b"], pojo.List!);
+    }
+
     private static void AssertAccess<TValue>(string name, TValue value, bool canBeNull)
     {
         MemberInfo member = typeof(TestPojo).GetMember(name).Single();
@@ -78,6 +103,8 @@ public class PojoFieldAccessorTest
         AssertMismatch<int>(nameof(TestPojo.Property), "System.Int64", "System.Int32");
         AssertMismatch<long>(nameof(TestPojo.Field), "System.Int32", "System.Int64");
         AssertMismatch<object>(nameof(TestPojo.Text), "System.String", "System.Object");
+        AssertMismatch<ISet<string>>(
+            nameof(TestPojo.List), typeof(List<string>).ToString(), typeof(ISet<string>).ToString());
 
         static void AssertMismatch<TValue>(string name, string fieldType, string valueType)
         {
@@ -103,6 +130,13 @@ public class PojoFieldAccessorTest
         public int? NullableField;
         public string? Text;
         public object? Object;
+        public List<string>? List;
+        public IEnumerable<string>? Enumerable;
+        public Dictionary<string, int>? Dictionary;
+
+        public IReadOnlyList<string>? ReadOnlyList { get; init; }
+
+        public IReadOnlySet<int>? Set { get; set; }
 
         public long Property { get; set; }
 

@@ -206,8 +206,10 @@ has a native C# equivalent:
      schema-evolution subsystem, `GenericArraySerializer` and the first
      Value types followed in their own slices (below).
    - ✅ composite serializers: `ListSerializer<T>`
-     (`IList<T>`, size + elements) and `MapSerializer<TKey,TValue>`
+     (`IList<T>`, size + elements), `MapSerializer<TKey,TValue>`
      (`IDictionary<K,V>`, size + entries with per-value null flags),
+     `SetSerializer<T>` (`ISet<T>`, size + elements with null flags)
+     and `NullableSerializer<T>` (null flag + value),
      wire-compatible with Java. Nulls that a non-nullable value type
      cannot hold (Java `Integer` values/elements read as `int`) are
      rejected on read; use the nullable form (`int?`) for such data.
@@ -266,10 +268,10 @@ has a native C# equivalent:
      `TypeSerializerSnapshotSerializationUtil` (proxy on
      `VersionedIOReadableWritable`). Snapshot classes for all nine
      basic serializers, `ListSerializerSnapshot`,
-     `MapSerializerSnapshot`, and `TupleSerializerSnapshot`. Persisted
-     class names are portable CLR type names (`InstantiationUtil`: simple
-     assembly names, no version/culture/key token, recursive over
-     generic arguments), so snapshots survive assembly and runtime
+     `MapSerializerSnapshot`, `SetSerializerSnapshot`, and
+     `TupleSerializerSnapshot`. Persisted class names are portable CLR
+     type names (`InstantiationUtil`: simple assembly names, no
+     version/culture/key token, recursive over generic arguments), so snapshots survive assembly and runtime
      upgrades and rollbacks; streams are structurally identical to
      Java's but not byte-portable across the runtimes (PORT NOTE).
    - ✅ `GenericArraySerializer` + `GenericArraySerializerSnapshot`
@@ -301,6 +303,17 @@ has a native C# equivalent:
      is for exactly one type, so `ConvertingSerializer` serializes an
      `int?` as an `int` (`TypeConversion`). Only the class name in its
      snapshot differs from that of the other serializer.
+   - ✅ collections: `ListTypeInfo<T>`, `MapTypeInfo<TKey, TValue>`,
+     `SetTypeInfo<T>`, the `Nullable...` variants of these, which type
+     extraction creates, and `MultisetTypeInfo<T>`. `IList<T>`,
+     `IDictionary<TKey, TValue>` and `ISet<T>` stand in for Java's
+     `List`, `Map` and `Set`. The classes `List<T>`,
+     `Dictionary<TKey, TValue>` and `HashSet<T>` and their other
+     interfaces, such as `IEnumerable<T>` and `IReadOnlyList<T>`, are
+     serialized in the same format (`TypeConversion`); Java uses Kryo
+     for a class such as `ArrayList` (PORT NOTE). As in Java, the class
+     of a collection behind an interface is not preserved, and neither
+     is the comparer of a dictionary or set.
    - ✅ composite comparators: `CompositeTypeComparator<T>`,
      `TupleComparator<T>` and `PojoComparator<T>`. The last two share
      `KeyFieldsComparator<T>` (Java's `TupleComparatorBase`, whose code
@@ -361,16 +374,16 @@ has a native C# equivalent:
      effect.
    - ✅ type extraction: `TypeInformation.Of<T>()` and `TypeExtractor`
      create the type information of basic types, enums, Value types,
-     tuples, POJOs and arrays, also of nested ones and of subclasses. A
-     type can have a `TypeInfoFactory`, specified with the `[TypeInfo]`
-     attribute or in `pipeline.serialization-config`. The attribute also
-     works on a field or property of a POJO. .NET knows generic types at
-     runtime, so `TypeHint` and the methods that work out the types of a
-     function are left out (PORT NOTE). There is no Kryo as a fallback,
-     so every other type is an error that names the type and the field
-     (PORT NOTE); for now, this includes collections. A factory for a
-     generic type, or for a class and its subclasses, is generic itself
-     (PORT NOTE on `TypeInfoFactory<T>`).
+     tuples, POJOs, arrays and collections, also of nested ones and of
+     subclasses. A type can have a `TypeInfoFactory`, specified with the
+     `[TypeInfo]` attribute or in `pipeline.serialization-config`. The
+     attribute also works on a field or property of a POJO. .NET knows
+     generic types at runtime, so `TypeHint` and the methods that work
+     out the types of a function are left out (PORT NOTE). There is no
+     Kryo as a fallback, so every other type is an error that names the
+     type and the field (PORT NOTE). A factory for a generic type, or
+     for a class and its subclasses, is generic itself (PORT NOTE on
+     `TypeInfoFactory<T>`).
    - ✅ POJOs: `PojoTypeInfo<T>`, `PojoSerializer<T>` with its snapshot,
      and `PojoComparator<T>`, so the fields of a POJO can be keys. The
      data of a POJO is in public fields and in properties
@@ -384,11 +397,11 @@ has a native C# equivalent:
      Java fails or loses values (PORT NOTEs on
      `PojoSerializerSnapshot<T>`, `PojoFieldUtils` and
      `PojoRecordFactory<T>`).
-   - ⬜ next slices: type information for collections, `Keys` (selects
-     the key fields by expressions), the other options of the option
-     classes as their subsystems are ported, `DescribedEnum` and
-     `ConfigUtils.getAllConfigOptions` (both need a C# pattern for the
-     erased/raw `ConfigOption` type), remaining Value types.
+   - ⬜ next slices: `Keys` (selects the key fields by expressions),
+     the other options of the option classes as their subsystems are
+     ported, `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both
+     need a C# pattern for the erased/raw `ConfigOption` type),
+     remaining Value types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,

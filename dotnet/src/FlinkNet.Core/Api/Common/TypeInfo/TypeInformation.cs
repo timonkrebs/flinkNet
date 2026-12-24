@@ -41,8 +41,9 @@ public abstract class TypeInformation
 
     /// <summary>
     /// Creates the type information of a type: a basic type, an enum, an
-    /// <see cref="FlinkNet.Types.IValue"/> type, a tuple or an array of supported types, a POJO (see
-    /// <see cref="PojoTypeInfo{T}"/>), or a type with a <see cref="TypeInfoFactory{T}"/>.
+    /// <see cref="FlinkNet.Types.IValue"/> type, a tuple, an array or a collection of supported types, a
+    /// POJO (see <see cref="PojoTypeInfo{T}"/>), or a type with a <see cref="TypeInfoFactory{T}"/>. See
+    /// <see cref="TypeExtractor"/> for the supported collections.
     ///
     /// <para>PORT NOTE: Java needs a <c>TypeHint</c> for generic types, because they are erased at
     /// runtime. In .NET, <c>TypeInformation.Of&lt;Tuple2&lt;int, string&gt;&gt;()</c> is enough. For
