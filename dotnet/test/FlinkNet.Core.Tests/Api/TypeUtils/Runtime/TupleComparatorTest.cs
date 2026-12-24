@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Globalization;
 using System.Numerics;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
@@ -450,10 +451,19 @@ public class TupleComparatorTest
         Assert.Throws<ArgumentException>(
             () => new TupleComparator<Tuple1<int>>([0, 0], [Int()], [IntSerializer.Instance]));
 
-        var exception = Assert.Throws<ArgumentException>(
-            () => new TupleComparator<Tuple1<int>>(
-                [0], [new FaultyComparator(-1)], [IntSerializer.Instance]));
-        Assert.Contains("invalid length for the normalized key: -1", exception.Message);
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("fi-FI"); // has another minus sign
+        try
+        {
+            var exception = Assert.Throws<ArgumentException>(
+                () => new TupleComparator<Tuple1<int>>(
+                    [0], [new FaultyComparator(-1)], [IntSerializer.Instance]));
+            Assert.EndsWith("invalid length for the normalized key: -1", exception.Message);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     /// <summary>An error in the comparator of a field is not reported as a null key.</summary>
