@@ -114,6 +114,10 @@ internal sealed class TupleFieldAccessor<T, TValue>
         return value is not null;
     }
 
+    /// <summary>Whether the field, which must exist, is null.</summary>
+    public bool IsNull(T tuple) =>
+        _get is null ? tuple.GetField<object>(_position) is null : _isNull is not null && _isNull(tuple);
+
     private bool TryGetWithMethod(T tuple, [MaybeNullWhen(false)] out TValue value)
     {
         object? field = (uint)_position < (uint)tuple.Arity ? tuple.GetField<object>(_position) : null;

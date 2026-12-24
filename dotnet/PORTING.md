@@ -137,19 +137,25 @@ has a native C# equivalent:
    instead of fabricating `default(T)`. Java's signed `byte`/`Byte` maps to
    `sbyte`, not the unsigned CLR `byte`, so values, ordering and arithmetic
    match Flink; raw binary data (buffers, `byte[]` payloads) stays `byte`.
-10. **`equals`/`hashCode`/`toString`** become `Equals`/`GetHashCode`/`ToString`
+10. **Big numbers, dates and times** become the closest .NET types:
+    `BigDecimal` → `decimal` (up to 28 digits), `LocalDate` → `DateOnly`,
+    `LocalTime` → `TimeOnly`, `LocalDateTime` → `DateTime`, `Instant` →
+    `DateTimeOffset`, `Duration` → `TimeSpan` (all with a precision of 100 ns),
+    `UUID` → `Guid`. Classes named after a Java type keep that name
+    (`LocalDateSerializer`).
+11. **`equals`/`hashCode`/`toString`** become `Equals`/`GetHashCode`/`ToString`
     overrides with the same semantics. Where Flink depends on the exact hash
     or order of a JDK type (key partitioning, sorting), use
     `Util.JavaPrimitives` rather than the .NET built-ins: .NET string hashes
     are randomized per process, `string.CompareTo` is culture-sensitive,
     several primitive hashes differ, and `double.CompareTo` orders NaN and
     -0.0 differently from `Double.compare`.
-11. **Locale-sensitive formatting** (`String.format(Locale.ROOT, …)`) uses
+12. **Locale-sensitive formatting** (`String.format(Locale.ROOT, …)`) uses
     `CultureInfo.InvariantCulture`.
-12. **Generated code stays generated**: the tuple classes are produced by
+13. **Generated code stays generated**: the tuple classes are produced by
     `tools/generate_tuples.py` (port of Flink's `TupleGenerator`); edit the
     generator, not the output.
-13. Every file keeps the Apache License 2.0 header.
+14. Every file keeps the Apache License 2.0 header.
 
 ## Porting order (dependency-driven roadmap)
 
@@ -230,8 +236,7 @@ has a native C# equivalent:
      (PORT NOTE), since .NET has a class per combination of field
      types. `IAtomicType` and `ICompositeType` stand in for Java's
      `AtomicType<?>` and `CompositeType<?>`; `GetTypeAt` returns a
-     `TypeInformation`, which the caller casts. Deferred:
-     Date/BigInteger/... infos.
+     `TypeInformation`, which the caller casts.
    - ✅ core.fs foundation: `Path` (URI semantics incl. Windows
      drives, normalization and dot-segment handling as in
      `URI.normalize()`, which keeps unmatched `..`; equality, hashing
@@ -286,7 +291,21 @@ has a native C# equivalent:
      (`Util.JavaPrimitives`: Java's `hashCode`, `Float/Double.compare`,
      canonical NaN bits; ordinal string order); the float/double
      serialized comparison keeps Java's IEEE-operator semantics.
-     Deferred: Date/BigInteger/... comparators.
+   - ✅ big numbers, dates and times: the serializers with their
+     snapshots, the comparators and the type information of `BigInteger`,
+     `decimal` (`BigDecSerializer`), `DateOnly`, `TimeOnly`, `DateTime`
+     (`LocalDateTimeSerializer`) and `DateTimeOffset`
+     (`InstantSerializer`). The format is Java's with two additions (PORT
+     NOTEs): a `DateTime` has one more byte for its `Kind`, a
+     `DateTimeOffset` two more for its offset. As keys, values that are
+     equal in .NET are equal: a kind, an offset and the trailing zeros of
+     a `decimal` do not matter (PORT NOTEs). `Guid` and `TimeSpan` have a
+     format of their own, as Java uses Kryo for `UUID` and `Duration`.
+     Java's serializers of these types also write null; here,
+     `NullSupportingSerializer<T>` does that for the nullable types, such
+     as `decimal?`. Java's older dates and times (`java.util.Date`,
+     `java.sql`) and `Void` have no .NET type of their own and are not
+     ported.
    - ✅ enums: `EnumTypeInfo<T>`, `EnumSerializer<T>` with its snapshot,
      and `EnumComparator<T>`. As in Java, an enum is serialized as the
      position of its constant, so constants can be added and reordered
@@ -373,17 +392,17 @@ has a native C# equivalent:
      UI). The closure cleaner has no counterpart; its option has no
      effect.
    - ✅ type extraction: `TypeInformation.Of<T>()` and `TypeExtractor`
-     create the type information of basic types, enums, Value types,
-     tuples, POJOs, arrays and collections, also of nested ones and of
-     subclasses. A type can have a `TypeInfoFactory`, specified with the
-     `[TypeInfo]` attribute or in `pipeline.serialization-config`. The
-     attribute also works on a field or property of a POJO. .NET knows
-     generic types at runtime, so `TypeHint` and the methods that work
-     out the types of a function are left out (PORT NOTE). There is no
-     Kryo as a fallback, so every other type is an error that names the
-     type and the field (PORT NOTE). A factory for a generic type, or
-     for a class and its subclasses, is generic itself (PORT NOTE on
-     `TypeInfoFactory<T>`).
+     create the type information of basic types, dates and times, enums,
+     Value types, tuples, POJOs, arrays and collections, also of nested
+     ones and of subclasses. A type can have a `TypeInfoFactory`,
+     specified with the `[TypeInfo]` attribute or in
+     `pipeline.serialization-config`. The attribute also works on a field
+     or property of a POJO. .NET knows generic types at runtime, so
+     `TypeHint` and the methods that work out the types of a function are
+     left out (PORT NOTE). There is no Kryo as a fallback, so every other
+     type is an error that names the type and the field (PORT NOTE). A
+     factory for a generic type, or for a class and its subclasses, is
+     generic itself (PORT NOTE on `TypeInfoFactory<T>`).
    - ✅ POJOs: `PojoTypeInfo<T>`, `PojoSerializer<T>` with its snapshot,
      and `PojoComparator<T>`, so the fields of a POJO can be keys. The
      data of a POJO is in public fields and in properties
@@ -398,10 +417,10 @@ has a native C# equivalent:
      `PojoSerializerSnapshot<T>`, `PojoFieldUtils` and
      `PojoRecordFactory<T>`).
    - ⬜ next slices: `Keys` (selects the key fields by expressions),
-     the other options of the option classes as their subsystems are
-     ported, `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both
-     need a C# pattern for the erased/raw `ConfigOption` type),
-     remaining Value types.
+     the `Types` shortcuts for type information, the other options of the
+     option classes as their subsystems are ported, `DescribedEnum` and
+     `ConfigUtils.getAllConfigOptions` (both need a C# pattern for the
+     erased/raw `ConfigOption` type), remaining Value types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,

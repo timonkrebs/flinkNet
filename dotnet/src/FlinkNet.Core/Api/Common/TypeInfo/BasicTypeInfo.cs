@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Numerics;
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeUtils;
@@ -24,13 +25,15 @@ using FlinkNet.Api.Common.TypeUtils.Base;
 namespace FlinkNet.Api.Common.TypeInfo;
 
 /// <summary>
-/// Type information for primitive types (int, long, double, byte, ...), and string.
+/// Type information for primitive types (int, long, double, byte, ...), string, BigInteger, decimal,
+/// DateTimeOffset, Guid and TimeSpan.
 ///
 /// <para>PORT NOTE: a factory method per type replaces Java's comparator class, which is
 /// instantiated by reflection. The
 /// <c>IntegerTypeInfo</c>/<c>FractionalTypeInfo</c> intermediate classes are flattened into
-/// <see cref="BasicTypeInfo{T}"/>. Date/Void/BigInteger/BigDecimal/Instant infos follow with
-/// their serializers.</para>
+/// <see cref="BasicTypeInfo{T}"/>. <c>decimal</c> stands in for BigDecimal, and
+/// <see cref="DateTimeOffset"/> for Instant and the older Date. Java has no type information for Guid and
+/// TimeSpan, and .NET has no counterpart to Java's Void.</para>
 /// </summary>
 /// <typeparam name="T">The basic type.</typeparam>
 [Public]
@@ -188,6 +191,41 @@ public static class BasicTypeInfo
             CharSerializer.Instance,
             ascending => new CharComparator(ascending));
 
+    public static readonly BasicTypeInfo<BigInteger> BigIntTypeInfo =
+        new(
+            typeof(BigInteger),
+            [],
+            BigIntSerializer.Instance,
+            ascending => new BigIntComparator(ascending));
+
+    public static readonly BasicTypeInfo<decimal> BigDecTypeInfo =
+        new(
+            typeof(decimal),
+            [],
+            BigDecSerializer.Instance,
+            ascending => new BigDecComparator(ascending));
+
+    public static readonly BasicTypeInfo<DateTimeOffset> InstantTypeInfo =
+        new(
+            typeof(DateTimeOffset),
+            [],
+            InstantSerializer.Instance,
+            ascending => new InstantComparator(ascending));
+
+    public static readonly BasicTypeInfo<Guid> GuidTypeInfo =
+        new(
+            typeof(Guid),
+            [],
+            GuidSerializer.Instance,
+            ascending => new GuidComparator(ascending));
+
+    public static readonly BasicTypeInfo<TimeSpan> TimeSpanTypeInfo =
+        new(
+            typeof(TimeSpan),
+            [],
+            TimeSpanSerializer.Instance,
+            ascending => new TimeSpanComparator(ascending));
+
     // --------------------------------------------------------------------------------------------
 
     private static readonly IReadOnlyDictionary<Type, TypeInformation> Types =
@@ -202,6 +240,11 @@ public static class BasicTypeInfo
             { typeof(float), FloatTypeInfo },
             { typeof(double), DoubleTypeInfo },
             { typeof(char), CharTypeInfo },
+            { typeof(BigInteger), BigIntTypeInfo },
+            { typeof(decimal), BigDecTypeInfo },
+            { typeof(DateTimeOffset), InstantTypeInfo },
+            { typeof(Guid), GuidTypeInfo },
+            { typeof(TimeSpan), TimeSpanTypeInfo },
         };
 
     /// <summary>

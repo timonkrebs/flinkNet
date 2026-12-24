@@ -16,6 +16,8 @@
  * limitations under the License.
  */
 
+using System.Globalization;
+using System.Numerics;
 using FlinkNet.Util;
 using Xunit;
 
@@ -61,6 +63,133 @@ public class JavaPrimitivesTest
         Assert.Equal(27236, JavaPrimitives.HashCode("é中"));
         Assert.Equal(768645004, JavaPrimitives.HashCode("the quick brown fox jumps over"));
         Assert.Throws<ArgumentNullException>(() => JavaPrimitives.HashCode((string)null!));
+    }
+
+    [Theory]
+    [InlineData("0", 0)]
+    [InlineData("-1", -1)]
+    [InlineData("255", 255)]
+    [InlineData("-4294967296", -31)]
+    [InlineData("9223372036854775808", -2147483648)]
+    [InlineData("1267650600228229401496703217721", 489001)]
+    [InlineData("-1267650600228229401496703217721", -489001)]
+    public void TestBigIntegerHashCode(string number, int expected)
+    {
+        BigInteger value = BigInteger.Parse(number, CultureInfo.InvariantCulture);
+        Assert.Equal(expected, JavaPrimitives.HashCode(value));
+        Assert.Equal(expected, JavaPrimitives.ObjectHashCode(value));
+    }
+
+    /// <summary>A number with more than 64 bytes: the sum of its int digits times powers of 31.</summary>
+    [Fact]
+    public void TestHashCodeOfLargeBigInteger()
+    {
+        BigInteger value = 0;
+        int expected = 0;
+        for (int i = 1; i <= 40; i++)
+        {
+            value = (value << 32) + i;
+            expected = unchecked((31 * expected) + i);
+        }
+        Assert.Equal(expected, JavaPrimitives.HashCode(value));
+        Assert.Equal(-expected, JavaPrimitives.HashCode(-value));
+    }
+
+    /// <summary>Unlike in Java, trailing zeros do not matter. The expected values are those of numbers
+    /// without trailing zeros after the decimal point.</summary>
+    [Theory]
+    [InlineData("0", 0)]
+    [InlineData("0.00", 0)]
+    [InlineData("1.5", 466)]
+    [InlineData("1.500", 466)]
+    [InlineData("-1.5", -464)]
+    [InlineData("100", 3100)]
+    [InlineData("100.00", 3100)]
+    [InlineData("4294967296.1", 9642)]
+    [InlineData("18446744073709551616", 29791)]
+    [InlineData("79228162514264337593543950335", -30783)]
+    [InlineData("-7922816251426433759354.3950335", 30790)]
+    public void TestDecimalHashCode(string number, int expected)
+    {
+        decimal value = decimal.Parse(number, CultureInfo.InvariantCulture);
+        Assert.Equal(expected, JavaPrimitives.HashCode(value));
+        Assert.Equal(expected, JavaPrimitives.ObjectHashCode(value));
+    }
+
+    [Theory]
+    [InlineData("2026-12-24T10:15:30.1234567", 4150040, 1994637610, 1994166834, -495535562)]
+    [InlineData("9999-12-31T23:59:59.9999999", 20470559, -1857113848, -1871255017, -540382375)]
+    [InlineData("0001-01-01T00:00:00", 2113, 0, 2113, 2006054641)]
+    public void TestDateAndTimeHashCode(
+        string text, int expectedDate, int expectedTime, int expectedDateTime, int expectedInstant)
+    {
+        DateTime dateTime = DateTime.Parse(text, CultureInfo.InvariantCulture);
+        DateOnly date = DateOnly.FromDateTime(dateTime);
+        TimeOnly time = TimeOnly.FromDateTime(dateTime);
+        var instant = new DateTimeOffset(dateTime, TimeSpan.Zero);
+
+        Assert.Equal(expectedDate, JavaPrimitives.HashCode(date));
+        Assert.Equal(expectedTime, JavaPrimitives.HashCode(time));
+        Assert.Equal(expectedDateTime, JavaPrimitives.HashCode(dateTime));
+        Assert.Equal(expectedInstant, JavaPrimitives.HashCode(instant));
+        Assert.Equal(expectedDate, JavaPrimitives.ObjectHashCode(date));
+        Assert.Equal(expectedTime, JavaPrimitives.ObjectHashCode(time));
+        Assert.Equal(expectedDateTime, JavaPrimitives.ObjectHashCode(dateTime));
+        Assert.Equal(expectedInstant, JavaPrimitives.ObjectHashCode(instant));
+    }
+
+    [Theory]
+    [InlineData(0L, 0)]
+    [InlineData(15_000_000L, -269803775)]
+    [InlineData(-15_000_000L, -269803775)]
+    [InlineData(-8_640_000_000_000L, 863999)]
+    [InlineData(-1L, -539612652)]
+    [InlineData(long.MinValue, -207189709)]
+    public void TestTimeSpanHashCode(long ticks, int expected)
+    {
+        Assert.Equal(expected, JavaPrimitives.HashCode(new TimeSpan(ticks)));
+        Assert.Equal(expected, JavaPrimitives.ObjectHashCode(new TimeSpan(ticks)));
+    }
+
+    [Fact]
+    public void TestGuidHashCode()
+    {
+        Guid value = Guid.Parse("f81d4fae-7dec-11d0-a765-00a0c91e6bf6");
+        Assert.Equal(-343263960, JavaPrimitives.HashCode(value));
+        Assert.Equal(-343263960, JavaPrimitives.ObjectHashCode(value));
+    }
+
+    [Fact]
+    public void TestGetUnscaledValue()
+    {
+        Assert.Equal(150, JavaPrimitives.GetUnscaledValue(1.50m));
+        Assert.Equal(-15, JavaPrimitives.GetUnscaledValue(-1.5m));
+        Assert.Equal(0, JavaPrimitives.GetUnscaledValue(-0.0m));
+        Assert.Equal(
+            Int128.Parse("-79228162514264337593543950335", CultureInfo.InvariantCulture),
+            JavaPrimitives.GetUnscaledValue(decimal.MinValue));
+        Assert.Equal((Int128)uint.MaxValue << 32, JavaPrimitives.GetUnscaledValue(18446744069414584320m));
+    }
+
+    /// <summary>Dates and times are in the ISO 8601 format in every culture. .NET's own format has no
+    /// fractions of a second.</summary>
+    [Fact]
+    public void TestDatesAndTimesToString()
+    {
+        DateTime value = new DateTime(2026, 2, 3, 4, 5, 6).AddTicks(1234500);
+
+        Assert.Equal("2026-02-03T04:05:06.12345", JavaPrimitives.DeepToString(value));
+        Assert.Equal(
+            "2026-02-03T04:05:06.12345Z",
+            JavaPrimitives.DeepToString(DateTime.SpecifyKind(value, DateTimeKind.Utc)));
+        Assert.Equal(
+            "2026-02-03T04:05:06.12345-03:30",
+            JavaPrimitives.DeepToString(new DateTimeOffset(value, new TimeSpan(-3, -30, 0))));
+        Assert.Equal("0001-01-01T00:00:00", JavaPrimitives.DeepToString(DateTime.MinValue));
+        Assert.Equal("2026-02-03", JavaPrimitives.DeepToString(DateOnly.FromDateTime(value)));
+        Assert.Equal("04:05:06.12345", JavaPrimitives.DeepToString(TimeOnly.FromDateTime(value)));
+        Assert.Equal(
+            "[14:05:06, 1.50]", JavaPrimitives.DeepToString(new object[] { new TimeOnly(14, 5, 6), 1.50m }));
     }
 
     /// <summary>Java's boxed equals and hashCode (values from a JDK).</summary>

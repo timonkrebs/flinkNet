@@ -69,6 +69,17 @@ public abstract class ComparatorTestBase<T>
                 + "comparator alters the original comparator's reference.");
     }
 
+    /// <summary>PORT NOTE: not part of the Java test, which only checks the reference.</summary>
+    [Fact]
+    public void TestDuplicateKeepsOrder()
+    {
+        T[] data = GetSortedData();
+        foreach (bool ascending in TestedOrders)
+        {
+            Assert.Equal(ascending, GetComparator(ascending).Duplicate().Compare(data[0], data[^1]) < 0);
+        }
+    }
+
     // --------------------------------- equality tests -------------------------------------------
 
     [Fact]

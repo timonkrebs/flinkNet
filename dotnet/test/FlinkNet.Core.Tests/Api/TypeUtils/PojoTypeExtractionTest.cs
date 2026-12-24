@@ -377,7 +377,7 @@ public class PojoTypeExtractionTest
         AssertUnsupported(
             typeof(PojoWithParameterizedFields3<object>),
             $"type '{typeof(object)}' of field Field in '{typeof(PojoWithParameterizedFields3<object>)}':"
-                + " Only basic types such as int and string, ");
+                + " Only basic types such as int, string, decimal and DateTime, ");
         AssertUnsupported(
             typeof(Tuple1<Container<PrivatePojo>>),
             $"type '{typeof(PrivatePojo)}' of field F0.Field in '{typeof(Tuple1<Container<PrivatePojo>>)}':"
@@ -415,7 +415,8 @@ public class PojoTypeExtractionTest
         AssertNoPojo<PrivateRecord>("the class is not public.");
 
         // Java has no counterpart of record structs
-        AssertUnsupported(typeof(RecordStruct), "Only basic types such as int and string, ");
+        AssertUnsupported(
+            typeof(RecordStruct), "Only basic types such as int, string, decimal and DateTime, ");
     }
 
     [Fact]

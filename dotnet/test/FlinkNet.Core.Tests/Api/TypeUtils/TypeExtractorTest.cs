@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Numerics;
 using FlinkNet.Api.Common;
 using FlinkNet.Api.Common.Functions;
 using FlinkNet.Api.Common.TypeInfo;
@@ -50,8 +51,32 @@ public class TypeExtractorTest
         AssertTypeInfo(BasicTypeInfo.FloatTypeInfo);
         AssertTypeInfo(BasicTypeInfo.DoubleTypeInfo);
         AssertTypeInfo(BasicTypeInfo.CharTypeInfo);
+        AssertTypeInfo(BasicTypeInfo.BigIntTypeInfo);
+        AssertTypeInfo(BasicTypeInfo.BigDecTypeInfo);
+        AssertTypeInfo(BasicTypeInfo.InstantTypeInfo);
+        AssertTypeInfo(BasicTypeInfo.GuidTypeInfo);
+        AssertTypeInfo(BasicTypeInfo.TimeSpanTypeInfo);
 
         Assert.Equal(BasicTypeInfo.BooleanTypeInfo, TypeExtractor.GetForObject(true));
+    }
+
+    [Fact]
+    public void TestBigBasicTypes()
+    {
+        var expected = new TupleTypeInfo<Tuple2<BigInteger, decimal>>(
+            BasicTypeInfo.BigIntTypeInfo, BasicTypeInfo.BigDecTypeInfo);
+
+        AssertTypeInfo(expected);
+        Assert.Equal(expected, TypeExtractor.GetForObject(new Tuple2<BigInteger, decimal>(42, 42.42m)));
+    }
+
+    /// <summary>In Java, these types need explicit type information, or Kryo serializes them.</summary>
+    [Fact]
+    public void TestDatesAndTimes()
+    {
+        AssertTypeInfo(LocalTimeTypeInfo.LocalDate);
+        AssertTypeInfo(LocalTimeTypeInfo.LocalTime);
+        AssertTypeInfo(LocalTimeTypeInfo.LocalDateTime);
     }
 
     [Fact]
@@ -264,10 +289,13 @@ public class TypeExtractorTest
 
         AssertTypeInfo(expected);
         Assert.Equal(expected, TypeExtractor.GetForObject(new Tuple2<int?, string>()));
+        AssertTypeInfo(new TupleTypeInfo<Tuple2<decimal?, DateTime?>>(
+            BasicTypeInfo.BigDecTypeInfo, LocalTimeTypeInfo.LocalDateTime));
         AssertUnsupported(
             typeof(int?),
             $"type '{typeof(int?)}': Only fields and elements can be nullable. Use 'System.Int32'"
                 + " instead.");
+        AssertUnsupported(typeof(DateTime?), "Use 'System.DateTime' instead.");
     }
 
     // --------------------------------------------------------------------------------------------
@@ -310,6 +338,30 @@ public class TypeExtractorTest
 
     [Fact]
     public void TestEnumArray() => AssertTypeInfo(ObjectArrayTypeInfo.GetInfoFor(new EnumTypeInfo<MyEnum>()));
+
+    /// <summary>As in Java, each element has a flag that says whether it is null.</summary>
+    [Fact]
+    public void TestArrayOfNumbersAndDates()
+    {
+        AssertTypeInfo(ObjectArrayTypeInfo.GetInfoFor(BasicTypeInfo.BigDecTypeInfo));
+        AssertTypeInfo(ObjectArrayTypeInfo.GetInfoFor(LocalTimeTypeInfo.LocalDateTime));
+
+        var config = new ExecutionConfig().SerializerConfig;
+        TypeSerializer<decimal[]> serializer = TypeInformation.Of<decimal[]>().CreateSerializer(config);
+        TypeSerializer<decimal?[]> nullableSerializer =
+            TypeInformation.Of<decimal?[]>().CreateSerializer(config);
+        decimal[] array = [1m, 1.5m];
+        decimal?[] arrayWithNull = [1m, null];
+        byte[] data = SerializerTestUtils.Write(serializer, array);
+        byte[] dataWithNull = SerializerTestUtils.Write(nullableSerializer, arrayWithNull);
+
+        Assert.Equal("0000000201000000020000000001000000050F00000001", Convert.ToHexString(data));
+        Assert.Equal("0000000201000000020000000000", Convert.ToHexString(dataWithNull));
+        Assert.Equal(array, SerializerTestUtils.Read(serializer, data));
+        Assert.Equal(new decimal?[] { 1m, 1.5m }, SerializerTestUtils.Read(nullableSerializer, data));
+        Assert.Equal(arrayWithNull, SerializerTestUtils.Read(nullableSerializer, dataWithNull));
+        Assert.Throws<IOException>(() => SerializerTestUtils.Read(serializer, dataWithNull));
+    }
 
     [Fact]
     public void TestTupleWithPrimitiveArray()
@@ -531,16 +583,17 @@ public class TypeExtractorTest
         Type[] types =
         [
             typeof(object), typeof(ITestable), typeof(StructType), typeof(Enum), typeof(Array),
-            typeof(Queue<int>), typeof(DateTime), typeof(byte), typeof((int, int)), typeof(Uri),
+            typeof(Queue<int>), typeof(Half), typeof(byte), typeof((int, int)), typeof(Uri),
             typeof(Action), typeof(System.Text.StringBuilder), typeof(int).MakePointerType(),
         ];
         foreach (Type type in types)
         {
             AssertUnsupported(
                 type,
-                $"type '{type}': Only basic types such as int and string, enums, IValue types, tuples such"
-                    + " as Tuple2, POJOs, which are public classes or records, arrays, List, Dictionary,"
-                    + " HashSet and their interfaces, and types with a TypeInfoFactory are supported.");
+                $"type '{type}': Only basic types such as int, string, decimal and DateTime, enums, IValue"
+                    + " types, tuples such as Tuple2, POJOs, which are public classes or records, arrays,"
+                    + " List, Dictionary, HashSet and their interfaces, and types with a TypeInfoFactory are"
+                    + " supported.");
         }
     }
 
@@ -560,9 +613,9 @@ public class TypeExtractorTest
     public void TestUnsupportedArrays()
     {
         AssertUnsupported(
-            typeof(DateTime[]), $"type '{typeof(DateTime)}' in '{typeof(DateTime[])}': Only basic types");
+            typeof(Half[]), $"type '{typeof(Half)}' in '{typeof(Half[])}': Only basic types");
         AssertUnsupported(
-            typeof(DateTime?[]), $"type '{typeof(DateTime)}' in '{typeof(DateTime?[])}': Only basic types");
+            typeof(Half?[]), $"type '{typeof(Half)}' in '{typeof(Half?[])}': Only basic types");
         // the runtime treats a uint[] as an int[]
         AssertUnsupported(typeof(uint[]), $"type '{typeof(uint)}' in '{typeof(uint[])}': Only basic types");
         AssertUnsupported(
@@ -575,12 +628,11 @@ public class TypeExtractorTest
     public void TestUnsupportedElementsOfCollections()
     {
         AssertUnsupported(
-            typeof(List<DateTime>),
-            $"type '{typeof(DateTime)}' in '{typeof(List<DateTime>)}': Only basic types");
+            typeof(List<Half>), $"type '{typeof(Half)}' in '{typeof(List<Half>)}': Only basic types");
         AssertUnsupported(
-            typeof(Tuple1<Dictionary<string, HashSet<DateTime?>>>),
-            $"type '{typeof(DateTime)}' of field F0 in"
-                + $" '{typeof(Tuple1<Dictionary<string, HashSet<DateTime?>>>)}': Only basic types");
+            typeof(Tuple1<Dictionary<string, HashSet<Half?>>>),
+            $"type '{typeof(Half)}' of field F0 in"
+                + $" '{typeof(Tuple1<Dictionary<string, HashSet<Half?>>>)}': Only basic types");
         AssertUnsupported(
             typeof(IDictionary<Uri, string>),
             $"type '{typeof(Uri)}' in '{typeof(IDictionary<Uri, string>)}': Only basic types");

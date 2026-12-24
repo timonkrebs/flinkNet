@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Api.Common.TypeUtils;
+using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Core.Memory;
 using FlinkNet.Types;
 
@@ -50,7 +51,13 @@ internal sealed class SerializedFieldPair<TValue>(int position, TypeSerializer<T
 {
     private readonly TypeSerializer<TValue> _serializer = serializer;
 
+    // the same serializer, if it can also read the null of a nullable field; else null
+    private readonly NullSupportingSerializer<TValue>? _nullSupportingSerializer =
+        serializer as NullSupportingSerializer<TValue>;
+
     private bool _hasInstances;
+
+    private bool _hasNull;
 
     private TValue? _first;
 
@@ -67,21 +74,29 @@ internal sealed class SerializedFieldPair<TValue>(int position, TypeSerializer<T
             _second = _serializer.CreateInstance();
             _hasInstances = true;
         }
-        _first = Deserialize(_first, firstSource);
-        _second = Deserialize(_second, secondSource);
+        _hasNull = !TryDeserialize(ref _first, firstSource) | !TryDeserialize(ref _second, secondSource);
     }
 
-    private TValue? Deserialize(TValue? reuse, IDataInputView source) =>
-        reuse is null ? _serializer.Deserialize(source) : _serializer.Deserialize(reuse, source);
+    /// <summary>Reads a value and reuses the one that was read before.</summary>
+    /// <returns>Whether the value is not null.</returns>
+    private bool TryDeserialize(ref TValue? value, IDataInputView source)
+    {
+        if (_nullSupportingSerializer is not null)
+        {
+            return _nullSupportingSerializer.TryDeserialize(source, out value);
+        }
+        value = value is null ? _serializer.Deserialize(source) : _serializer.Deserialize(value, source);
+        return value is not null;
+    }
 
     public override int Compare(TypeComparator comparator)
     {
-        if (_first is null || _second is null)
+        if (_hasNull)
         {
             throw new NullKeyFieldException(position);
         }
         return comparator is TypeComparator<TValue> typedComparator
-            ? typedComparator.Compare(_first, _second)
-            : comparator.UntypedCompare(_first, _second);
+            ? typedComparator.Compare(_first!, _second!)
+            : comparator.UntypedCompare(_first!, _second!);
     }
 }

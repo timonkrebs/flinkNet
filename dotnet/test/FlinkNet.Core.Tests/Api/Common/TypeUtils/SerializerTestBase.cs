@@ -36,6 +36,14 @@ public abstract class SerializerTestBase<T>
     protected virtual bool DeepEquals(T expected, T actual) =>
         EqualityComparer<T>.Default.Equals(expected, actual);
 
+    private protected void AssertDeepEquals(T expected, T actual, string subject)
+    {
+        if (!DeepEquals(expected, actual))
+        {
+            Assert.Fail($"{subject} is {actual} instead of {expected}.");
+        }
+    }
+
     /// <summary>Whether <see cref="TypeSerializer{T}.CreateInstance"/> can return null.</summary>
     protected virtual bool AllowNullInstances => false;
 
@@ -94,7 +102,7 @@ public abstract class SerializerTestBase<T>
         foreach (T datum in GetTestData())
         {
             T copy = serializer.Copy(datum);
-            Assert.True(DeepEquals(datum, copy), $"Copied element does not equal the original: {datum}");
+            AssertDeepEquals(datum, copy, "The copy");
         }
     }
 
@@ -113,9 +121,7 @@ public abstract class SerializerTestBase<T>
 
         for (int i = 0; i < originalData.Length; i++)
         {
-            Assert.True(
-                DeepEquals(originalData[i], copiedData[i]),
-                $"Copied element does not equal the original: {originalData[i]}");
+            AssertDeepEquals(originalData[i], copiedData[i], "The copy");
         }
     }
 
@@ -127,7 +133,7 @@ public abstract class SerializerTestBase<T>
         foreach (T datum in GetTestData())
         {
             T copy = serializer.Copy(datum, reuse);
-            Assert.True(DeepEquals(datum, copy), $"Copied element does not equal the original: {datum}");
+            AssertDeepEquals(datum, copy, "The copy");
             reuse = copy;
         }
     }
@@ -142,7 +148,7 @@ public abstract class SerializerTestBase<T>
             serializer.Serialize(datum, output);
             var input = new DataInputDeserializer(output.GetCopyOfBuffer());
             T deserialized = serializer.Deserialize(input);
-            Assert.True(DeepEquals(datum, deserialized), $"Round trip failed for: {datum}");
+            AssertDeepEquals(datum, deserialized, "The deserialized value");
             Assert.Equal(0, input.Available);
         }
     }
@@ -158,7 +164,7 @@ public abstract class SerializerTestBase<T>
             serializer.Serialize(datum, output);
             var input = new DataInputDeserializer(output.GetCopyOfBuffer());
             T deserialized = serializer.Deserialize(reuse, input);
-            Assert.True(DeepEquals(datum, deserialized), $"Round trip failed for: {datum}");
+            AssertDeepEquals(datum, deserialized, "The deserialized value");
             reuse = deserialized;
         }
     }
@@ -179,7 +185,7 @@ public abstract class SerializerTestBase<T>
         foreach (T datum in data)
         {
             T deserialized = serializer.Deserialize(input);
-            Assert.True(DeepEquals(datum, deserialized), $"Round trip failed for: {datum}");
+            AssertDeepEquals(datum, deserialized, "The deserialized value");
         }
         Assert.Equal(0, input.Available);
     }

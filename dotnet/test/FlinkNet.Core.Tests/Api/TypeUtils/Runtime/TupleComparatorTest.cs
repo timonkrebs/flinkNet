@@ -16,11 +16,13 @@
  * limitations under the License.
  */
 
+using System.Numerics;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Api.Tuples;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
+using FlinkNet.Tests.Api.Common.TypeUtils;
 using FlinkNet.Types;
 using Xunit;
 
@@ -177,6 +179,13 @@ public class TupleComparatorTest
             12,
             inverted: false,
             prefixOnly: true);
+
+        // 1.4 and 1.5 have the same normalized key, so that of the int must not decide their order
+        AssertNormalizedKey(
+            new TupleComparator<Tuple2<decimal, int>>([0, 1], [new BigDecComparator(true), Int()], []),
+            5,
+            inverted: false,
+            prefixOnly: true);
     }
 
     private static void AssertNormalizedKey(
@@ -265,6 +274,39 @@ public class TupleComparatorTest
             TupleSerializer<Tuple3<int?, string, long>>.ForFields(Serializers).Serialize(record, output);
             return new DataInputDeserializer(output.GetCopyOfBuffer());
         }
+    }
+
+    /// <summary>A nullable decimal can be serialized if it is null, but as in Java, it cannot be a
+    /// key.</summary>
+    [Fact]
+    public void TestNullForValueTypeInSerializedRecord()
+    {
+        TypeSerializer[] serializers = [BigIntSerializer.Instance, BigDecSerializer.Instance];
+        var comparator = new TupleComparator<Tuple2<BigInteger?, decimal?>>(
+            [1], [new BigDecComparator(true)], serializers);
+
+        // both records are read to the key, whichever of them has the null
+        Assert.Equal(0, comparator.CompareSerialized(Serialize(new(1, 5m)), Serialize(new(null, 5m))));
+        Assert.Equal(0, comparator.CompareSerialized(Serialize(new(null, 5m)), Serialize(new(1, 5m))));
+        AssertNullKey(new(1, null), new(1, 5m));
+        AssertNullKey(new(1, 5m), new(1, null));
+        AssertNullKey(new(1, null), new(1, null));
+        Assert.Equal(0, comparator.CompareSerialized(Serialize(new(1, 5m)), Serialize(new(1, 5m))));
+
+        void AssertNullKey(Tuple2<BigInteger?, decimal?> first, Tuple2<BigInteger?, decimal?> second)
+        {
+            Assert.Equal(
+                1,
+                Assert.Throws<NullKeyFieldException>(() => comparator.Compare(first, second)).FieldNumber);
+            Assert.Equal(
+                1,
+                Assert.Throws<NullKeyFieldException>(
+                    () => comparator.CompareSerialized(Serialize(first), Serialize(second))).FieldNumber);
+        }
+
+        IDataInputView Serialize(Tuple2<BigInteger?, decimal?> record) =>
+            new DataInputDeserializer(SerializerTestUtils.Write(
+                TupleSerializer<Tuple2<BigInteger?, decimal?>>.ForFields(serializers), record));
     }
 
     /// <summary>The position in the nested tuple is reported if that tuple has a null key.</summary>

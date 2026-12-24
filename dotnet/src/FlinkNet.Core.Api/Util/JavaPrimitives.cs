@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
@@ -34,6 +35,10 @@ namespace FlinkNet.Util;
 /// total order (-0.0 before 0.0, NaN above positive infinity), unlike
 /// <see cref="double.CompareTo(double)"/>. Java prints <c>1.0</c> and <c>1.0E10</c> where
 /// .NET prints <c>1</c> and <c>1E+10</c>.</para>
+///
+/// <para>It also has the hash codes of Java's big numbers, dates and times for the .NET types that stand
+/// in for them. Like equality in .NET, they do not depend on the trailing zeros of a <c>decimal</c>, the
+/// kind of a <c>DateTime</c> or the offset of a <c>DateTimeOffset</c>.</para>
 /// </summary>
 [Internal]
 public static partial class JavaPrimitives
@@ -68,9 +73,95 @@ public static partial class JavaPrimitives
         return hash;
     }
 
+    /// <summary>Java's <c>BigInteger.hashCode</c>.</summary>
+    public static int HashCode(BigInteger value)
+    {
+        // the magnitude, padded with zeros to a multiple of four bytes
+        BigInteger magnitude = BigInteger.Abs(value);
+        int length = (magnitude.GetByteCount(isUnsigned: true) + 3) / 4 * 4;
+        Span<byte> bytes = length <= 64 ? stackalloc byte[length] : new byte[length];
+        magnitude.TryWriteBytes(bytes, out _, isUnsigned: true);
+
+        int hash = 0;
+        for (int i = length - 4; i >= 0; i -= 4)
+        {
+            hash = (31 * hash) + BinaryPrimitives.ReadInt32LittleEndian(bytes[i..]);
+        }
+        return value.Sign * hash;
+    }
+
+    /// <summary>Java's <c>BigDecimal.hashCode</c> of the number without trailing zeros after the decimal
+    /// point.</summary>
+    public static int HashCode(decimal value)
+    {
+        Int128 unscaledValue = GetUnscaledValue(value);
+        int scale = value.Scale;
+        while (scale > 0)
+        {
+            (Int128 quotient, Int128 remainder) = Int128.DivRem(unscaledValue, 10);
+            if (remainder != 0)
+            {
+                break;
+            }
+            unscaledValue = quotient;
+            scale--;
+        }
+
+        Int128 magnitude = Int128.Abs(unscaledValue);
+        int hash = (31 * ((31 * (int)(magnitude >> 64)) + (int)(magnitude >> 32))) + (int)magnitude;
+        return (31 * Int128.Sign(unscaledValue) * hash) + scale;
+    }
+
+    /// <summary>Java's <c>BigDecimal.unscaledValue</c>: 150 for <c>1.50</c>, whose scale is 2.</summary>
+    public static Int128 GetUnscaledValue(decimal value)
+    {
+        Span<int> bits = stackalloc int[4];
+        decimal.GetBits(value, bits);
+        var magnitude = new Int128((uint)bits[2], ((ulong)(uint)bits[1] << 32) | (uint)bits[0]);
+        return decimal.IsNegative(value) ? -magnitude : magnitude;
+    }
+
+    /// <summary>Java's <c>LocalDate.hashCode</c>.</summary>
+    public static int HashCode(DateOnly value)
+    {
+        (int year, int month, int day) = value;
+        return (year & ~0x7ff) ^ ((year << 11) + (month << 6) + day);
+    }
+
+    /// <summary>Java's <c>LocalTime.hashCode</c>.</summary>
+    public static int HashCode(TimeOnly value) => HashCode(value.Ticks * TimeSpan.NanosecondsPerTick);
+
+    /// <summary>Java's <c>LocalDateTime.hashCode</c>.</summary>
+    public static int HashCode(DateTime value) =>
+        HashCode(DateOnly.FromDateTime(value)) ^ HashCode(TimeOnly.FromDateTime(value));
+
+    /// <summary>Java's <c>Instant.hashCode</c>.</summary>
+    public static int HashCode(DateTimeOffset value) => HashCode(value - DateTimeOffset.UnixEpoch);
+
+    /// <summary>Java's <c>Duration.hashCode</c>.</summary>
+    public static int HashCode(TimeSpan value)
+    {
+        // nanos is never negative: -0.1 seconds are -1 second and 900,000,000 nanoseconds
+        long nanos = value.Ticks % TimeSpan.TicksPerSecond * TimeSpan.NanosecondsPerTick;
+        long seconds = value.Ticks / TimeSpan.TicksPerSecond;
+        return nanos < 0
+            ? HashCode(seconds - 1) + (51 * (int)(nanos + 1_000_000_000))
+            : HashCode(seconds) + (51 * (int)nanos);
+    }
+
+    /// <summary>Java's <c>UUID.hashCode</c>.</summary>
+    public static int HashCode(Guid value)
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        value.TryWriteBytes(bytes, bigEndian: true, out _);
+        return HashCode(
+            BinaryPrimitives.ReadInt64BigEndian(bytes) ^ BinaryPrimitives.ReadInt64BigEndian(bytes[8..]));
+    }
+
     /// <summary>
     /// Java's <c>hashCode</c> of a (boxed) value: the Java hash for the types whose .NET hash
-    /// differs (string, bool, char, sbyte, short, long, float, double), the structural hash of
+    /// differs (string, bool, char, sbyte, short, long, float, double, big numbers, dates, times
+    /// and Guid), the structural hash of
     /// Java's collections for lists (<c>31 * h + e</c> from 1), maps (sum of <c>key ^ value</c>)
     /// and sets (sum of the elements), else <see cref="object.GetHashCode"/>; 0 for null. Arrays
     /// keep their identity hash, as in Java.
@@ -88,6 +179,14 @@ public static partial class JavaPrimitives
             long v => HashCode(v),
             float v => HashCode(v),
             double v => HashCode(v),
+            decimal v => HashCode(v),
+            BigInteger v => HashCode(v),
+            DateTime v => HashCode(v),
+            DateTimeOffset v => HashCode(v),
+            DateOnly v => HashCode(v),
+            TimeOnly v => HashCode(v),
+            TimeSpan v => HashCode(v),
+            Guid v => HashCode(v),
             Array => value.GetHashCode(),
             System.Collections.IList list => ListHashCode(list),
             System.Collections.IDictionary map => MapHashCode(map),
@@ -492,8 +591,9 @@ public static partial class JavaPrimitives
     /// <summary>
     /// Java's <c>String.valueOf</c> of a value, with (possibly nested) arrays rendered like
     /// <c>Arrays.deepToString</c>: <c>null</c>, booleans in lower case, floating-point numbers
-    /// like <see cref="ToString(double)"/>, other formattable values culture-independently. This
-    /// is the format of Flink's <c>StringUtils.arrayAwareToString</c> and of tuple fields.
+    /// like <see cref="ToString(double)"/>, dates and times in the ISO 8601 format, other formattable
+    /// values culture-independently. This is the format of Flink's
+    /// <c>StringUtils.arrayAwareToString</c> and of tuple fields.
     /// </summary>
     public static string DeepToString(object? value)
     {
@@ -543,14 +643,26 @@ public static partial class JavaPrimitives
             case float f:
                 builder.Append(ToString(f));
                 return;
-            case IFormattable formattable:
-                builder.Append(formattable.ToString(null, CultureInfo.InvariantCulture));
+            case DateTime or DateTimeOffset:
+                AppendFormatted(value, "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK", builder);
+                return;
+            case DateOnly:
+                AppendFormatted(value, "yyyy-MM-dd", builder);
+                return;
+            case TimeOnly:
+                AppendFormatted(value, "HH:mm:ss.FFFFFFF", builder);
+                return;
+            case IFormattable:
+                AppendFormatted(value, null, builder);
                 return;
             default:
                 builder.Append(value.ToString() ?? "null");
                 return;
         }
     }
+
+    private static void AppendFormatted(object value, string? format, StringBuilder builder) =>
+        builder.Append(((IFormattable)value).ToString(format, CultureInfo.InvariantCulture));
 
     private static string SpecialToString(bool isNaN, bool isNegative, bool isInfinity) =>
         isNaN ? "NaN"

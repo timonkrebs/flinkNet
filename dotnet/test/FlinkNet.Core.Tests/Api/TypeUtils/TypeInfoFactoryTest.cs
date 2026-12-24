@@ -182,7 +182,7 @@ public class TypeInfoFactoryTest
     public void TestRegisterFactoryForObject()
     {
         TypeExtractor.RegisterFactory(typeof(object), typeof(TestFactory<>));
-        AssertInvalid<object>("Only basic types such as int and string");
+        AssertInvalid<object>("Only basic types such as int, string, decimal and DateTime");
     }
 
     /// <summary>The closest factory is used. At the same level, a registered factory has a higher
