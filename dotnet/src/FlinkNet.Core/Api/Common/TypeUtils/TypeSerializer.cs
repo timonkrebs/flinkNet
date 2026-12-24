@@ -41,6 +41,10 @@ public abstract class TypeSerializer
     /// (see the class PORT NOTE).</summary>
     public abstract TypeSerializerSnapshot UntypedSnapshotConfiguration();
 
+    /// <summary>The serializer of the other type, if this one serializes the values of a type as another
+    /// type (see <see cref="ConvertingSerializer{T, TSerialized}"/>); otherwise itself.</summary>
+    internal virtual TypeSerializer WithoutConversion => this;
+
     /// <summary>Creates a field of a tuple serializer, which serializes the field at the given
     /// position with this serializer.</summary>
     internal abstract TupleFieldSerializer<TTuple> CreateTupleField<TTuple>(int position)

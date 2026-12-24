@@ -41,7 +41,7 @@ public abstract class TypeInformation
 
     /// <summary>
     /// Creates the type information of a type: a basic type, an enum, an
-    /// <see cref="FlinkNet.Types.IValue"/> type, a tuple of supported types, a POJO (see
+    /// <see cref="FlinkNet.Types.IValue"/> type, a tuple or an array of supported types, a POJO (see
     /// <see cref="PojoTypeInfo{T}"/>), or a type with a <see cref="TypeInfoFactory{T}"/>.
     ///
     /// <para>PORT NOTE: Java needs a <c>TypeHint</c> for generic types, because they are erased at
@@ -52,6 +52,10 @@ public abstract class TypeInformation
     /// <typeparam name="T">The type.</typeparam>
     /// <exception cref="Functions.InvalidTypesException">If the type is not supported.</exception>
     public static TypeInformation<T> Of<T>() => TypeExtractor.CreateTypeInfo<T>();
+
+    /// <summary>The type information of the other type, if values of this type are serialized as another
+    /// type (see <see cref="ConvertedTypeInfo{T, TSerialized}"/>); otherwise itself.</summary>
+    internal virtual TypeInformation WithoutConversion => this;
 
     /// <summary>
     /// Checks if this type information represents a basic type. Basic types are defined in

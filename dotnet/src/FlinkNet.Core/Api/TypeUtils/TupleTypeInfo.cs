@@ -62,7 +62,7 @@ public sealed class TupleTypeInfo<T> : TupleTypeInfoBase<T>
         }
         for (int i = 0; i < types.Length; i++)
         {
-            if (!fieldTypes[i].IsAssignableFrom(types[i].TypeClass))
+            if (!fieldTypes[i].IsAssignableFrom(FieldTypes[i].TypeClass))
             {
                 throw new ArgumentException(
                     $"The field at position {i} is of type {fieldTypes[i]}, but its type information "

@@ -41,7 +41,7 @@ public abstract class TupleTypeInfoBase<T> : CompositeType<T>
         {
             ArgumentNullException.ThrowIfNull(type, nameof(types));
         }
-        _types = [.. types];
+        _types = Array.ConvertAll(types, type => type.WithoutConversion);
         TotalFields = types.Sum(type => type.TotalFields);
     }
 

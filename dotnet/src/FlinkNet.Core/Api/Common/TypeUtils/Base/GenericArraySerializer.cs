@@ -67,12 +67,13 @@ public sealed class GenericArraySerializer<C> : TypeSerializer<C?[]>
     {
         TypeSerializer<C> serializer = _componentSerializer;
 
+        var copy = new C?[from.Length];
         if (serializer.IsImmutableType)
         {
-            return (C?[])from.Clone();
+            Array.Copy(from, copy, from.Length);
+            return copy;
         }
 
-        var copy = new C?[from.Length];
         for (int i = 0; i < copy.Length; i++)
         {
             C? val = from[i];

@@ -290,6 +290,17 @@ has a native C# equivalent:
      position of its constant, so constants can be added and reordered
      without losing saved state. A value without a constant, such as
      `Read | Write`, is an error (PORT NOTE).
+   - ✅ arrays: `PrimitiveArrayTypeInfo<T>` (`int[]`, ...),
+     `BasicArrayTypeInfo<T, C>` (`string[]`, `int?[]`, ...) and
+     `ObjectArrayTypeInfo<T, C>` (all others, also arrays of arrays).
+     Java has a serializer and a comparator for each primitive type.
+     The port has `PrimitiveArraySerializer<T>`, which converts the
+     elements in blocks, and `PrimitiveArrayComparator<T>`. A `byte[]`
+     is binary data, and its bytes are compared without a sign (PORT
+     NOTE); `sbyte[]` has type information, too. In .NET, a serializer
+     is for exactly one type, so `ConvertingSerializer` serializes an
+     `int?` as an `int` (`TypeConversion`). Only the class name in its
+     snapshot differs from that of the other serializer.
    - ✅ composite comparators: `CompositeTypeComparator<T>`,
      `TupleComparator<T>` and `PojoComparator<T>`. The last two share
      `KeyFieldsComparator<T>` (Java's `TupleComparatorBase`, whose code
@@ -304,7 +315,7 @@ has a native C# equivalent:
      (PORT NOTE). The normalized key ends after a field whose own
      normalized key does not decide its order (PORT NOTE). Java goes
      on, so records with a `BigDecimal` key can sort wrongly.
-     Deferred: array and pair comparators.
+     Deferred: pair comparators.
    - 🟨 Value types: the `IValue`/`ICopyableValue`/`IResettableValue`/
      `INormalizableKey` interfaces and all simple values
      (`BooleanValue`, `ByteValue` over `sbyte`, `CharValue`,
@@ -350,16 +361,16 @@ has a native C# equivalent:
      effect.
    - ✅ type extraction: `TypeInformation.Of<T>()` and `TypeExtractor`
      create the type information of basic types, enums, Value types,
-     tuples and POJOs, also of nested ones and of subclasses. A type can
-     have a `TypeInfoFactory`, specified with the `[TypeInfo]` attribute
-     or in `pipeline.serialization-config`. The attribute also works on
-     a field or property of a POJO. .NET knows generic types at runtime,
-     so `TypeHint` and the methods that work out the types of a function
-     are left out (PORT NOTE). There is no Kryo as a fallback, so every
-     other type is an error that names the type and the field (PORT
-     NOTE); for now, this includes arrays and collections. A factory for
-     a generic type, or for a class and its subclasses, is generic
-     itself (PORT NOTE on `TypeInfoFactory<T>`).
+     tuples, POJOs and arrays, also of nested ones and of subclasses. A
+     type can have a `TypeInfoFactory`, specified with the `[TypeInfo]`
+     attribute or in `pipeline.serialization-config`. The attribute also
+     works on a field or property of a POJO. .NET knows generic types at
+     runtime, so `TypeHint` and the methods that work out the types of a
+     function are left out (PORT NOTE). There is no Kryo as a fallback,
+     so every other type is an error that names the type and the field
+     (PORT NOTE); for now, this includes collections. A factory for a
+     generic type, or for a class and its subclasses, is generic itself
+     (PORT NOTE on `TypeInfoFactory<T>`).
    - ✅ POJOs: `PojoTypeInfo<T>`, `PojoSerializer<T>` with its snapshot,
      and `PojoComparator<T>`, so the fields of a POJO can be keys. The
      data of a POJO is in public fields and in properties
@@ -373,12 +384,11 @@ has a native C# equivalent:
      Java fails or loses values (PORT NOTEs on
      `PojoSerializerSnapshot<T>`, `PojoFieldUtils` and
      `PojoRecordFactory<T>`).
-   - ⬜ next slices: type information for arrays and collections,
-     `Keys` (selects the key fields by expressions), the other options
-     of the option classes as their subsystems are ported,
-     `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a
-     C# pattern for the erased/raw `ConfigOption` type), remaining Value
-     types.
+   - ⬜ next slices: type information for collections, `Keys` (selects
+     the key fields by expressions), the other options of the option
+     classes as their subsystems are ported, `DescribedEnum` and
+     `ConfigUtils.getAllConfigOptions` (both need a C# pattern for the
+     erased/raw `ConfigOption` type), remaining Value types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,

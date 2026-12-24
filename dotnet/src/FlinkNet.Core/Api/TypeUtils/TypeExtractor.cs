@@ -30,12 +30,12 @@ namespace FlinkNet.Api.TypeUtils;
 
 /// <summary>
 /// A utility for reflection analysis on types, to create their type information. It supports basic
-/// types, enums, <see cref="IValue"/> types, tuples of supported types, POJOs (see
+/// types, enums, <see cref="IValue"/> types, tuples and arrays of supported types, POJOs (see
 /// <see cref="PojoTypeInfo{T}"/>), and all types with a <see cref="TypeInfoFactory{T}"/>.
 ///
 /// <para>PORT NOTE: Java uses Kryo for every type that it does not know. Kryo is a Java library
-/// without a .NET counterpart, so these types are an error here. For now, this includes arrays and
-/// collections, whose type information is not ported yet.</para>
+/// without a .NET counterpart, so these types are an error here. For now, this includes collections,
+/// whose type information is not ported yet.</para>
 ///
 /// <para>PORT NOTE: Java's generic types are erased at runtime, so most of Java's class works out
 /// the types that a function returns. In .NET, the type is all that is needed, also for a generic
@@ -93,7 +93,7 @@ public static class TypeExtractor
 
     private const string UnsupportedType =
         "Only basic types such as int and string, enums, IValue types, tuples such as Tuple2, POJOs, which"
-            + " are public classes or records, and types with a TypeInfoFactory are supported.";
+            + " are public classes or records, arrays, and types with a TypeInfoFactory are supported.";
 
     /// <inheritdoc cref="CreateTypeInfo(Type)"/>
     /// <typeparam name="T">The type.</typeparam>
@@ -159,6 +159,10 @@ public static class TypeExtractor
         {
             return CreateTupleTypeInfo(position);
         }
+        if (t.IsArray)
+        {
+            return CreateArrayTypeInfo(position);
+        }
         if (BasicTypeInfo.GetInfoFor(t) is { } basicTypeInfo)
         {
             return basicTypeInfo;
@@ -175,8 +179,14 @@ public static class TypeExtractor
 
         if (Nullable.GetUnderlyingType(t) is { } underlyingType)
         {
-            throw position.CreateException(
-                $"Only a field of a tuple or a POJO can be nullable. Use '{underlyingType}' instead.");
+            if (position.Parent == null)
+            {
+                throw position.CreateException(
+                    $"Only fields and elements can be nullable. Use '{underlyingType}' instead.");
+            }
+            return Instantiate(
+                typeof(ConvertedTypeInfo<,>).MakeGenericType(t, underlyingType),
+                CreateTypeInfo(position with { Type = underlyingType }));
         }
 
         // the classes of .NET itself keep their data in private fields
@@ -224,10 +234,32 @@ public static class TypeExtractor
         }
     }
 
+    private static TypeInformation CreateArrayTypeInfo(Position position)
+    {
+        Type t = position.Type;
+        if (!t.IsSZArray)
+        {
+            // PORT NOTE: Java has no such arrays
+            throw position.CreateException(
+                "Use an array of arrays such as int[][] instead of a multidimensional array.");
+        }
+        if ((PrimitiveArrayTypeInfo.GetInfoFor(t) ?? BasicArrayTypeInfo.GetInfoFor(t)) is { } typeInfo)
+        {
+            return typeInfo;
+        }
+        Type componentType = t.GetElementType()!;
+        return Instantiate(
+            typeof(ObjectArrayTypeInfo<,>).MakeGenericType(t, componentType),
+            CreateTypeInfo(Position.OfElement(componentType, position)));
+    }
+
     private static TypeInformation Instantiate(Type typeInfo, params object[] arguments) =>
         (TypeInformation)Activator.CreateInstance(
             typeInfo,
-            BindingFlags.CreateInstance | BindingFlags.DoNotWrapExceptions,
+            BindingFlags.Instance
+                | BindingFlags.Public
+                | BindingFlags.NonPublic
+                | BindingFlags.DoNotWrapExceptions,
             binder: null,
             arguments,
             culture: null)!;
@@ -555,9 +587,10 @@ public static class TypeExtractor
     /// <summary>A type to create type information for, and its position in the type that type
     /// information was requested for.</summary>
     /// <param name="Type">The type.</param>
-    /// <param name="Name">The name of the field or generic parameter that has this type.</param>
-    /// <param name="Parent">The type with this field or generic parameter, or null for the requested
-    /// type.</param>
+    /// <param name="Name">The name of the field or generic parameter that has this type. An element of an
+    /// array has no name.</param>
+    /// <param name="Parent">The type with this field, generic parameter or element, or null for the
+    /// requested type.</param>
     private sealed record Position(Type Type, string Name = "", Position? Parent = null)
     {
         /// <summary>How often a class can contain itself with larger type arguments than before.</summary>
@@ -567,6 +600,9 @@ public static class TypeExtractor
         /// <c>int</c>, as Java's <c>Integer</c>, which can be null.</summary>
         public static Position OfField(Type type, string name, Position parent) =>
             new(Nullable.GetUnderlyingType(type) ?? type, name, parent);
+
+        /// <summary>The position of the elements of an array.</summary>
+        public static Position OfElement(Type type, Position parent) => new(type, "", parent);
 
         public bool IsNestedInSameType => Ancestors.Any(ancestor => ancestor.Type == Type);
 
@@ -600,9 +636,10 @@ public static class TypeExtractor
             string field = "";
             if (Parent != null)
             {
-                IEnumerable<string> path =
+                IEnumerable<string> names =
                     Ancestors.SkipLast(1).Reverse().Append(this).Select(position => position.Name);
-                field = $" of field {string.Join(".", path)} in '{Ancestors.Last().Type}'";
+                string path = string.Join(".", names.Where(name => name != ""));
+                field = (path == "" ? "" : $" of field {path}") + $" in '{Ancestors.Last().Type}'";
             }
             return new InvalidTypesException(
                 $"Cannot create type information for type '{Type}'{field}: {reason}");
