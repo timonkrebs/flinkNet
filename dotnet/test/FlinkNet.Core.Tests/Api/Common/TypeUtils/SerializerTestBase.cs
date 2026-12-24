@@ -16,7 +16,10 @@
  * limitations under the License.
  */
 
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using FlinkNet.Api.Common.TypeUtils;
+using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
 using Xunit;
 
@@ -165,6 +168,7 @@ public abstract class SerializerTestBase<T>
             var input = new DataInputDeserializer(output.GetCopyOfBuffer());
             T deserialized = serializer.Deserialize(reuse, input);
             AssertDeepEquals(datum, deserialized, "The deserialized value");
+            Assert.Equal(0, input.Available);
             reuse = deserialized;
         }
     }
@@ -186,6 +190,29 @@ public abstract class SerializerTestBase<T>
         {
             T deserialized = serializer.Deserialize(input);
             AssertDeepEquals(datum, deserialized, "The deserialized value");
+        }
+        Assert.Equal(0, input.Available);
+    }
+
+    [Fact]
+    public void TestSerializeAsSequenceWithReuse()
+    {
+        TypeSerializer<T> serializer = CreateSerializer();
+        T[] data = GetTestData();
+
+        var output = new DataOutputSerializer(64);
+        foreach (T datum in data)
+        {
+            serializer.Serialize(datum, output);
+        }
+
+        var input = new DataInputDeserializer(output.GetCopyOfBuffer());
+        T reuse = serializer.CreateInstance();
+        foreach (T datum in data)
+        {
+            T deserialized = serializer.Deserialize(reuse, input);
+            AssertDeepEquals(datum, deserialized, "The deserialized value");
+            reuse = deserialized;
         }
         Assert.Equal(0, input.Available);
     }
@@ -228,19 +255,60 @@ public abstract class SerializerTestBase<T>
         }
     }
 
+    /// <summary>A serializer either rejects null, or it can also read and copy it.</summary>
+    [Fact]
+    public virtual void TestNullability() => NullableSerializer.CheckIfNullSupported(CreateSerializer());
+
+    /// <summary>Each thread uses its own duplicate, which must not share any state with the others.</summary>
     [Fact]
     public void TestDuplicate()
     {
+        const int numThreads = 10;
         TypeSerializer<T> serializer = CreateSerializer();
-        TypeSerializer<T> duplicate = serializer.Duplicate();
-        Assert.Equal(serializer, duplicate);
+        T[] testData = GetTestData();
+        Assert.Equal(serializer, serializer.Duplicate());
 
-        foreach (T datum in GetTestData())
+        using var startBarrier = new Barrier(numThreads);
+        var failures = new ConcurrentQueue<Exception>();
+        var threads = new Thread[numThreads];
+        for (int i = 0; i < numThreads; i++)
         {
-            var output = new DataOutputSerializer(32);
-            duplicate.Serialize(datum, output);
-            T deserialized = duplicate.Deserialize(new DataInputDeserializer(output.GetCopyOfBuffer()));
-            Assert.True(DeepEquals(datum, deserialized));
+            TypeSerializer<T> duplicate = serializer.Duplicate();
+            threads[i] = new Thread(() =>
+            {
+                startBarrier.SignalAndWait();
+                try
+                {
+                    SerializeAndCopy(duplicate, testData, TimeSpan.FromMilliseconds(30));
+                }
+                catch (Exception e)
+                {
+                    failures.Enqueue(e);
+                }
+            });
+            threads[i].Start();
         }
+
+        Array.ForEach(threads, thread => thread.Join());
+        Assert.Empty(failures);
+    }
+
+    private void SerializeAndCopy(TypeSerializer<T> serializer, T[] testData, TimeSpan duration)
+    {
+        var output = new DataOutputSerializer(128);
+        var input = new DataInputDeserializer();
+        var stopwatch = Stopwatch.StartNew();
+        do
+        {
+            foreach (T datum in testData)
+            {
+                serializer.Serialize(datum, output);
+                input.SetBuffer(output.GetSharedBuffer(), 0, output.Length);
+                T copy = serializer.Copy(serializer.Deserialize(input));
+                AssertDeepEquals(datum, copy, "The copy of the deserialized value");
+                output.Clear();
+            }
+        }
+        while (stopwatch.Elapsed < duration);
     }
 }

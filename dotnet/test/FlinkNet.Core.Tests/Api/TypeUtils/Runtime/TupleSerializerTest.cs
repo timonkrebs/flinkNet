@@ -16,6 +16,8 @@
  * limitations under the License.
  */
 
+using FlinkNet.Api.Common.Serialization;
+using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Api.Tuples;
@@ -23,7 +25,11 @@ using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
 using FlinkNet.Tests.Api.Common.TypeUtils;
 using FlinkNet.Types;
+using FlinkNet.Util;
 using Xunit;
+using static FlinkNet.Tests.Api.TypeUtils.Runtime.GenericTestObjects;
+using static FlinkNet.Tests.Api.TypeUtils.Runtime.TupleTestStrings;
+using Tuple = FlinkNet.Api.Tuples.Tuple;
 
 namespace FlinkNet.Tests.Api.TypeUtils.Runtime;
 
@@ -98,6 +104,133 @@ public class Tuple3SerializerTest : SerializerTestBase<Tuple3<bool, long, double
         new Tuple3<bool, long, double>(true, 1L, 2.0),
         new Tuple3<bool, long, double>(false, long.MinValue, double.NaN),
         new Tuple3<bool, long, double>(true, long.MaxValue, double.NegativeInfinity),
+    ];
+}
+
+/// <summary>Tests the serializers that the type information of the tuples creates.</summary>
+public abstract class DetectedTupleSerializerTestBase<T>(int expectedLength, params T[] instances)
+    : SerializerTestBase<T>
+    where T : Tuple, new()
+{
+    protected override TypeSerializer<T> CreateSerializer() =>
+        Assert.IsType<TupleSerializer<T>>(
+            TypeInformation.Of<T>().CreateSerializer(new SerializerConfigImpl()));
+
+    protected override int ExpectedLength => expectedLength;
+
+    protected override T[] GetTestData() => instances;
+
+    /// <summary>Compares the elements of arrays, too.</summary>
+    protected override bool DeepEquals(T expected, T actual)
+    {
+        for (int i = 0; i < expected.Arity; i++)
+        {
+            Assert.Equal(expected.GetField<object>(i), actual.GetField<object>(i));
+        }
+        return true;
+    }
+}
+
+/// <inheritdoc/>
+public class Tuple1IntTest() : DetectedTupleSerializerTestBase<Tuple1<int>>(
+    4, new(42), new(1), new(0), new(-1), new(int.MaxValue), new(int.MinValue));
+
+/// <inheritdoc/>
+public class Tuple1StringTest() : DetectedTupleSerializerTestBase<Tuple1<string>>(
+    -1,
+    new(RandomString(10, 100)),
+    new("abc"),
+    new(""),
+    new(RandomString(30, 170)),
+    new(RandomString(15, 50)),
+    new(""));
+
+/// <inheritdoc/>
+public class Tuple1StringArrayTest() : DetectedTupleSerializerTestBase<Tuple1<string[]>>(
+    -1, new(ShortStrings()), new(LongStrings()));
+
+/// <inheritdoc/>
+public class Tuple2StringDoubleTest() : DetectedTupleSerializerTestBase<Tuple2<string, double>>(
+    -1,
+    new(RandomString(10, 100), 0.7310),
+    new(RandomString(10, 100), 0.2407),
+    new(RandomString(10, 100), 0.6374),
+    new("", 0.5504),
+    new(RandomString(10, 100), 0.5975),
+    new(RandomString(10, 100), 0.3332));
+
+/// <inheritdoc/>
+public class Tuple2StringStringArrayTest() : DetectedTupleSerializerTestBase<Tuple2<string, string[]>>(
+    -1,
+    new(RandomString(30, 170), ShortStrings()),
+    new(RandomString(30, 170), LongStrings()),
+    new(RandomString(30, 170), ShortStrings()),
+    new(RandomString(30, 170), LongStrings()),
+    new(RandomString(30, 170), LongStrings()));
+
+/// <inheritdoc/>
+public class Tuple5CustomObjectsTest()
+    : DetectedTupleSerializerTestBase<
+        Tuple5<SimpleTypes, Book, ComplexNestedObject1, BookAuthor, ComplexNestedObject2>>(
+        -1, CreateTuples())
+{
+    private static Tuple5<SimpleTypes, Book, ComplexNestedObject1, BookAuthor, ComplexNestedObject2>[]
+        CreateTuples()
+    {
+        SimpleTypes[] simple = [new(), .. CreateSimpleTypes(6)];
+        ComplexNestedObject1[] o = [new(5626435), new(76923), new(-1100), new(0), new(44)];
+        ComplexNestedObject2[] co = [.. CreateNestedObjects(3), new()];
+        Book[] books =
+        [
+            new(976243875L, "The Serialization Odysse", 42),
+            new(0L, "Debugging byte streams", 1337),
+            new(-1L, "Low level interfaces", 0xC0FFEE),
+            new(long.MaxValue, "The joy of bits and bytes", 0xDEADBEEF),
+            new(long.MinValue, "Winnign a prize for creative test strings", 0xBADF00),
+            new(-2L, "Distributed Systems", unchecked((long)0xABCDEF0123456789L)),
+        ];
+        var ba1 = new BookAuthor(976243875L, ["A", "B", "C", "D", "E"], "Arno Nym");
+        var ba2 = new BookAuthor(987654321L, [], "The Saurus");
+
+        return
+        [
+            new(simple[0], books[0], o[0], ba1, co[0]),
+            new(simple[1], books[1], o[1], ba2, co[3]),
+            new(simple[2], books[2], o[2], ba1, co[1]),
+            new(simple[3], books[1], o[3], ba1, co[2]),
+            new(simple[4], books[3], o[4], ba2, co[2]),
+            new(simple[5], books[4], o[0], ba2, co[2]),
+            new(simple[6], books[5], o[3], ba1, co[3]),
+        ];
+    }
+}
+
+/// <summary>The strings in the tuples.</summary>
+internal static class TupleTestStrings
+{
+    public static string RandomString(int minLength, int maxLength) =>
+        StringUtils.GetRandomString(new Random(minLength + maxLength), minLength, maxLength);
+
+    public static string[] ShortStrings() =>
+    [
+        "abc",
+        "",
+        RandomString(10, 100),
+        RandomString(15, 50),
+        RandomString(30, 170),
+        RandomString(14, 15),
+        "",
+    ];
+
+    public static string[] LongStrings() =>
+    [
+        "foo",
+        "",
+        RandomString(10, 100),
+        RandomString(1000, 5000),
+        RandomString(30000, 35000),
+        RandomString(100 * 1024, 105 * 1024),
+        "bar",
     ];
 }
 

@@ -33,6 +33,11 @@ public class NullValueSerializerTest : SerializerTestBase<NullValue>
 
     protected override NullValue[] GetTestData() => [NullValue.GetInstance(), new()];
 
+    /// <summary>The serializer accepts null, but reads it as the singleton. Java's serializer does not pass
+    /// this check either.</summary>
+    [Fact]
+    public override void TestNullability() => Assert.Throws<ArgumentException>(base.TestNullability);
+
     /// <summary>A NullValue is always the singleton and takes no bytes, although the value's own
     /// <c>Write</c> emits a placeholder byte.</summary>
     [Fact]
