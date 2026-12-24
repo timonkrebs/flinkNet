@@ -18,6 +18,7 @@
 
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common;
+using FlinkNet.Api.Common.Cache;
 using static FlinkNet.Configuration.Description.TextElement;
 using DescriptionDoc = FlinkNet.Configuration.Description.Description;
 
@@ -28,8 +29,9 @@ namespace FlinkNet.Configuration;
 ///
 /// <para>PORT NOTES:</para>
 /// <list type="bullet">
-///   <item><description>Only the options that <see cref="ExecutionConfig"/> reads are ported so
-///   far; the others follow with the code that reads them.</description></item>
+///   <item><description>Only the options of <see cref="ExecutionConfig"/> and
+///   <see cref="DistributedCache"/> are ported so far; the others follow with the code that reads
+///   them.</description></item>
 ///   <item><description>The port has neither Kryo nor Avro serializers. Their options are kept so
 ///   that existing configuration files stay valid, but they have no effect.</description></item>
 /// </list>
@@ -198,5 +200,26 @@ public static class PipelineOptions
                         Code(
                             "['Example.Event, Example': {type: pojo},"
                                 + " 'Example.Order, Example': {type: typeinfo, class: 'Example.OrderTypeInfoFactory, Example'}]"))
+                    .Build());
+
+    public static readonly ConfigOption<IList<string>> CachedFiles =
+        ConfigOptions.Key("pipeline.cached-files")
+            .StringType()
+            .AsList()
+            .NoDefaultValue()
+            .WithDescription(
+                DescriptionDoc.Builder()
+                    .Text(
+                        "Files to be registered at the distributed cache under the given name. The files "
+                            + "will be accessible from any user-defined function in the (distributed) "
+                            + "runtime under a local path. Files may be local files (which will be "
+                            + "distributed via BlobServer), or files in a distributed file system. The "
+                            + "runtime will copy the files temporarily to a local cache, if needed.")
+                    .LineBreak()
+                    .LineBreak()
+                    .Text("Example:")
+                    .LineBreak()
+                    .Add(
+                        Code("name:file1,path:'file:///tmp/file1';name:file2,path:'hdfs:///tmp/file2'"))
                     .Build());
 }

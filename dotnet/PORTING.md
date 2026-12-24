@@ -64,6 +64,8 @@ dotnet test
 | `org.apache.flink.annotation.docs`        | `FlinkNet.Annotations.Docs`       |
 | `org.apache.flink.api.common`             | `FlinkNet.Api.Common`             |
 | `org.apache.flink.api.common.accumulators` | `FlinkNet.Api.Common.Accumulators` |
+| `org.apache.flink.api.common.cache`       | `FlinkNet.Api.Common.Cache`       |
+| `org.apache.flink.api.common.externalresource` | `FlinkNet.Api.Common.ExternalResource` |
 | `org.apache.flink.api.common.functions`   | `FlinkNet.Api.Common.Functions`   |
 | `org.apache.flink.api.common.operators`   | `FlinkNet.Api.Common.Operators`   |
 | `org.apache.flink.api.common.state`       | `FlinkNet.Api.Common.State`       |
