@@ -30,8 +30,9 @@ namespace FlinkNet.Api.TypeUtils;
 
 /// <summary>
 /// A utility for reflection analysis on types, to create their type information. It supports basic
-/// types, enums, <see cref="IValue"/> types, tuples, arrays and collections of supported types, POJOs
-/// (see <see cref="PojoTypeInfo{T}"/>), and all types with a <see cref="TypeInfoFactory{T}"/>.
+/// types (see <see cref="BasicTypeInfo"/>), dates and times, enums, <see cref="IValue"/> types, tuples,
+/// arrays and collections of supported types, POJOs (see <see cref="PojoTypeInfo{T}"/>), and all types
+/// with a <see cref="TypeInfoFactory{T}"/>.
 ///
 /// <para>The collections are <c>List&lt;T&gt;</c>, <c>Dictionary&lt;TKey, TValue&gt;</c>,
 /// <c>HashSet&lt;T&gt;</c> and their interfaces. Serialization does not preserve the class of a
@@ -97,9 +98,9 @@ public static class TypeExtractor
     private const string TupleWithoutGenerics = "Tuple needs to be parameterized by using generics.";
 
     private const string UnsupportedType =
-        "Only basic types such as int and string, enums, IValue types, tuples such as Tuple2, POJOs, which"
-            + " are public classes or records, arrays, List, Dictionary, HashSet and their interfaces, and"
-            + " types with a TypeInfoFactory are supported.";
+        "Only basic types such as int, string, decimal and DateTime, enums, IValue types, tuples such as"
+            + " Tuple2, POJOs, which are public classes or records, arrays, List, Dictionary, HashSet and"
+            + " their interfaces, and types with a TypeInfoFactory are supported.";
 
     private static readonly Dictionary<Type, Type> CollectionTypeInfos = new()
     {
@@ -185,7 +186,8 @@ public static class TypeExtractor
         {
             return CreateArrayTypeInfo(position);
         }
-        if (BasicTypeInfo.GetInfoFor(t) is { } basicTypeInfo)
+        // PORT NOTE: Java does not look for LocalTimeTypeInfo, and uses Kryo for these dates and times
+        if ((BasicTypeInfo.GetInfoFor(t) ?? LocalTimeTypeInfo.GetInfoFor(t)) is { } basicTypeInfo)
         {
             return basicTypeInfo;
         }

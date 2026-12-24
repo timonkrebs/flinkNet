@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Numerics;
 using FlinkNet.Api.Common;
 using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeInfo;
@@ -40,6 +41,11 @@ public class BasicTypeInfoTest : TypeInformationTestBase
         BasicTypeInfo.FloatTypeInfo,
         BasicTypeInfo.DoubleTypeInfo,
         BasicTypeInfo.CharTypeInfo,
+        BasicTypeInfo.BigIntTypeInfo,
+        BasicTypeInfo.BigDecTypeInfo,
+        BasicTypeInfo.InstantTypeInfo,
+        BasicTypeInfo.GuidTypeInfo,
+        BasicTypeInfo.TimeSpanTypeInfo,
     ];
 
     [Fact]
@@ -75,6 +81,11 @@ public class BasicTypeInfoTest : TypeInformationTestBase
         Assert.Same(IntSerializer.Instance, BasicTypeInfo.IntTypeInfo.CreateSerializer(config));
         Assert.Same(StringSerializer.Instance, BasicTypeInfo.StringTypeInfo.CreateSerializer(config));
         Assert.Same(DoubleSerializer.Instance, BasicTypeInfo.DoubleTypeInfo.CreateSerializer(config));
+        Assert.Same(BigIntSerializer.Instance, BasicTypeInfo.BigIntTypeInfo.CreateSerializer(config));
+        Assert.Same(BigDecSerializer.Instance, BasicTypeInfo.BigDecTypeInfo.CreateSerializer(config));
+        Assert.Same(InstantSerializer.Instance, BasicTypeInfo.InstantTypeInfo.CreateSerializer(config));
+        Assert.Same(GuidSerializer.Instance, BasicTypeInfo.GuidTypeInfo.CreateSerializer(config));
+        Assert.Same(TimeSpanSerializer.Instance, BasicTypeInfo.TimeSpanTypeInfo.CreateSerializer(config));
     }
 
     [Fact]
@@ -89,6 +100,13 @@ public class BasicTypeInfoTest : TypeInformationTestBase
         Check<FloatComparator, float>(BasicTypeInfo.FloatTypeInfo, -1, 1);
         Check<DoubleComparator, double>(BasicTypeInfo.DoubleTypeInfo, -1, 1);
         Check<CharComparator, char>(BasicTypeInfo.CharTypeInfo, 'a', 'b');
+        Check<BigIntComparator, BigInteger>(BasicTypeInfo.BigIntTypeInfo, -1, 1);
+        Check<BigDecComparator, decimal>(BasicTypeInfo.BigDecTypeInfo, -1, 1);
+        Check<InstantComparator, DateTimeOffset>(
+            BasicTypeInfo.InstantTypeInfo, DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue);
+        Check<GuidComparator, Guid>(
+            BasicTypeInfo.GuidTypeInfo, Guid.Empty, Guid.Parse("f81d4fae-7dec-11d0-a765-00a0c91e6bf6"));
+        Check<TimeSpanComparator, TimeSpan>(BasicTypeInfo.TimeSpanTypeInfo, TimeSpan.Zero, new(1));
 
         static void Check<TComparator, T>(IAtomicType<T> type, T smaller, T larger)
         {
@@ -112,7 +130,12 @@ public class BasicTypeInfoTest : TypeInformationTestBase
         Assert.Same(BasicTypeInfo.IntTypeInfo, BasicTypeInfo.GetInfoFor<int>());
         Assert.Same(BasicTypeInfo.StringTypeInfo, BasicTypeInfo.GetInfoFor<string>());
         Assert.Same(BasicTypeInfo.CharTypeInfo, BasicTypeInfo.GetInfoFor<char>());
-        Assert.Null(BasicTypeInfo.GetInfoFor<decimal>());
+        Assert.Same(BasicTypeInfo.BigIntTypeInfo, BasicTypeInfo.GetInfoFor<BigInteger>());
+        Assert.Same(BasicTypeInfo.BigDecTypeInfo, BasicTypeInfo.GetInfoFor<decimal>());
+        Assert.Same(BasicTypeInfo.InstantTypeInfo, BasicTypeInfo.GetInfoFor<DateTimeOffset>());
+        Assert.Same(BasicTypeInfo.GuidTypeInfo, BasicTypeInfo.GetInfoFor<Guid>());
+        Assert.Same(BasicTypeInfo.TimeSpanTypeInfo, BasicTypeInfo.GetInfoFor<TimeSpan>());
+        Assert.Null(BasicTypeInfo.GetInfoFor<byte>());
     }
 
     [Fact]
