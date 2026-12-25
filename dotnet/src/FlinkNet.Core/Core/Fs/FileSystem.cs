@@ -31,8 +31,7 @@ namespace FlinkNet.Core.Fs;
 ///
 /// <para>PORT NOTE: Java loads file systems via plugins/service loaders and configures them from
 /// the Flink configuration; the port currently uses a simple scheme registry
-/// (<see cref="RegisterFileSystem"/>) with the local file system built in. The safety-net
-/// machinery is deferred to the runtime increment.</para>
+/// (<see cref="RegisterFileSystem"/>) with the local file system built in.</para>
 /// </summary>
 [Public]
 public abstract class FileSystem
@@ -69,7 +68,8 @@ public abstract class FileSystem
     private static readonly object RegistryLock = new();
 
     /// <summary>Returns a reference to the FileSystem instance for accessing the local file system.</summary>
-    public static FileSystem GetLocalFileSystem() => LocalFileSystem.SharedInstance;
+    public static FileSystem GetLocalFileSystem() =>
+        FileSystemSafetyNet.WrapWithSafetyNetWhenActivated(LocalFileSystem.SharedInstance);
 
     /// <summary>
     /// Returns a reference to the FileSystem instance for accessing the file system identified
@@ -78,7 +78,17 @@ public abstract class FileSystem
     /// <param name="path">The path of the file system to access.</param>
     /// <returns>a reference to the FileSystem instance for accessing the file system.</returns>
     /// <exception cref="IOException">thrown if no file system can be identified for the scheme.</exception>
-    public static FileSystem Get(Path path)
+    public static FileSystem Get(Path path) =>
+        FileSystemSafetyNet.WrapWithSafetyNetWhenActivated(GetUnguardedFileSystem(path));
+
+    /// <summary>
+    /// Returns the same as <see cref="Get"/>, but its streams are not guarded by the
+    /// <see cref="FileSystemSafetyNet"/>.
+    /// </summary>
+    /// <param name="path">The path of the file system to access.</param>
+    /// <exception cref="IOException">thrown if no file system can be identified for the scheme.</exception>
+    [Internal]
+    public static FileSystem GetUnguardedFileSystem(Path path)
     {
         PathUri uri = path.ToUri();
         string? scheme = uri.Scheme;

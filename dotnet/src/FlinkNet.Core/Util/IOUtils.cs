@@ -1,0 +1,92 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+using System.Runtime.ExceptionServices;
+
+namespace FlinkNet.Util;
+
+/// <summary>
+/// An utility class for I/O related functionality.
+///
+/// <para>PORT NOTE: only the methods that close resources are ported. .NET has the others:
+/// <see cref="Stream.CopyTo(Stream)"/> is <c>copyBytes</c>, <see cref="Stream.ReadExactly(Span{byte})"/>
+/// is <c>readFully</c>, and <see cref="Stream.ReadAtLeast(Span{byte}, int, bool)"/> is
+/// <c>tryReadFully</c>.</para>
+/// </summary>
+public static class IOUtils
+{
+    /// <summary>
+    /// Closes all objects, also if closing one of them fails. The exceptions are thrown after that.
+    ///
+    /// <para>PORT NOTE: Java throws the first exception, which contains the others as suppressed
+    /// exceptions. There are no suppressed exceptions in .NET.</para>
+    /// </summary>
+    /// <param name="closeables">the objects to close. They can be null.</param>
+    /// <exception cref="AggregateException">if closing several objects fails. If it is only one, its
+    /// exception is thrown as it is.</exception>
+    public static void CloseAll(IEnumerable<IDisposable?> closeables)
+    {
+        var exceptions = new List<Exception>();
+        foreach (IDisposable? closeable in closeables)
+        {
+            try
+            {
+                closeable?.Dispose();
+            }
+            catch (Exception e)
+            {
+                exceptions.Add(e);
+            }
+        }
+
+        if (exceptions.Count == 1)
+        {
+            ExceptionDispatchInfo.Throw(exceptions[0]);
+        }
+        if (exceptions.Count > 1)
+        {
+            throw new AggregateException(exceptions);
+        }
+    }
+
+    /// <summary>Closes all objects with <see cref="CloseQuietly"/>.</summary>
+    public static void CloseAllQuietly(IEnumerable<IDisposable?> closeables)
+    {
+        foreach (IDisposable? closeable in closeables)
+        {
+            CloseQuietly(closeable);
+        }
+    }
+
+    /// <summary>
+    /// Closes the given object, unless it is null.
+    ///
+    /// <para><b>Important:</b> This method is expected to never throw an exception.</para>
+    /// </summary>
+    public static void CloseQuietly(IDisposable? closeable)
+    {
+        try
+        {
+            closeable?.Dispose();
+        }
+        catch (Exception)
+        {
+            // ignored
+        }
+    }
+}
