@@ -150,9 +150,10 @@ has a native C# equivalent:
 8. **`Optional<T>`** becomes a nullable (`T?`); `Optional<Boolean>` and Flink's
    `TernaryBoolean` → `bool?`.
 9. **Closing, futures and iterators**: `AutoCloseable` becomes `IDisposable`,
-   so that `using` works; `CompletableFuture<T>` becomes `Task<T>`; and
-   `Iterator<T>` becomes `IEnumerator<T>`, whose `Current` is the element that
-   Java's `next()` has returned last.
+   so that `using` works; `CompletableFuture<T>` becomes `Task<T>`; an
+   `Executor` for background work becomes a `TaskScheduler`; and `Iterator<T>`
+   becomes `IEnumerator<T>`, whose `Current` is the element that Java's
+   `next()` has returned last.
 10. **Boxed primitives in generics** (`Tuple2<Integer, String>`) become the C#
     primitives (`Tuple2<int, string>`); generics over value types need no boxing
     in .NET. Where the Java code relies on null boxed values, use the nullable
@@ -573,6 +574,14 @@ has a native C# equivalent:
      `StateRecoveryOptions` with their enums, such as `CheckpointingMode` and
      `ExternalizedCheckpointRetention`. Keys, defaults, old keys and enum
      names are Java's, so configuration files stay valid.
+   - ✅ client and listeners of a job: an `IJobClient` requests the status and
+     the result of a job, cancels it, or takes a savepoint. An `IJobListener`,
+     an `IJobStatusHook` or an `IJobStatusChangedListener` is notified when a
+     job changes. The factories of the latter are in the option
+     `execution.job-status-changed-listeners`, as class names with their
+     assembly (`Example.ListenerFactory, Example`). It belongs to
+     `DeploymentOptions`, where only the option that is deprecated in Java
+     is left out (PORT NOTE).
    - ⬜ next slices: the other options of the option classes as their
      subsystems are ported, `ConfigUtils.getAllConfigOptions` (needs a C#
      pattern for the erased/raw `ConfigOption` type), remaining Value types.
