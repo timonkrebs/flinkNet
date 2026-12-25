@@ -581,7 +581,8 @@ has a native C# equivalent:
      `execution.job-status-changed-listeners`, as class names with their
      assembly (`Example.ListenerFactory, Example`). It belongs to
      `DeploymentOptions`, where only the option that is deprecated in Java
-     is left out (PORT NOTE).
+     is left out (PORT NOTE). An application, which can have several jobs,
+     has an `ApplicationID` and an `ApplicationState`.
    - ⬜ next slices: the other options of the option classes as their
      subsystems are ported, `ConfigUtils.getAllConfigOptions` (needs a C#
      pattern for the erased/raw `ConfigOption` type), remaining Value types.
