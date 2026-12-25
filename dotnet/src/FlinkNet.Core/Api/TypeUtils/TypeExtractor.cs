@@ -32,7 +32,7 @@ namespace FlinkNet.Api.TypeUtils;
 /// A utility for reflection analysis on types, to create their type information. It supports basic
 /// types (see <see cref="BasicTypeInfo"/>), dates and times, enums, <see cref="IValue"/> types, tuples,
 /// arrays and collections of supported types, POJOs (see <see cref="PojoTypeInfo{T}"/>), and all types
-/// with a <see cref="TypeInfoFactory{T}"/>.
+/// with a <see cref="TypeInfoFactory{T}"/>, such as <see cref="Either{TLeft, TRight}"/>.
 ///
 /// <para>The collections are <c>List&lt;T&gt;</c>, <c>Dictionary&lt;TKey, TValue&gt;</c>,
 /// <c>HashSet&lt;T&gt;</c> and their interfaces. Serialization does not preserve the class of a
@@ -129,17 +129,23 @@ public static class TypeExtractor
     /// Creates the type information of the type of an object.
     ///
     /// <para>PORT NOTE: Java takes the types of a tuple's fields from their values, which must not be
-    /// null. In .NET, the type of the tuple contains them.</para>
+    /// null. In .NET, the type of the tuple contains them. For the same reason, the type information of an
+    /// <see cref="Either{TLeft, TRight}"/> can be created from an object, too.</para>
     /// </summary>
     /// <param name="value">The object.</param>
     /// <returns>The type information, which is a <see cref="TypeInformation{T}"/> for the type of the
-    /// object.</returns>
+    /// object, or for <see cref="Either{TLeft, TRight}"/> if the object is a Left or a Right.</returns>
     /// <exception cref="InvalidTypesException">If the type of the object is not
     /// supported.</exception>
     public static TypeInformation GetForObject(object value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        return CreateTypeInfo(value.GetType());
+        Type type = value.GetType();
+        return CreateTypeInfo(
+            type.BaseType is { IsGenericType: true } baseType
+                && baseType.GetGenericTypeDefinition() == typeof(Either<,>)
+                    ? baseType
+                    : type);
     }
 
     /// <summary>Creates the type information of the elements of a collection, or of the values of a state.
@@ -529,10 +535,22 @@ public static class TypeExtractor
     }
 
     private static TypeInformation CreateTypeInfoFromFactory(
-        Type factory, Type definingType, Position position) =>
-        InstantiateFactory(factory, position)
-            .CreateTypeInfo(position.Type, CreateGenericParameters(definingType, position))
-            ?? throw position.CreateException("TypeInfoFactory returned invalid TypeInformation 'null'.");
+        Type factory, Type definingType, Position position)
+    {
+        Dictionary<string, TypeInformation?> genericParameters =
+            CreateGenericParameters(definingType, position, out InvalidTypesException? parameterProblem);
+        try
+        {
+            return InstantiateFactory(factory, position).CreateTypeInfo(position.Type, genericParameters)
+                ?? throw position.CreateException(
+                    "TypeInfoFactory returned invalid TypeInformation 'null'.");
+        }
+        catch (InvalidTypesException e) when (parameterProblem is not null)
+        {
+            // the factory does not know why a parameter has no type information
+            throw new InvalidTypesException(e.Message + " " + parameterProblem.Message, e);
+        }
+    }
 
     /// <summary>Returns the class of the type information factory for a type, either registered or
     /// specified with an attribute. Returns null if there is none.</summary>
@@ -607,9 +625,15 @@ public static class TypeExtractor
                     .All(pair => Match(pair.First, pair.Second, typeArguments)));
     }
 
+    /// <summary>Creates the type information of the generic parameters of a type.</summary>
+    /// <param name="definingType">The type.</param>
+    /// <param name="position">The position of the type.</param>
+    /// <param name="problem">Why the last parameter without type information does not have any, or null if
+    /// all parameters have it.</param>
     private static Dictionary<string, TypeInformation?> CreateGenericParameters(
-        Type definingType, Position position)
+        Type definingType, Position position, out InvalidTypesException? problem)
     {
+        problem = null;
         var genericParameters = new Dictionary<string, TypeInformation?>();
         if (definingType.IsGenericType)
         {
@@ -621,10 +645,11 @@ public static class TypeExtractor
                 {
                     typeInfo = CreateTypeInfo(new Position(argument, parameter.Name, position));
                 }
-                catch (InvalidTypesException)
+                catch (InvalidTypesException e)
                 {
                     // the factory decides whether it needs this type information
                     typeInfo = null;
+                    problem = e;
                 }
                 genericParameters[parameter.Name] = typeInfo;
             }

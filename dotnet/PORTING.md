@@ -431,8 +431,8 @@ has a native C# equivalent:
      effect.
    - ✅ type extraction: `TypeInformation.Of<T>()` and `TypeExtractor`
      create the type information of basic types, dates and times, enums,
-     Value types, tuples, POJOs, arrays and collections, also of nested
-     ones and of subclasses. A type can have a `TypeInfoFactory`,
+     Value types, tuples, POJOs, arrays, collections and `Either`, also of
+     nested ones and of subclasses. A type can have a `TypeInfoFactory`,
      specified with the `[TypeInfo]` attribute or in
      `pipeline.serialization-config`. The attribute also works on a field
      or property of a POJO. .NET knows generic types at runtime, so
@@ -454,6 +454,10 @@ has a native C# equivalent:
      Java fails or loses values (PORT NOTEs on
      `PojoSerializerSnapshot<T>`, `PojoFieldUtils` and
      `PojoRecordFactory<T>`).
+   - ✅ `Either<TLeft, TRight>`: a value of one of two types, with its
+     `EitherTypeInfo<TLeft, TRight>`, which is also detected, and its
+     `EitherSerializer<TLeft, TRight>`. The static class `Either` creates
+     the values. `Left` and `Right` are the only subclasses (PORT NOTE).
    - ✅ state descriptors: `ValueStateDescriptor<T>`,
      `ListStateDescriptor<T>`, `MapStateDescriptor<TKey, TValue>`,
      `ReducingStateDescriptor<T>` and

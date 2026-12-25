@@ -57,7 +57,6 @@ public class FlinkSerializedDataTest
     [
         "big-dec-serializer",
         "date-serializer",
-        "either-serializer",
         "kryo-custom-type-serializer-changed-registration-order",
         "kryo-type-serializer-changed-registration-order",
         "kryo-type-serializer-empty-config",
@@ -109,6 +108,9 @@ public class FlinkSerializedDataTest
             SpecifyDetectedType(CreateArray(i => i.ToString(CultureInfo.InvariantCulture))),
 
         // CompositeTypeSerializerUpgradeTest, and the tests of the other serializers
+        ["either-serializer"] = Specify(
+            new EitherSerializer<string, int>(StringSerializer.Instance, IntSerializer.Instance),
+            Either.Left<string, int>("ApacheFlink")),
         ["generic-array-serializer"] = Specify(
             new GenericArraySerializer<string>(StringSerializer.Instance), ["Apache", "Flink"]),
         ["enum-serializer"] = Specify(new EnumSerializer<TestEnum>(), TestEnum.EMMA),
@@ -304,9 +306,12 @@ public class FlinkSerializedDataTest
     }
 
     /// <summary>The name of Java's class. Those for arrays have the type of the elements in their names,
-    /// but the port has one class for all of them.</summary>
+    /// but the port has one class for all of them. The one for Either tells it from Scala's.</summary>
     private static string GetSimpleName(string flinkTypeName) =>
-        Regex.Replace(flinkTypeName.Split('.', '$')[^1], "^[A-Z][a-z]+(?=PrimitiveArraySerializer)", "");
+        Regex.Replace(
+            flinkTypeName.Split('.', '$')[^1],
+            "^[A-Z][a-z]+(?=PrimitiveArraySerializer)|^Java(?=EitherSerializer)",
+            "");
 
     /// <summary>The name of the port's class. If a snapshot says that the values are converted (in this test
     /// <c>long?</c> to <c>long</c>), it is the name of the actual snapshot.</summary>
