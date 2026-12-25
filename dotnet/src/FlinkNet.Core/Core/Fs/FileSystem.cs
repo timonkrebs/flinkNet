@@ -31,8 +31,7 @@ namespace FlinkNet.Core.Fs;
 ///
 /// <para>PORT NOTE: Java loads file systems via plugins/service loaders and configures them from
 /// the Flink configuration; the port currently uses a simple scheme registry
-/// (<see cref="RegisterFileSystem"/>) with the local file system built in. The safety-net
-/// machinery is deferred to the runtime increment.</para>
+/// (<see cref="RegisterFileSystem"/>) with the local file system built in.</para>
 /// </summary>
 [Public]
 public abstract class FileSystem
@@ -69,7 +68,8 @@ public abstract class FileSystem
     private static readonly object RegistryLock = new();
 
     /// <summary>Returns a reference to the FileSystem instance for accessing the local file system.</summary>
-    public static FileSystem GetLocalFileSystem() => LocalFileSystem.SharedInstance;
+    public static FileSystem GetLocalFileSystem() =>
+        FileSystemSafetyNet.WrapWithSafetyNetWhenActivated(LocalFileSystem.SharedInstance);
 
     /// <summary>
     /// Returns a reference to the FileSystem instance for accessing the file system identified
@@ -78,7 +78,17 @@ public abstract class FileSystem
     /// <param name="path">The path of the file system to access.</param>
     /// <returns>a reference to the FileSystem instance for accessing the file system.</returns>
     /// <exception cref="IOException">thrown if no file system can be identified for the scheme.</exception>
-    public static FileSystem Get(Path path)
+    public static FileSystem Get(Path path) =>
+        FileSystemSafetyNet.WrapWithSafetyNetWhenActivated(GetUnguardedFileSystem(path));
+
+    /// <summary>
+    /// Returns the same as <see cref="Get"/>, but its streams are not guarded by the
+    /// <see cref="FileSystemSafetyNet"/>.
+    /// </summary>
+    /// <param name="path">The path of the file system to access.</param>
+    /// <exception cref="IOException">thrown if no file system can be identified for the scheme.</exception>
+    [Internal]
+    public static FileSystem GetUnguardedFileSystem(Path path)
     {
         PathUri uri = path.ToUri();
         string? scheme = uri.Scheme;
@@ -212,6 +222,28 @@ public abstract class FileSystem
     /// the given path.</param>
     /// <returns>The stream to the new file at the target path.</returns>
     public abstract FSDataOutputStream Create(Path f, WriteMode overwriteMode);
+
+    /// <summary>
+    /// Creates a new <see cref="IRecoverableWriter"/>. A recoverable writer creates streams that can persist
+    /// and recover their intermediate state. Persisting and recovering intermediate state is a core building
+    /// block for writing to files that span multiple checkpoints.
+    ///
+    /// <para>The returned object can act as a shared factory to open and recover multiple streams.</para>
+    ///
+    /// <para>This method is optional on file systems and various file system implementations may not support
+    /// this method, throwing a <see cref="NotSupportedException"/>.</para>
+    /// </summary>
+    /// <returns>A recoverable writer for this file system.</returns>
+    /// <exception cref="IOException">Thrown, if the recoverable writer cannot be instantiated.</exception>
+    public virtual IRecoverableWriter CreateRecoverableWriter() =>
+        throw new NotSupportedException("This file system does not support recoverable writers.");
+
+    /// <inheritdoc cref="CreateRecoverableWriter()"/>
+    /// <param name="configuration">Settings of the file system for the writer, for example whether it may
+    /// write to the local storage. A file system without such settings ignores them.</param>
+    [PublicEvolving]
+    public virtual IRecoverableWriter CreateRecoverableWriter(
+        IReadOnlyDictionary<string, string>? configuration) => CreateRecoverableWriter();
 
     /// <summary>
     /// Renames the file/directory src to dst.

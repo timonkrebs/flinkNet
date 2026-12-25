@@ -19,7 +19,9 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using FlinkNet.Api.Common.Accumulators;
+using FlinkNet.Tests.TestUtils.Logging;
 using FlinkNet.Util;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace FlinkNet.Tests.Api.Common.Accumulators;
@@ -178,6 +180,26 @@ public class AccumulatorHelperTest
         counter.Add(1);
 
         Assert.Equal("IntCounter 1", Assert.IsType<IntCounter>(copy["n"]).ToString());
+    }
+
+    /// <summary>There is no Java counterpart.</summary>
+    [Fact]
+    public void TestLogMessageOfFailure()
+    {
+        using var logged = new LoggerAuditing(typeof(AccumulatorHelper), LogLevel.Trace);
+
+        IDictionary<string, OptionalFailure<object?>> results = AccumulatorHelper.ToResultMap(
+            new Dictionary<string, IAccumulator>
+            {
+                ["logged"] = new FailingAccumulator("LocalValue"), ["n"] = new IntCounter(1),
+            });
+
+        AssertFailure("logged", results["logged"]);
+        Exception cause = results["logged"].GetFailureCause()!.InnerException!;
+        LogEvent logEvent = Assert.Single(logged.Events, logEvent => logEvent.Exception == cause);
+        Assert.Equal(
+            (LogLevel.Error, "Unexpected error while handling accumulator [logged]"),
+            (logEvent.Level, logEvent.Message));
     }
 
     private static void AssertFailure<T>(string name, OptionalFailure<T> result)

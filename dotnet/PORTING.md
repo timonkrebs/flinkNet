@@ -93,6 +93,7 @@ dotnet test
 | `org.apache.flink.datastream.api[.*]`     | `FlinkNet.DataStream.Api[.*]`     |
 | `org.apache.flink.core.execution`         | `FlinkNet.Core.Execution`         |
 | `org.apache.flink.core.fs`                | `FlinkNet.Core.Fs`                |
+| `org.apache.flink.core.fs.local`          | `FlinkNet.Core.Fs.Local`          |
 | `org.apache.flink.core.io`                | `FlinkNet.Core.Io`                |
 | `org.apache.flink.metrics`                | `FlinkNet.Metrics`                |
 | `org.apache.flink.metrics.groups`         | `FlinkNet.Metrics.Groups`         |
@@ -139,6 +140,11 @@ has a native C# equivalent:
    - `UnsupportedOperationException` → `NotSupportedException`
    - `NumberFormatException` → `FormatException`
    - `IndexOutOfBoundsException` → `IndexOutOfRangeException`
+   - `ClosedChannelException` and "Stream Closed" → `ObjectDisposedException`
+
+   There are no suppressed exceptions in .NET. If closing several objects
+   fails more than once, all exceptions are in an `AggregateException`; a
+   single one is thrown as it is (`IOUtils.CloseAll`).
 6. **`java.io.Serializable`** is dropped. Flink serializes user functions and
    data through its own `TypeSerializer` stack, which the port will provide;
    CLR binary serialization is obsolete and is not used.
@@ -192,6 +198,12 @@ has a native C# equivalent:
     (`RowKind` → `RowKinds`), which also has its constants and its static
     methods. The descriptions of a `DescribedEnum` become `[EnumDescription]`
     attributes.
+17. **Logging** uses `Microsoft.Extensions.Logging` in place of SLF4J. The
+    logger of a class is `private static readonly ILogger Log =
+    FlinkLogging.CreateLogger(typeof(X))`. `LOG.info` becomes
+    `Log.LogInformation`, `LOG.warn` becomes `Log.LogWarning`, and so on, and
+    each `{}` in a message gets a name, such as `{File}`. A program sees the
+    messages once it has set `FlinkLogging.LoggerFactory`.
 
 ## Porting order (dependency-driven roadmap)
 
@@ -602,6 +614,28 @@ has a native C# equivalent:
      determined, until the program specifies it with a type hint. The
      transformations themselves, such as `OneInputTransformation`, follow
      with the runtime.
+   - ✅ logging: the ported classes log the same messages as in Java, once a
+     program has set `FlinkLogging.LoggerFactory`. When the configuration is
+     logged, the values of all sensitive keys are hidden; Java overlooks keys
+     that a dynamic property declares as sensitive (PORT NOTE on
+     `GlobalConfiguration`).
+   - ✅ files left open: a `CloseableRegistry` or `AutoCloseableRegistry`
+     closes everything that is registered. While a `FileSystemSafetyNet` is
+     active, it closes the files that a function has left open. It also covers
+     the code after an `await`, and the threads and tasks that the function
+     starts (PORT NOTE on `FileSystemSafetyNet`). A file that nobody can close
+     any more is closed right away, and logged. For this, the streams have
+     finalizers, where Java has a thread of its own (PORT NOTE on
+     `SafetyNetCloseableRegistry`).
+   - ✅ writing files reliably: a `RecoverableFsDataOutputStream` writes to a
+     hidden file, which only gets its final name when it is committed. After a
+     failure, the `IRecoverableWriter` of the file system continues the file
+     from the last saved state. This state has Java's format. The port has the
+     writer for local files (`LocalRecoverableWriter`); the others follow with
+     their file systems. Left out: `initOutPathLocalFS` and
+     `initOutPathDistFS`, which only the old output formats use. Deferred: the
+     factories and settings of file systems, such as limits for connections,
+     and `PathsCopyingFileSystem`, which only S3 supports.
    - ⬜ next slices: the other options of the option classes as their
      subsystems are ported, `ConfigUtils.getAllConfigOptions` (needs a C#
      pattern for the erased/raw `ConfigOption` type), remaining Value types.
@@ -637,6 +671,9 @@ has a native C# equivalent:
    System.IO.Pipelines/Kestrel transport), state backends. State should stay
    readable if its type changes from `int` to `int?`: the format is the same,
    but the class of the snapshot is not.
+   The executors of the runtime have to suppress the flow of the execution
+   context (`ExecutionContext.SuppressFlow`). Otherwise, the
+   `FileSystemSafetyNet` of a task would also close files of the runtime.
 6. ⬜ `flink-streaming-java`, `flink-clients`, `flink-table/*`.
 
 Non-goals for now: Scala APIs, YARN/Mesos deployments, the web UI, and

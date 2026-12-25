@@ -164,6 +164,8 @@ public class LocalFileSystem : FileSystem
         return new LocalDataOutputStream(filePath);
     }
 
+    public override IRecoverableWriter CreateRecoverableWriter() => new LocalRecoverableWriter();
+
     public override bool Rename(Path src, Path dst)
     {
         string srcPath = PathToFilePath(src);

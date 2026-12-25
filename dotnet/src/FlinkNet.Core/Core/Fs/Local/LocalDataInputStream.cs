@@ -43,11 +43,12 @@ public class LocalDataInputStream : FSDataInputStream
     /// <summary>Opens a file. Like Java's file streams, this throws a <see cref="FileNotFoundException"/> for
     /// a missing directory, for missing permissions and for a path that denotes a directory. Callers of the
     /// file system only expect an <see cref="IOException"/>.</summary>
-    internal static FileStream OpenFile(string filePath, FileMode mode, FileAccess access, FileShare share)
+    internal static FileStream OpenFile(
+        string filePath, FileMode mode, FileAccess access, FileShare share, int bufferSize = 4096)
     {
         try
         {
-            return new FileStream(filePath, mode, access, share);
+            return new FileStream(filePath, mode, access, share, bufferSize);
         }
         catch (Exception e) when (e is DirectoryNotFoundException or UnauthorizedAccessException)
         {

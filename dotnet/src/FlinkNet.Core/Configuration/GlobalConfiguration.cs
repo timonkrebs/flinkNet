@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Annotations;
+using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Configuration;
 
@@ -26,12 +27,13 @@ namespace FlinkNet.Configuration;
 ///
 /// <para>PORT NOTE: Java reads the config directory from
 /// <c>ConfigConstants.ENV_FLINK_CONF_DIR</c>; the constant is inlined here until ConfigConstants
-/// is ported. Java logs the loaded configuration (with sensitive values hidden); the port is
-/// silent until a logging abstraction is introduced.</para>
+/// is ported.</para>
 /// </summary>
 [Internal]
 public static class GlobalConfiguration
 {
+    private static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(GlobalConfiguration));
+
     public const string FlinkConfFilename = "config.yaml";
 
     /// <summary>The environment variable pointing at the configuration directory.</summary>
@@ -133,14 +135,40 @@ public static class GlobalConfiguration
                     + ") does not exist.");
         }
 
+        Log.LogInformation(
+            "Using standard YAML parser to load flink configuration file from {File}.",
+            Path.GetFullPath(yamlConfigFile));
         Configuration configuration = LoadYamlResource(yamlConfigFile);
+
+        // PORT NOTE: Java ignores the additional sensitive keys of the dynamic properties here, so it
+        // logs the secrets of these keys
+        List<string> additionalKeys =
+        [
+            .. configuration.Get(SecurityOptions.AdditionalSensitiveKeys) ?? [],
+            .. dynamicProperties?.Get(SecurityOptions.AdditionalSensitiveKeys) ?? [],
+        ];
+        LogConfiguration("Loading", configuration, additionalKeys);
 
         if (dynamicProperties != null)
         {
+            LogConfiguration("Loading dynamic", dynamicProperties, additionalKeys);
             configuration.AddAll(dynamicProperties);
         }
 
         return configuration;
+    }
+
+    private static void LogConfiguration(
+        string prefix, Configuration configuration, IList<string> additionalKeys)
+    {
+        foreach ((string key, object value) in configuration.ConfData)
+        {
+            Log.LogInformation(
+                "{Prefix} configuration property: {Key}, {Value}",
+                prefix,
+                key,
+                IsSensitive(key, additionalKeys) ? HiddenContent : value);
+        }
     }
 
     /// <summary>

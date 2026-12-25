@@ -20,6 +20,8 @@ using System.Numerics;
 using FlinkNet.Metrics;
 using FlinkNet.Metrics.Groups;
 using FlinkNet.Metrics.Reporter;
+using FlinkNet.Tests.TestUtils.Logging;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace FlinkNet.Tests.Metrics;
@@ -222,6 +224,26 @@ public class MetricsCoreTest
         Assert.Empty(reporter.HistogramNames);
     }
 
+    /// <summary>There is no Java counterpart.</summary>
+    [Fact]
+    public void TestAbstractReporterReportsUnknownMetricTypes()
+    {
+        using var logged = new LoggerAuditing(typeof(TestReporter), LogLevel.Trace);
+        var reporter = new TestReporter();
+
+        reporter.NotifyOfAddedMetric(new UnknownMetric(), "u", new UnregisteredMetricsGroup());
+        reporter.NotifyOfRemovedMetric(new UnknownMetric(), "u", new UnregisteredMetricsGroup());
+
+        string end = " unknown metric type " + typeof(UnknownMetric)
+            + ". This indicates that the reporter does not support this metric type.";
+        Assert.Equal(
+            [
+                new LogEvent(LogLevel.Warning, "Cannot add" + end, null),
+                new LogEvent(LogLevel.Warning, "Cannot remove" + end, null),
+            ],
+            logged.Events);
+    }
+
     /// <summary>Metric registration synchronizes on the lock that subclasses use while
     /// enumerating, like Java's synchronized (this) on the reporter instance.</summary>
     [Fact]
@@ -256,6 +278,11 @@ public class MetricsCoreTest
     private sealed class ConstantGauge<T>(T value) : IGauge<T>
     {
         public T GetValue() => value;
+    }
+
+    private sealed class UnknownMetric : IMetric
+    {
+        public MetricType GetMetricType() => (MetricType)99;
     }
 
     private sealed class TestReporter : AbstractReporter

@@ -17,18 +17,19 @@
  */
 
 using FlinkNet.Annotations;
+using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Metrics.Reporter;
 
 /// <summary>
 /// Base interface for custom metric reporters.
-///
-/// <para>PORT NOTE: Java logs a warning for unknown metric types via SLF4J; the port throws
-/// nothing and ignores unknown types silently until a logging abstraction is introduced.</para>
 /// </summary>
 [Public]
 public abstract class AbstractReporter : IMetricReporter, ICharacterFilter
 {
+    /// <summary>The logger of the reporter's own class.</summary>
+    protected readonly ILogger Log;
+
     protected readonly Dictionary<IMetric, string> Gauges = new();
     protected readonly Dictionary<ICounter, string> Counters = new();
     protected readonly Dictionary<IHistogram, string> Histograms = new();
@@ -41,6 +42,8 @@ public abstract class AbstractReporter : IMetricReporter, ICharacterFilter
     /// exposes that monitor as this object.
     /// </summary>
     protected readonly object SyncRoot = new();
+
+    protected AbstractReporter() => Log = FlinkLogging.CreateLogger(GetType());
 
     public abstract void Open(MetricConfig config);
 
@@ -68,7 +71,10 @@ public abstract class AbstractReporter : IMetricReporter, ICharacterFilter
                     Meters[(IMeter)metric] = name;
                     break;
                 default:
-                    // unknown metric type: ignored (Java logs a warning)
+                    Log.LogWarning(
+                        "Cannot add unknown metric type {Type}. This indicates that the reporter does not "
+                            + "support this metric type.",
+                        metric.GetType());
                     break;
             }
         }
@@ -93,7 +99,10 @@ public abstract class AbstractReporter : IMetricReporter, ICharacterFilter
                     Meters.Remove((IMeter)metric);
                     break;
                 default:
-                    // unknown metric type: ignored (Java logs a warning)
+                    Log.LogWarning(
+                        "Cannot remove unknown metric type {Type}. This indicates that the reporter does not "
+                            + "support this metric type.",
+                        metric.GetType());
                     break;
             }
         }

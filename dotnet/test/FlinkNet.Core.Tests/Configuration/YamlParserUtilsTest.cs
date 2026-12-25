@@ -20,6 +20,8 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 using FlinkNet.Configuration;
+using FlinkNet.Tests.TestUtils.Logging;
+using Microsoft.Extensions.Logging;
 using Xunit;
 using YamlDotNet.Core;
 
@@ -631,6 +633,47 @@ public class YamlParserUtilsTest : IDisposable
             }
         }
         Assert.Empty(failures);
+    }
+
+    /// <summary>There is no Java counterpart.</summary>
+    [Fact]
+    public void TestLogMessages()
+    {
+        string file = Path.Combine(_tmpDir, "config.yaml");
+        using var logged = new LoggerAuditing(typeof(YamlParserUtils), LogLevel.Trace);
+
+        Exception missing = Assert.Throws<FileNotFoundException>(() => YamlParserUtils.LoadYamlFile(file));
+        AssertLogged("Failed to find YAML file", missing);
+        Exception missingDirectory = Assert.Throws<DirectoryNotFoundException>(
+            () => YamlParserUtils.LoadYamlFile(Path.Combine(_tmpDir, "missing", "config.yaml")));
+        AssertLogged("Failed to find YAML file", missingDirectory);
+        File.WriteAllText(file, "a: b: c");
+        Exception invalid = Assert.ThrowsAny<YamlException>(() => YamlParserUtils.LoadYamlFile(file));
+        AssertLogged("Failed to parse YAML configuration", invalid);
+
+        void AssertLogged(string message, Exception exception)
+        {
+            LogEvent logEvent = Assert.Single(
+                logged.Events, logEvent => ReferenceEquals(logEvent.Exception, exception));
+            Assert.Equal((LogLevel.Error, message), (logEvent.Level, logEvent.Message));
+        }
+    }
+
+    /// <summary>The exceptions of invalid files are logged, so they must not contain secrets.</summary>
+    [Theory]
+    [InlineData("bool", "boolean")]
+    [InlineData("int", "integer")]
+    [InlineData("float", "float")]
+    [InlineData("binary", "binary")]
+    public void TestExceptionsDoNotContainValues(string tag, string name)
+    {
+        string file = Path.Combine(_tmpDir, "config.yaml");
+        File.WriteAllText(file, "a: 1\npassword: !!" + tag + " hunter2-");
+
+        var e = Assert.ThrowsAny<YamlException>(() => YamlParserUtils.LoadYamlFile(file));
+
+        Assert.Contains("Invalid " + name + " scalar", e.Message);
+        Assert.DoesNotContain("hunter2", e.ToString());
     }
 
     private enum TestEnum

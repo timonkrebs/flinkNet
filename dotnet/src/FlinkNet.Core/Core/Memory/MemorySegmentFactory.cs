@@ -18,6 +18,7 @@
 
 using System.Runtime.InteropServices;
 using FlinkNet.Annotations;
+using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Core.Memory;
 
@@ -34,6 +35,8 @@ namespace FlinkNet.Core.Memory;
 [Internal]
 public static class MemorySegmentFactory
 {
+    private static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(MemorySegmentFactory));
+
     /// <summary>
     /// Creates a new memory segment that targets the given heap memory region.
     ///
@@ -122,7 +125,15 @@ public static class MemorySegmentFactory
     public static unsafe MemorySegment AllocateUnpooledOffHeapMemory(int size, object? owner)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(size);
-        byte* address = (byte*)NativeMemory.AllocZeroed((nuint)size);
-        return new MemorySegment(address, size, ownsNativeMemory: true, owner);
+        try
+        {
+            byte* address = (byte*)NativeMemory.AllocZeroed((nuint)size);
+            return new MemorySegment(address, size, ownsNativeMemory: true, owner);
+        }
+        catch (OutOfMemoryException e)
+        {
+            Log.LogError(e, "Cannot allocate direct memory segment");
+            throw;
+        }
     }
 }

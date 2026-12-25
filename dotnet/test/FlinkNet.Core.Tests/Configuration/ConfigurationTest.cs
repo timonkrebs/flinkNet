@@ -18,6 +18,8 @@
 
 using System.Runtime.Serialization;
 using FlinkNet.Configuration;
+using FlinkNet.Tests.TestUtils.Logging;
+using Microsoft.Extensions.Logging;
 using Xunit;
 using static FlinkNet.Configuration.ConfigurationUtils;
 
@@ -345,6 +347,44 @@ public class ConfigurationTest
         deprecatedAndFallBackConfig.Set(deprecated, 2);
         Assert.Equal(1, deprecatedAndFallBackConfig.Get(mainOption));
         Assert.Equal(1, deprecatedAndFallBackConfig.Get(reversedMainOption));
+    }
+
+    /// <summary>An option that is found with an old key is reported. There is no Java
+    /// counterpart.</summary>
+    [Fact]
+    public void TestLogMessagesOfFallbackKeys()
+    {
+        ConfigOption<int> option = ConfigOptions.Key("logged.new").IntType().DefaultValue(-1)
+            .WithFallbackKeys("logged.fallback")
+            .WithDeprecatedKeys("logged.deprecated");
+        var configuration = new FlinkNet.Configuration.Configuration();
+        configuration.SetString("logged.fallback", "1");
+        var deprecated = new FlinkNet.Configuration.Configuration();
+        deprecated.SetString("logged.deprecated", "2");
+        using var logged = new LoggerAuditing(
+            typeof(FlinkNet.Configuration.Configuration), LogLevel.Trace);
+
+        Assert.Equal(1, configuration.Get(option));
+        Assert.Equal(2, deprecated.Get(option));
+        Assert.True(deprecated.Contains(option));
+        Assert.True(deprecated.RemoveConfig(option));
+        Assert.Equal(-1, deprecated.Get(option));
+        deprecated.Set(option, 3);
+        Assert.Equal(3, deprecated.Get(option));
+
+        const string deprecatedMessage = "Config uses deprecated configuration key 'logged.deprecated' "
+            + "instead of proper key 'logged.new'";
+        Assert.Equal(
+            [
+                new LogEvent(
+                    LogLevel.Information,
+                    "Config uses fallback configuration key 'logged.fallback' instead of key 'logged.new'",
+                    null),
+                new LogEvent(LogLevel.Warning, deprecatedMessage, null),
+                new LogEvent(LogLevel.Warning, deprecatedMessage, null),
+                new LogEvent(LogLevel.Warning, deprecatedMessage, null),
+            ],
+            logged.Events.Where(logEvent => logEvent.Message.Contains("'logged.new'")));
     }
 
     [Fact]

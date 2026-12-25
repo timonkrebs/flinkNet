@@ -23,6 +23,7 @@ using FlinkNet.Api.Common.Functions;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Types;
+using Microsoft.Extensions.Logging;
 using Tuple = FlinkNet.Api.Tuples.Tuple;
 using Tuple0 = FlinkNet.Api.Tuples.Tuple0;
 
@@ -52,6 +53,8 @@ namespace FlinkNet.Api.TypeUtils;
 [Public]
 public static class TypeExtractor
 {
+    private static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(TypeExtractor));
+
     // --------------------------------------------------------------------------------------------
     //  TypeInfoFactory registry
     // --------------------------------------------------------------------------------------------
@@ -394,6 +397,11 @@ public static class TypeExtractor
         if (FindPojoProblem(t) is { } problem)
         {
             throw position.CreateException("It cannot be used as a POJO, because " + problem);
+        }
+        if (t.IsAbstract)
+        {
+            Log.LogInformation(
+                "{Type} is abstract or an interface, having a concrete type can increase performance.", t);
         }
 
         PojoField[] fields = GetFields(t)
