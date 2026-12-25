@@ -143,33 +143,37 @@ has a native C# equivalent:
    interface get an overload with a `Func` (`ReducingStateDescriptor`).
 8. **`Optional<T>`** becomes a nullable (`T?`); `Optional<Boolean>` and Flink's
    `TernaryBoolean` → `bool?`.
-9. **Boxed primitives in generics** (`Tuple2<Integer, String>`) become the C#
-   primitives (`Tuple2<int, string>`); generics over value types need no boxing
-   in .NET. Where the Java code relies on null boxed values, use the nullable
-   form (`int?`). A non-nullable value type cannot hold null, so the port
-   rejects a null read from a stream or assigned to a field with a clear error
-   instead of fabricating `default(T)`. Java's signed `byte`/`Byte` maps to
-   `sbyte`, not the unsigned CLR `byte`, so values, ordering and arithmetic
-   match Flink; raw binary data (buffers, `byte[]` payloads) stays `byte`.
-10. **Big numbers, dates and times** become the closest .NET types:
+9. **Closing, futures and iterators**: `AutoCloseable` becomes `IDisposable`,
+   so that `using` works; `CompletableFuture<T>` becomes `Task<T>`; and
+   `Iterator<T>` becomes `IEnumerator<T>`, whose `Current` is the element that
+   Java's `next()` has returned last.
+10. **Boxed primitives in generics** (`Tuple2<Integer, String>`) become the C#
+    primitives (`Tuple2<int, string>`); generics over value types need no boxing
+    in .NET. Where the Java code relies on null boxed values, use the nullable
+    form (`int?`). A non-nullable value type cannot hold null, so the port
+    rejects a null read from a stream or assigned to a field with a clear error
+    instead of fabricating `default(T)`. Java's signed `byte`/`Byte` maps to
+    `sbyte`, not the unsigned CLR `byte`, so values, ordering and arithmetic
+    match Flink; raw binary data (buffers, `byte[]` payloads) stays `byte`.
+11. **Big numbers, dates and times** become the closest .NET types:
     `BigDecimal` → `decimal` (up to 28 digits), `LocalDate` → `DateOnly`,
     `LocalTime` → `TimeOnly`, `LocalDateTime` → `DateTime`, `Instant` →
     `DateTimeOffset`, `Duration` → `TimeSpan` (all with a precision of 100 ns),
     `UUID` → `Guid`. Classes named after a Java type keep that name
     (`LocalDateSerializer`).
-11. **`equals`/`hashCode`/`toString`** become `Equals`/`GetHashCode`/`ToString`
+12. **`equals`/`hashCode`/`toString`** become `Equals`/`GetHashCode`/`ToString`
     overrides with the same semantics. Where Flink depends on the exact hash
     or order of a JDK type (key partitioning, sorting), use
     `Util.JavaPrimitives` rather than the .NET built-ins: .NET string hashes
     are randomized per process, `string.CompareTo` is culture-sensitive,
     several primitive hashes differ, and `double.CompareTo` orders NaN and
     -0.0 differently from `Double.compare`.
-12. **Locale-sensitive formatting** (`String.format(Locale.ROOT, …)`) uses
+13. **Locale-sensitive formatting** (`String.format(Locale.ROOT, …)`) uses
     `CultureInfo.InvariantCulture`.
-13. **Generated code stays generated**: the tuple classes are produced by
+14. **Generated code stays generated**: the tuple classes are produced by
     `tools/generate_tuples.py` (port of Flink's `TupleGenerator`); edit the
     generator, not the output.
-14. Every file keeps the Apache License 2.0 header.
+15. Every file keeps the Apache License 2.0 header.
 
 ## Porting order (dependency-driven roadmap)
 
