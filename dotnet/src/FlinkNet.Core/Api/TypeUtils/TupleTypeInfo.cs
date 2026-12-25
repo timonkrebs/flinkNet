@@ -17,10 +17,8 @@
  */
 
 using FlinkNet.Annotations;
-using FlinkNet.Api.Common;
 using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeInfo;
-using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.TypeUtils.Runtime;
 using Tuple = FlinkNet.Api.Tuples.Tuple;
 
@@ -83,44 +81,10 @@ public sealed class TupleTypeInfo<T> : TupleTypeInfoBase<T>
         TupleSerializer<T>.ForFields(FieldTypes.Select(type => type.CreateSerializer(config)).ToArray());
 
     protected override ITypeComparatorBuilder CreateTypeComparatorBuilder() =>
-        new TupleTypeComparatorBuilder(this);
-
-    private sealed class TupleTypeComparatorBuilder(TupleTypeInfo<T> typeInfo) : ITypeComparatorBuilder
-    {
-        private readonly List<TypeComparator> _fieldComparators = [];
-
-        private readonly List<int> _logicalKeyFields = [];
-
-        public void InitializeTypeComparatorBuilder(int size)
-        {
-            _fieldComparators.EnsureCapacity(size);
-            _logicalKeyFields.EnsureCapacity(size);
-        }
-
-        public void AddComparatorField(int fieldId, TypeComparator comparator)
-        {
-            _fieldComparators.Add(comparator);
-            _logicalKeyFields.Add(fieldId);
-        }
-
-        public TypeComparator<T> CreateTypeComparator(ExecutionConfig config)
-        {
-            if (_fieldComparators.Count == 0)
-            {
-                throw new InvalidOperationException(
-                    "No field comparators were defined for the TupleTypeComparatorBuilder.");
-            }
-
-            // to compare serialized tuples, all fields up to the last key have to be read
-            TypeSerializer[] fieldSerializers = typeInfo.FieldTypes
-                .Take(_logicalKeyFields.Max() + 1)
-                .Select(type => type.CreateSerializer(config.SerializerConfig))
-                .ToArray();
-
-            return new TupleComparator<T>(
-                _logicalKeyFields.ToArray(), _fieldComparators.ToArray(), fieldSerializers);
-        }
-    }
+        new TupleTypeComparatorBuilder(
+            this,
+            (keyPositions, comparators, serializers) =>
+                new TupleComparator<T>(keyPositions, comparators, serializers));
 
     public override IReadOnlyDictionary<string, TypeInformation?> GetGenericParameters() =>
         Enumerable.Range(0, Arity).ToDictionary(pos => "T" + pos, pos => (TypeInformation?)GetTypeAt(pos));

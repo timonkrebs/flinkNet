@@ -105,9 +105,17 @@ public abstract class CompositeType<T> : TypeInformation<T>, ICompositeType
     /// <inheritdoc cref="ICompositeType.CreateComparator"/>
     [PublicEvolving]
     public virtual TypeComparator<T> CreateComparator(
-        int[] logicalKeyFields, bool[] orders, int logicalFieldOffset, ExecutionConfig config)
+        int[] logicalKeyFields, bool[] orders, int logicalFieldOffset, ExecutionConfig config) =>
+        CreateComparator(
+            CreateTypeComparatorBuilder(), logicalKeyFields, orders, logicalFieldOffset, config);
+
+    private protected TypeComparator<T> CreateComparator(
+        ITypeComparatorBuilder builder,
+        int[] logicalKeyFields,
+        bool[] orders,
+        int logicalFieldOffset,
+        ExecutionConfig config)
     {
-        ITypeComparatorBuilder builder = CreateTypeComparatorBuilder();
         builder.InitializeTypeComparatorBuilder(logicalKeyFields.Length);
 
         for (int i = 0; i < logicalKeyFields.Length; i++)
