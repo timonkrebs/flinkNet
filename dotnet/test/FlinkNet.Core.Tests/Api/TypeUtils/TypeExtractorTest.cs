@@ -701,6 +701,58 @@ public class TypeExtractorTest
     }
 
     [Fact]
+    public void TestRow()
+    {
+        TypeInformation rowInfo = TypeExtractor.GetForObject(Row.Of("string", 15));
+        Assert.Equal(new RowTypeInfo(BasicTypeInfo.StringTypeInfo, BasicTypeInfo.IntTypeInfo), rowInfo);
+        Assert.Equal("Row(f0: String, f1: Int32)", rowInfo.ToString());
+
+        // PORT NOTE: Java uses Kryo for the two others
+        var e = Assert.Throws<InvalidTypesException>(() => TypeExtractor.GetForObject(Row.Of(1, null)));
+        Assert.Equal(
+            "Cannot create type information for the row, because its field at position 1 is null. Specify the"
+                + " types of the fields, for example with Types.Row(Types.String, Types.Int).",
+            e.Message);
+        AssertUnsupported(
+            typeof(Row),
+            $"type '{typeof(Row)}': The type of a row does not contain those of its fields. Specify the types"
+                + " of the fields, for example with Types.Row(Types.String, Types.Int).");
+    }
+
+    [Fact]
+    public void TestRowFromObject()
+    {
+        Assert.Equal(new RowTypeInfo(), TypeExtractor.GetForObject(Row.Of()));
+
+        // the values can be of any type, also rows
+        Row row = Row.Of(
+            Row.OfKind(RowKind.Delete, 1),
+            new List<int> { 1 },
+            new CustomTuple(),
+            new Dictionary<string, long>(),
+            Either.Left<string, int>("a"),
+            new byte[] { 1 });
+        var expected = new RowTypeInfo(
+            new RowTypeInfo(BasicTypeInfo.IntTypeInfo),
+            new NullableListTypeInfo<int>(BasicTypeInfo.IntTypeInfo),
+            new TupleTypeInfo<CustomTuple>(BasicTypeInfo.StringTypeInfo, BasicTypeInfo.IntTypeInfo),
+            new NullableMapTypeInfo<string, long>(BasicTypeInfo.StringTypeInfo, BasicTypeInfo.LongTypeInfo),
+            new EitherTypeInfo<string, int>(BasicTypeInfo.StringTypeInfo, BasicTypeInfo.IntTypeInfo),
+            PrimitiveArrayTypeInfo.BytePrimitiveArrayTypeInfo);
+        Assert.Equal(expected, TypeExtractor.GetForObject(row));
+
+        // a name-based row has no positions
+        Assert.Equal(new RowTypeInfo(), TypeExtractor.GetForObject(Row.WithNames()));
+        Row named = Row.WithNames();
+        named["a"] = 1;
+        Assert.Throws<ArgumentException>(() => TypeExtractor.GetForObject(named));
+
+        // the type of the tuple does not contain the types of the row
+        Assert.Throws<InvalidTypesException>(() => TypeExtractor.GetForObject(new Tuple1<Row>(row)));
+        Assert.Throws<InvalidTypesException>(() => TypeExtractor.GetForObject(Row.Of(new Uri("urn:a"))));
+    }
+
+    [Fact]
     public void TestEither()
     {
         var expected =

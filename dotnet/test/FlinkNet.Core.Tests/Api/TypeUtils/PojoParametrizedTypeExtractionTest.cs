@@ -22,25 +22,28 @@ using Xunit;
 
 namespace FlinkNet.Tests.Api.TypeUtils;
 
+using Types = FlinkNet.Api.Common.TypeInfo.Types;
+
 /// <summary>Tests concerning type extraction of Parametrized Pojo and its superclasses.</summary>
 public class PojoParametrizedTypeExtractionTest
 {
     [Fact]
     public void TestDirectlyCreateTypeInfo()
     {
-        var nestedTypeInfo = new PojoTypeInfo<Pojo>(
-        [
-            new PojoField(typeof(Pojo).GetField("Digits")!, BasicTypeInfo.IntTypeInfo),
-            new PojoField(typeof(Pojo).GetField("Letters")!, BasicTypeInfo.StringTypeInfo),
-        ]);
-        var expected = new PojoTypeInfo<ParameterizedParentImpl>(
-        [
-            new PojoField(
-                typeof(ParameterizedParentImpl).GetField("Precise")!, BasicTypeInfo.DoubleTypeInfo),
-            new PojoField(typeof(ParameterizedParentImpl).GetField("PojoField")!, nestedTypeInfo),
-        ]);
+        var nestedFields = new Dictionary<string, TypeInformation>
+        {
+            ["Digits"] = Types.Int,
+            ["Letters"] = Types.String,
+        };
+        var fields = new Dictionary<string, TypeInformation>
+        {
+            ["Precise"] = Types.Double,
+            ["PojoField"] = Types.Pojo<Pojo>(nestedFields),
+        };
 
-        Assert.Equal(expected, TypeExtractor.CreateTypeInfo<ParameterizedParentImpl>());
+        Assert.Equal(
+            Types.Pojo<ParameterizedParentImpl>(fields),
+            TypeExtractor.CreateTypeInfo<ParameterizedParentImpl>());
     }
 
     /// <summary>Representation of Pojo class with 2 fields.</summary>

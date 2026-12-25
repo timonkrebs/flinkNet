@@ -63,6 +63,10 @@ public abstract class TypeSerializer
     /// serializer.</summary>
     internal abstract PojoSubclassSerializer<TPojo> CreatePojoSubclass<TPojo>()
         where TPojo : class;
+
+    /// <summary>Creates a field of a row serializer, which serializes the field at the given position with
+    /// this serializer.</summary>
+    internal abstract RowFieldSerializer CreateRowField(int position);
 }
 
 /// <summary>
@@ -205,4 +209,7 @@ public abstract class TypeSerializer<T> : TypeSerializer
 
     internal sealed override PojoSubclassSerializer<TPojo> CreatePojoSubclass<TPojo>() =>
         new PojoSubclassSerializer<TPojo, T>(this);
+
+    internal sealed override RowFieldSerializer CreateRowField(int position) =>
+        new RowFieldSerializer<T>(position, this);
 }

@@ -26,6 +26,7 @@ using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Api.Tuples;
+using FlinkNet.Api.TypeUtils;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
 using FlinkNet.Types;
@@ -51,8 +52,8 @@ public class FlinkSerializedDataTest
             .Where(directory => directory.match.Success)
             .ToLookup(directory => directory.match.Groups[1].Value, directory => directory.path);
 
-    /// <summary>These serializers are not ported yet, except for the first one, which has a test of its
-    /// own.</summary>
+    /// <summary>These serializers are not ported yet, except for those of decimals and rows, which have tests
+    /// of their own.</summary>
     private static readonly string[] OtherSpecifications =
     [
         "big-dec-serializer",
@@ -185,6 +186,48 @@ public class FlinkSerializedDataTest
             byte[] flinkData = File.ReadAllBytes(Path.Combine(directory, "test-data"));
             Assert.Throws<IOException>(() => Read(serializer, flinkData));
             Assert.Equal(flinkData, Copy(serializer, flinkData));
+        });
+
+    /// <summary>Flink 1.10 did not write the kind of a row. Since Flink 1.15, the snapshot tells whether the
+    /// kinds are written.</summary>
+    [Fact]
+    public void TestReadRowsOfFlink() =>
+        Assert.All(DirectoriesBySpecification["row-serializer"], directory =>
+        {
+            Version version = Version.Parse(Path.GetFileName(directory).Split('-')[^1]);
+            bool withKind = version > new Version(1, 10);
+            byte[] outerSnapshot =
+                !withKind ? [0, 0, 0, 2]
+                : version < new Version(1, 15) ? [0, 0, 0, 3]
+                : [0, 0, 0, 4, 1];
+            TypeSerializer<Row> serializer = new RowTypeInfo(
+                    BasicTypeInfo.StringTypeInfo,
+                    BasicTypeInfo.LongTypeInfo,
+                    BasicTypeInfo.StringTypeInfo,
+                    BasicTypeInfo.StringTypeInfo)
+                .CreateSerializer(new SerializerConfigImpl());
+
+            // the outer snapshot follows a magic number
+            byte[] snapshot = WriteSnapshot(serializer.SnapshotConfiguration());
+            int start = snapshot.AsSpan().IndexOf(new byte[] { 0x00, 0x0D, 0xE7, 0x04, 0, 0, 0, 4, 1 }) + 4;
+            snapshot = [.. snapshot[..start], .. outerSnapshot, .. snapshot[(start + 5)..]];
+            byte[] flinkSnapshotData = TranslateTypeNames(
+                File.ReadAllBytes(Path.Combine(directory, "serializer-snapshot")), snapshot);
+            Assert.Equal(snapshot, flinkSnapshotData);
+
+            var flinkSnapshot = (TypeSerializerSnapshot<Row>)ReadSnapshot(flinkSnapshotData);
+            TypeSerializerSchemaCompatibility<Row> compatibility =
+                serializer.SnapshotConfiguration().ResolveSchemaCompatibility(flinkSnapshot);
+            Assert.Equal(withKind, compatibility.IsCompatibleAsIs());
+            Assert.Equal(!withKind, compatibility.IsCompatibleAfterMigration());
+
+            byte[] flinkData = File.ReadAllBytes(Path.Combine(directory, "test-data"));
+            Row row = Row.Of(null, 42L, "My string.", null);
+            TypeSerializer<Row> restoredSerializer = flinkSnapshot.RestoreSerializer();
+            Assert.Equal(row, Read(restoredSerializer, flinkData));
+            Assert.Equal(flinkData, Write(restoredSerializer, row));
+            Assert.Equal(flinkData, Copy(restoredSerializer, flinkData));
+            Assert.Equal(withKind, flinkData.SequenceEqual(Write(serializer, row)));
         });
 
     [Fact]

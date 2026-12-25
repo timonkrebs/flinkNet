@@ -101,6 +101,10 @@ public abstract class TypeComparator
     /// comparator.</summary>
     internal abstract KeyField<TPojo> CreatePojoKey<TPojo>(FieldInfo field)
         where TPojo : class;
+
+    /// <summary>Creates a comparator that also accepts null, or returns this one if it does.</summary>
+    /// <param name="order">Whether the order is ascending.</param>
+    internal abstract TypeComparator<object?> AcceptNull(bool order);
 }
 
 /// <summary>
@@ -195,4 +199,7 @@ public abstract class TypeComparator<T> : TypeComparator
 
     internal sealed override KeyField<TPojo> CreatePojoKey<TPojo>(FieldInfo field) =>
         new PojoKey<TPojo, T>(field, this);
+
+    internal override TypeComparator<object?> AcceptNull(bool order) =>
+        new NullAwareComparator<T>(this, order);
 }

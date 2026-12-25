@@ -362,20 +362,20 @@ has a native C# equivalent:
      of a collection behind an interface is not preserved, and neither
      is the comparer of a dictionary or set.
    - ✅ composite comparators: `CompositeTypeComparator<T>`,
-     `TupleComparator<T>` and `PojoComparator<T>`. The last two share
-     `KeyFieldsComparator<T>` (Java's `TupleComparatorBase`, whose code
-     is repeated in its `PojoComparator`). Java calls the comparators
-     of the key fields with erased types; the port reads each key with
-     its own type (`TupleKey`, `PojoKey`), so keys are not boxed. A
+     `TupleComparator<T>`, `PojoComparator<T>` and `RowComparator`. The
+     last three share `KeyFieldsComparator<T>` (Java's
+     `TupleComparatorBase`, whose code is repeated in its `PojoComparator`
+     and `RowComparator`). Java calls the comparators of the key fields
+     with erased types; the port reads each key of a tuple or POJO with
+     its own type (`TupleKey`, `PojoKey`), so these keys are not boxed. A
      null or missing key of a tuple is a `NullKeyFieldException` or
-     `KeyFieldOutOfBoundsException` as in Java, but an error inside
-     the comparator of a field is not reported as one (PORT NOTE). A
-     null key of a POJO is a `NullKeyFieldException` that names the
-     field, where Java mostly fails with a `NullPointerException`
-     (PORT NOTE). The normalized key ends after a field whose own
-     normalized key does not decide its order (PORT NOTE). Java goes
-     on, so records with a `BigDecimal` key can sort wrongly.
-     Deferred: pair comparators.
+     `KeyFieldOutOfBoundsException` as in Java, but an error inside the
+     comparator of a field is not reported as one (PORT NOTE). A null key
+     of a POJO is a `NullKeyFieldException` that names the field, where
+     Java mostly fails with a `NullPointerException` (PORT NOTE). The
+     normalized key ends after a field whose own normalized key does not
+     decide its order (PORT NOTE). Java goes on, so records with a
+     `BigDecimal` key can sort wrongly. Deferred: pair comparators.
    - ✅ key selection: `ExpressionKeys<T>` selects the fields of a POJO or
      tuple that are the key, by name (`Customer.Country`) or by position,
      and `SelectorFunctionKeys<T, TKey>` has a function that computes the
@@ -454,10 +454,28 @@ has a native C# equivalent:
      Java fails or loses values (PORT NOTEs on
      `PojoSerializerSnapshot<T>`, `PojoFieldUtils` and
      `PojoRecordFactory<T>`).
+   - ✅ rows: the fields of a `Row` are only known at runtime, like the
+     columns of a table, and can all be null. Its `RowKind` tells whether
+     the row was added, changed or deleted. `RowTypeInfo`,
+     `RowSerializer` with its snapshot, and `RowComparator` belong to it.
+     The class of a row does not contain the types of its fields, so a
+     program specifies them, for example with
+     `Types.Row(Types.String, Types.Int)`. Without them, Java uses Kryo,
+     and the port reports an error (PORT NOTE). A field can also be read
+     and set with an indexer, `row["name"]` (PORT NOTE). Two mistakes of
+     Java are fixed: a row with positions and names equals a row that
+     lacks some of these names, and copying a row that only has names
+     into another row loses its null fields (PORT NOTEs on `Row` and
+     `RowSerializer`).
    - ✅ `Either<TLeft, TRight>`: a value of one of two types, with its
      `EitherTypeInfo<TLeft, TRight>`, which is also detected, and its
      `EitherSerializer<TLeft, TRight>`. The static class `Either` creates
      the values. `Left` and `Right` are the only subclasses (PORT NOTE).
+   - ✅ `Types`: short names for type information, such as `Types.Int` and
+     `Types.List(Types.String)`. `VOID`, `SQL_*` and `GENERIC` are left
+     out, as .NET has no counterparts for these types or for Kryo, while
+     `Types.Guid` and `Types.TimeSpan` are new (PORT NOTE). Deferred:
+     `VARIANT` and `BITMAP`.
    - ✅ state descriptors: `ValueStateDescriptor<T>`,
      `ListStateDescriptor<T>`, `MapStateDescriptor<TKey, TValue>`,
      `ReducingStateDescriptor<T>` and
@@ -538,11 +556,10 @@ has a native C# equivalent:
      (`IProcessingTimeService`). `DataStreamV2SourceUtils` and
      `DataStreamV2SinkUtils` wrap sources and sinks for the DataStream
      API v2.
-   - ⬜ next slices: the `Types` shortcuts for type information, the
-     other options of the option classes as their subsystems are ported,
-     `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a C#
-     pattern for the erased/raw `ConfigOption` type), remaining Value
-     types.
+   - ⬜ next slices: the other options of the option classes as their
+     subsystems are ported, `DescribedEnum` and
+     `ConfigUtils.getAllConfigOptions` (both need a C# pattern for the
+     erased/raw `ConfigOption` type), remaining Value types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,

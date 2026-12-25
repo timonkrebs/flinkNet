@@ -32,7 +32,9 @@ namespace FlinkNet.Api.TypeUtils;
 /// A utility for reflection analysis on types, to create their type information. It supports basic
 /// types (see <see cref="BasicTypeInfo"/>), dates and times, enums, <see cref="IValue"/> types, tuples,
 /// arrays and collections of supported types, POJOs (see <see cref="PojoTypeInfo{T}"/>), and all types
-/// with a <see cref="TypeInfoFactory{T}"/>, such as <see cref="Either{TLeft, TRight}"/>.
+/// with a <see cref="TypeInfoFactory{T}"/>, such as <see cref="Either{TLeft, TRight}"/>. The type of a
+/// <see cref="Row"/> does not tell those of its fields, so they have to be specified, see
+/// <see cref="RowTypeInfo"/>.
 ///
 /// <para>The collections are <c>List&lt;T&gt;</c>, <c>Dictionary&lt;TKey, TValue&gt;</c>,
 /// <c>HashSet&lt;T&gt;</c> and their interfaces. Serialization does not preserve the class of a
@@ -102,6 +104,9 @@ public static class TypeExtractor
             + " Tuple2, POJOs, which are public classes or records, arrays, List, Dictionary, HashSet and"
             + " their interfaces, and types with a TypeInfoFactory are supported.";
 
+    private const string SpecifyRowFields =
+        "Specify the types of the fields, for example with Types.Row(Types.String, Types.Int).";
+
     private static readonly Dictionary<Type, Type> CollectionTypeInfos = new()
     {
         [typeof(IList<>)] = typeof(NullableListTypeInfo<>),
@@ -128,9 +133,13 @@ public static class TypeExtractor
     /// <summary>
     /// Creates the type information of the type of an object.
     ///
-    /// <para>PORT NOTE: Java takes the types of a tuple's fields from their values, which must not be
-    /// null. In .NET, the type of the tuple contains them. For the same reason, the type information of an
-    /// <see cref="Either{TLeft, TRight}"/> can be created from an object, too.</para>
+    /// <para>The types of a <see cref="Row"/>'s fields are those of their values. The row has to operate
+    /// in position-based field mode, and none of its fields can be null.</para>
+    ///
+    /// <para>PORT NOTE: Java also takes the types of a tuple's fields from their values. In .NET, the type
+    /// of the tuple contains them, except for those of a row in a field. For the same reason, the type
+    /// information of an <see cref="Either{TLeft, TRight}"/> can be created from an object, too. If a field
+    /// of a row is null, Java uses Kryo for the row.</para>
     /// </summary>
     /// <param name="value">The object.</param>
     /// <returns>The type information, which is a <see cref="TypeInformation{T}"/> for the type of the
@@ -140,6 +149,11 @@ public static class TypeExtractor
     public static TypeInformation GetForObject(object value)
     {
         ArgumentNullException.ThrowIfNull(value);
+        if (value is Row row && GetTypeInfoFactory(typeof(Row)) is null)
+        {
+            return new RowTypeInfo(
+                Enumerable.Range(0, row.Arity).Select(pos => GetForField(row, pos)).ToArray());
+        }
         Type type = value.GetType();
         return CreateTypeInfo(
             type.BaseType is { IsGenericType: true } baseType
@@ -147,6 +161,13 @@ public static class TypeExtractor
                     ? baseType
                     : type);
     }
+
+    private static TypeInformation GetForField(Row row, int pos) =>
+        row.GetField(pos) is { } field
+            ? GetForObject(field)
+            : throw new InvalidTypesException(
+                $"Cannot create type information for the row, because its field at position {pos} is null. "
+                    + SpecifyRowFields);
 
     /// <summary>Creates the type information of the elements of a collection, or of the values of a state.
     /// Unlike the type that type information is requested for, their type can be nullable.</summary>
@@ -183,6 +204,12 @@ public static class TypeExtractor
         if (CreateTypeInfoFromFactory(position) is { } typeInfo)
         {
             return typeInfo;
+        }
+        if (t == typeof(Row))
+        {
+            // PORT NOTE: Java uses Kryo
+            throw position.CreateException("The type of a row does not contain those of its fields. "
+                + SpecifyRowFields);
         }
         if (typeof(Tuple).IsAssignableFrom(t))
         {
