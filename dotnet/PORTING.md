@@ -101,6 +101,7 @@ dotnet test
 | `org.apache.flink.runtime.concurrent`     | `FlinkNet.Runtime.Concurrent`     |
 | `org.apache.flink.runtime.rpc`            | `FlinkNet.Runtime.Rpc`            |
 | `org.apache.flink.runtime.rpc.exceptions` | `FlinkNet.Runtime.Rpc.Exceptions` |
+| `org.apache.flink.runtime.rpc.pekko`      | `FlinkNet.Runtime.Rpc.Local`      |
 | `org.apache.flink.types`                  | `FlinkNet.Types`                  |
 | `org.apache.flink.util`                   | `FlinkNet.Util`                   |
 | `org.apache.flink.util.clock`             | `FlinkNet.Util.Clocks`            |
@@ -681,6 +682,16 @@ has a native C# equivalent:
      after an `await` keeps to this order on its own, and also runs if the
      endpoint has terminated in the meantime (PORT NOTE on `RpcEndpoint`). A
      `FencedRpcEndpoint` only executes calls with its fencing token.
+   - ✅ calls within a process, as in Flink's `MiniCluster`:
+     `IRpcSystem.Load().LocalServiceBuilder(configuration)` builds an
+     `IRpcService`, which starts the endpoints and connects the gateways. The
+     arguments and results of the calls are not copied. Closing the service
+     stops all of its endpoints, and waits for them even if one of them fails
+     (PORT NOTE on `LocalRpcService`). Whatever is still open then fails or is
+     cancelled, whereas Java never completes it (PORT NOTEs on `RpcCall`,
+     `MainThreadExecutor` and `LocalScheduledExecutor`). Left out is what .NET
+     has no use for, such as the class loader for Pekko and
+     `ScheduledFutureAdapter`.
    - ⬜ calls between machines: the messages need a format of their own, since
      Java uses its own serialization for them. Candidates for sending them are
      sockets with System.Threading.Channels, and gRPC. The other options of
