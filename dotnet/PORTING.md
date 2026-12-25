@@ -77,6 +77,10 @@ dotnet test
 | `org.apache.flink.api.common.serialization` | `FlinkNet.Api.Common.Serialization` |
 | `org.apache.flink.api.common.watermark`   | `FlinkNet.Api.Common.Watermarks`  |
 | `org.apache.flink.api.connector.dsv2`     | `FlinkNet.Api.Connector.DsV2`     |
+| `org.apache.flink.api.connector.sink2`    | `FlinkNet.Api.Connector.Sink2`    |
+| `org.apache.flink.api.connector.source`   | `FlinkNet.Api.Connector.Source`   |
+| `org.apache.flink.api.connector.source.lib[.util]` | `FlinkNet.Api.Connector.Source.Lib[.Util]` |
+| `org.apache.flink.api.connector.source.util.ratelimit` | `FlinkNet.Api.Connector.Source.Util.RateLimit` |
 | `org.apache.flink.api.java.functions`     | `FlinkNet.Api.Functions`          |
 | `org.apache.flink.api.java.tuple`         | `FlinkNet.Api.Tuples`             |
 | `org.apache.flink.api.java.typeutils`     | `FlinkNet.Api.TypeUtils`          |
@@ -91,6 +95,7 @@ dotnet test
 | `org.apache.flink.types`                  | `FlinkNet.Types`                  |
 | `org.apache.flink.util`                   | `FlinkNet.Util`                   |
 | `org.apache.flink.util.clock`             | `FlinkNet.Util.Clocks`            |
+| `org.apache.flink.util.concurrent`        | `FlinkNet.Util.Concurrent`        |
 
 The `java` segment of Java package names is dropped — it is meaningless in .NET.
 
@@ -143,33 +148,37 @@ has a native C# equivalent:
    interface get an overload with a `Func` (`ReducingStateDescriptor`).
 8. **`Optional<T>`** becomes a nullable (`T?`); `Optional<Boolean>` and Flink's
    `TernaryBoolean` → `bool?`.
-9. **Boxed primitives in generics** (`Tuple2<Integer, String>`) become the C#
-   primitives (`Tuple2<int, string>`); generics over value types need no boxing
-   in .NET. Where the Java code relies on null boxed values, use the nullable
-   form (`int?`). A non-nullable value type cannot hold null, so the port
-   rejects a null read from a stream or assigned to a field with a clear error
-   instead of fabricating `default(T)`. Java's signed `byte`/`Byte` maps to
-   `sbyte`, not the unsigned CLR `byte`, so values, ordering and arithmetic
-   match Flink; raw binary data (buffers, `byte[]` payloads) stays `byte`.
-10. **Big numbers, dates and times** become the closest .NET types:
+9. **Closing, futures and iterators**: `AutoCloseable` becomes `IDisposable`,
+   so that `using` works; `CompletableFuture<T>` becomes `Task<T>`; and
+   `Iterator<T>` becomes `IEnumerator<T>`, whose `Current` is the element that
+   Java's `next()` has returned last.
+10. **Boxed primitives in generics** (`Tuple2<Integer, String>`) become the C#
+    primitives (`Tuple2<int, string>`); generics over value types need no boxing
+    in .NET. Where the Java code relies on null boxed values, use the nullable
+    form (`int?`). A non-nullable value type cannot hold null, so the port
+    rejects a null read from a stream or assigned to a field with a clear error
+    instead of fabricating `default(T)`. Java's signed `byte`/`Byte` maps to
+    `sbyte`, not the unsigned CLR `byte`, so values, ordering and arithmetic
+    match Flink; raw binary data (buffers, `byte[]` payloads) stays `byte`.
+11. **Big numbers, dates and times** become the closest .NET types:
     `BigDecimal` → `decimal` (up to 28 digits), `LocalDate` → `DateOnly`,
     `LocalTime` → `TimeOnly`, `LocalDateTime` → `DateTime`, `Instant` →
     `DateTimeOffset`, `Duration` → `TimeSpan` (all with a precision of 100 ns),
     `UUID` → `Guid`. Classes named after a Java type keep that name
     (`LocalDateSerializer`).
-11. **`equals`/`hashCode`/`toString`** become `Equals`/`GetHashCode`/`ToString`
+12. **`equals`/`hashCode`/`toString`** become `Equals`/`GetHashCode`/`ToString`
     overrides with the same semantics. Where Flink depends on the exact hash
     or order of a JDK type (key partitioning, sorting), use
     `Util.JavaPrimitives` rather than the .NET built-ins: .NET string hashes
     are randomized per process, `string.CompareTo` is culture-sensitive,
     several primitive hashes differ, and `double.CompareTo` orders NaN and
     -0.0 differently from `Double.compare`.
-12. **Locale-sensitive formatting** (`String.format(Locale.ROOT, …)`) uses
+13. **Locale-sensitive formatting** (`String.format(Locale.ROOT, …)`) uses
     `CultureInfo.InvariantCulture`.
-13. **Generated code stays generated**: the tuple classes are produced by
+14. **Generated code stays generated**: the tuple classes are produced by
     `tools/generate_tuples.py` (port of Flink's `TupleGenerator`); edit the
     generator, not the output.
-14. Every file keeps the Apache License 2.0 header.
+15. Every file keeps the Apache License 2.0 header.
 
 ## Porting order (dependency-driven roadmap)
 
@@ -494,8 +503,38 @@ has a native C# equivalent:
      measure idleness (`SystemClock`, `ManualClock`) are ported as well.
      `WatermarkOutputMultiplexer` and `IndexedCombinedWatermarkStatus`
      combine the watermarks of several inputs.
-   - ⬜ next slices: the interfaces of sources and sinks
-     (`api.connector`), the `Types` shortcuts for type information, the
+   - ✅ schemas: an `ISerializationSchema<T>` turns a record into bytes, for
+     example for a message queue, and an `IDeserializationSchema<T>` turns
+     bytes into records. The common ones are `SimpleStringSchema`,
+     `ByteArraySchema` and `TypeInformationSerializationSchema<T>`. An
+     `AbstractDeserializationSchema<T>` detects the type of its records,
+     also in a generic class, where Java needs a `TypeHint` (PORT NOTE).
+     `IEncoder<T>`, with `SimpleStringEncoder<T>`, and `IBulkWriter<T>`
+     write records into files. An `Encoding` takes the place of Java's
+     `Charset`, and determines what happens to invalid text (PORT NOTE).
+     Deferred: `RowFieldExtractorSchema`, which needs `Row`.
+   - ✅ sources: an `ISource<T, TSplit, TEnumChk>` creates an
+     `ISplitEnumerator<TSplit, TCheckpoint>`, which divides the input into
+     splits, and an `ISourceReader<T, TSplit>` per subtask, which reads
+     them. `NumberSequenceSource` produces numbers, also up to
+     `long.MaxValue`, where Java's overflow (PORT NOTE on
+     `NumberSequenceIterator`). The classes that it is made of
+     (`IteratorSourceReader`, `IteratorSourceEnumerator`) work for every
+     `IEnumerator<T>`.
+     `RateLimitedSourceReader` limits the speed of a reader with an
+     `IRateLimiter<TSplit>`. Unlike in Java, the reader still gets
+     completed checkpoints (PORT NOTE). `PerSecondRateLimiter` replaces
+     `GuavaRateLimiter` (PORT NOTE).
+   - ✅ sinks: an `ISink<TInput>` creates an `ISinkWriter<TInput>` per
+     subtask, which writes the records. A sink can also be an
+     `ISupportsWriterState<TInput, TWriterState>`, whose writer has state,
+     or an `ISupportsCommitter<TCommittable>`, whose data becomes visible
+     with a completed checkpoint. A writer can run actions in the thread
+     of its task (`IMailboxExecutor`) and register timers
+     (`IProcessingTimeService`). `DataStreamV2SourceUtils` and
+     `DataStreamV2SinkUtils` wrap sources and sinks for the DataStream
+     API v2.
+   - ⬜ next slices: the `Types` shortcuts for type information, the
      other options of the option classes as their subsystems are ported,
      `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a C#
      pattern for the erased/raw `ConfigOption` type), remaining Value
@@ -503,13 +542,12 @@ has a native C# equivalent:
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,
-   IMetricGroup + UnregisteredMetricsGroup, the groups of operators
-   (IOperatorMetricGroup, IOperatorIOMetricGroup), MetricConfig, and the
-   reporter interfaces (IReporter/IMetricReporter/IScheduled/
+   IMetricGroup + UnregisteredMetricsGroup, the groups of operators,
+   sources, sinks and caches (IOperatorMetricGroup,
+   ISourceReaderMetricGroup, ISinkWriterMetricGroup, ...), MetricConfig,
+   and the reporter interfaces (IReporter/IMetricReporter/IScheduled/
    AbstractReporter/IMetricReporterFactory). Deferred: events/ and
-   traces/ observability packages, LogicalScopeProvider consumers, and
-   the specialized source/sink group interfaces (they follow their
-   subsystems).
+   traces/ observability packages, LogicalScopeProvider consumers.
 4. 🟨 `flink-datastream-api` — ✅ core programming model: the process
    functions (one-input, two-output, two-input broadcast/non-broadcast,
    apply-partition), the context hierarchy (runtime/partitioned/

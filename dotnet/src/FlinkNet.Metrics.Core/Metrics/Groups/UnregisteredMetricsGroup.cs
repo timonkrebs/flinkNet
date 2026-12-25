@@ -23,9 +23,6 @@ namespace FlinkNet.Metrics.Groups;
 /// <summary>
 /// A special <see cref="IMetricGroup"/> that does not register any metrics at the metrics
 /// registry and any reporters.
-///
-/// <para>PORT NOTE: the factory methods for the groups of sources, sinks and caches follow with their
-/// subsystems.</para>
 /// </summary>
 [Internal]
 public class UnregisteredMetricsGroup : IMetricGroup
@@ -63,7 +60,18 @@ public class UnregisteredMetricsGroup : IMetricGroup
     public static IOperatorIOMetricGroup CreateOperatorIOMetricGroup() =>
         new UnregisteredOperatorIOMetricGroup();
 
-    private sealed class UnregisteredOperatorMetricGroup : UnregisteredMetricsGroup, IOperatorMetricGroup
+    public static ISourceReaderMetricGroup CreateSourceReaderMetricGroup() =>
+        new UnregisteredSourceReaderMetricGroup();
+
+    public static ISplitEnumeratorMetricGroup CreateSplitEnumeratorMetricGroup() =>
+        new UnregisteredSplitEnumeratorMetricGroup();
+
+    public static ICacheMetricGroup CreateCacheMetricGroup() => new UnregisteredCacheMetricGroup();
+
+    public static ISinkWriterMetricGroup CreateSinkWriterMetricGroup() =>
+        new UnregisteredSinkWriterMetricGroup();
+
+    private class UnregisteredOperatorMetricGroup : UnregisteredMetricsGroup, IOperatorMetricGroup
     {
         public IOperatorIOMetricGroup IOMetricGroup => new UnregisteredOperatorIOMetricGroup();
     }
@@ -77,5 +85,75 @@ public class UnregisteredMetricsGroup : IMetricGroup
         public ICounter NumBytesInCounter => new SimpleCounter();
 
         public ICounter NumBytesOutCounter => new SimpleCounter();
+    }
+
+    private sealed class UnregisteredSourceReaderMetricGroup
+        : UnregisteredOperatorMetricGroup, ISourceReaderMetricGroup
+    {
+        public ICounter NumRecordsInErrorsCounter => new SimpleCounter();
+
+        public void SetPendingBytesGauge(IGauge<long> pendingBytesGauge)
+        {
+        }
+
+        public void SetPendingRecordsGauge(IGauge<long> pendingRecordsGauge)
+        {
+        }
+    }
+
+    private sealed class UnregisteredSplitEnumeratorMetricGroup
+        : UnregisteredMetricsGroup, ISplitEnumeratorMetricGroup
+    {
+        // PORT NOTE: Java returns null, although the method promises to return the supplied gauge.
+        public TGauge SetUnassignedSplitsGauge<TGauge>(TGauge unassignedSplitsGauge)
+            where TGauge : IGauge<long> =>
+            unassignedSplitsGauge;
+    }
+
+    private sealed class UnregisteredCacheMetricGroup : UnregisteredMetricsGroup, ICacheMetricGroup
+    {
+        public void HitCounter(ICounter hitCounter)
+        {
+        }
+
+        public void MissCounter(ICounter missCounter)
+        {
+        }
+
+        public void LoadCounter(ICounter loadCounter)
+        {
+        }
+
+        public void NumLoadFailuresCounter(ICounter numLoadFailuresCounter)
+        {
+        }
+
+        public void LatestLoadTimeGauge(IGauge<long> latestLoadTimeGauge)
+        {
+        }
+
+        public void NumCachedRecordsGauge(IGauge<long> numCachedRecordsGauge)
+        {
+        }
+
+        public void NumCachedBytesGauge(IGauge<long> numCachedBytesGauge)
+        {
+        }
+    }
+
+    private sealed class UnregisteredSinkWriterMetricGroup
+        : UnregisteredOperatorMetricGroup, ISinkWriterMetricGroup
+    {
+        public ICounter NumRecordsOutErrorsCounter => new SimpleCounter();
+
+        public ICounter NumRecordsSendErrorsCounter => new SimpleCounter();
+
+        public ICounter NumRecordsSendCounter => new SimpleCounter();
+
+        public ICounter NumBytesSendCounter => new SimpleCounter();
+
+        public void SetCurrentSendTimeGauge(IGauge<long> currentSendTimeGauge)
+        {
+        }
     }
 }
