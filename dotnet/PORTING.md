@@ -534,7 +534,7 @@ has a native C# equivalent:
      `IEncoder<T>`, with `SimpleStringEncoder<T>`, and `IBulkWriter<T>`
      write records into files. An `Encoding` takes the place of Java's
      `Charset`, and determines what happens to invalid text (PORT NOTE).
-     Deferred: `RowFieldExtractorSchema`, which needs `Row`.
+     `RowFieldExtractorSchema` writes a binary field of a `Row`.
    - ✅ sources: an `ISource<T, TSplit, TEnumChk>` creates an
      `ISplitEnumerator<TSplit, TCheckpoint>`, which divides the input into
      splits, and an `ISourceReader<T, TSplit>` per subtask, which reads
