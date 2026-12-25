@@ -77,6 +77,8 @@ dotnet test
 | `org.apache.flink.api.common.serialization` | `FlinkNet.Api.Common.Serialization` |
 | `org.apache.flink.api.common.watermark`   | `FlinkNet.Api.Common.Watermarks`  |
 | `org.apache.flink.api.connector.dsv2`     | `FlinkNet.Api.Connector.DsV2`     |
+| `org.apache.flink.api.connector.source`   | `FlinkNet.Api.Connector.Source`   |
+| `org.apache.flink.api.connector.source.lib[.util]` | `FlinkNet.Api.Connector.Source.Lib[.Util]` |
 | `org.apache.flink.api.java.functions`     | `FlinkNet.Api.Functions`          |
 | `org.apache.flink.api.java.tuple`         | `FlinkNet.Api.Tuples`             |
 | `org.apache.flink.api.java.typeutils`     | `FlinkNet.Api.TypeUtils`          |
@@ -509,6 +511,14 @@ has a native C# equivalent:
      write records into files. An `Encoding` takes the place of Java's
      `Charset`, and determines what happens to invalid text (PORT NOTE).
      Deferred: `RowFieldExtractorSchema`, which needs `Row`.
+   - ✅ sources: an `ISource<T, TSplit, TEnumChk>` creates an
+     `ISplitEnumerator<TSplit, TCheckpoint>`, which divides the input into
+     splits, and an `ISourceReader<T, TSplit>` per subtask, which reads
+     them. `NumberSequenceSource` produces numbers, also up to
+     `long.MaxValue`, where Java's overflow (PORT NOTE on
+     `NumberSequenceIterator`). The classes that it is made of
+     (`IteratorSourceReader`, `IteratorSourceEnumerator`) work for every
+     `IEnumerator<T>`.
    - ⬜ next slices: the interfaces of sources and sinks
      (`api.connector`), the `Types` shortcuts for type information, the
      other options of the option classes as their subsystems are ported,
