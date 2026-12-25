@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Core.Fs;
+using FlinkNet.Core.Fs.Local;
 using Xunit;
 using Path = FlinkNet.Core.Fs.Path;
 
@@ -56,5 +57,51 @@ public class FileSystemTest
         UnsupportedFileSystemSchemeException e = Assert.Throws<UnsupportedFileSystemSchemeException>(
             () => FileSystem.Get(new Path("unknownfs://authority/")));
         Assert.Contains("Could not find a file system implementation for scheme 'unknownfs'", e.Message);
+    }
+
+    /// <summary>There is no Java counterpart. A file system without settings ignores them.</summary>
+    [Fact]
+    public void TestCreateRecoverableWriter()
+    {
+        var settings = new Dictionary<string, string> { ["key"] = "value" };
+        FileSystem local = FileSystem.GetLocalFileSystem();
+        Assert.IsType<LocalRecoverableWriter>(local.CreateRecoverableWriter());
+        Assert.IsType<LocalRecoverableWriter>(local.CreateRecoverableWriter(settings));
+
+        // this method is optional
+        var other = new TestFileSystem();
+        var e = Assert.Throws<NotSupportedException>(() => other.CreateRecoverableWriter());
+        Assert.Equal("This file system does not support recoverable writers.", e.Message);
+        Assert.Throws<NotSupportedException>(() => other.CreateRecoverableWriter(settings));
+    }
+
+    /// <summary>Only has the methods that every file system must have.</summary>
+    private sealed class TestFileSystem : FileSystem
+    {
+        public override bool IsDistributedFS => throw new NotImplementedException();
+
+        public override Path GetWorkingDirectory() => throw new NotImplementedException();
+
+        public override Path GetHomeDirectory() => throw new NotImplementedException();
+
+        public override PathUri GetUri() => throw new NotImplementedException();
+
+        public override IFileStatus GetFileStatus(Path f) => throw new NotImplementedException();
+
+        public override IBlockLocation[] GetFileBlockLocations(IFileStatus file, long start, long len) =>
+            throw new NotImplementedException();
+
+        public override FSDataInputStream Open(Path f) => throw new NotImplementedException();
+
+        public override IFileStatus[]? ListStatus(Path f) => throw new NotImplementedException();
+
+        public override bool Delete(Path f, bool recursive) => throw new NotImplementedException();
+
+        public override bool Mkdirs(Path f) => throw new NotImplementedException();
+
+        public override FSDataOutputStream Create(Path f, WriteMode overwriteMode) =>
+            throw new NotImplementedException();
+
+        public override bool Rename(Path src, Path dst) => throw new NotImplementedException();
     }
 }

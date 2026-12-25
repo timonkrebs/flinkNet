@@ -93,6 +93,7 @@ dotnet test
 | `org.apache.flink.datastream.api[.*]`     | `FlinkNet.DataStream.Api[.*]`     |
 | `org.apache.flink.core.execution`         | `FlinkNet.Core.Execution`         |
 | `org.apache.flink.core.fs`                | `FlinkNet.Core.Fs`                |
+| `org.apache.flink.core.fs.local`          | `FlinkNet.Core.Fs.Local`          |
 | `org.apache.flink.core.io`                | `FlinkNet.Core.Io`                |
 | `org.apache.flink.metrics`                | `FlinkNet.Metrics`                |
 | `org.apache.flink.metrics.groups`         | `FlinkNet.Metrics.Groups`         |
@@ -139,6 +140,7 @@ has a native C# equivalent:
    - `UnsupportedOperationException` → `NotSupportedException`
    - `NumberFormatException` → `FormatException`
    - `IndexOutOfBoundsException` → `IndexOutOfRangeException`
+   - `ClosedChannelException` and "Stream Closed" → `ObjectDisposedException`
 6. **`java.io.Serializable`** is dropped. Flink serializes user functions and
    data through its own `TypeSerializer` stack, which the port will provide;
    CLR binary serialization is obsolete and is not used.
@@ -613,6 +615,15 @@ has a native C# equivalent:
      logged, the values of all sensitive keys are hidden; Java overlooks keys
      that a dynamic property declares as sensitive (PORT NOTE on
      `GlobalConfiguration`).
+   - ✅ writing files reliably: a `RecoverableFsDataOutputStream` writes to a
+     hidden file, which only gets its final name when it is committed. After a
+     failure, the `IRecoverableWriter` of the file system continues the file
+     from the last saved state. This state has Java's format. The port has the
+     writer for local files (`LocalRecoverableWriter`); the others follow with
+     their file systems. Left out: `initOutPathLocalFS` and
+     `initOutPathDistFS`, which only the old output formats use. Deferred: the
+     factories and settings of file systems, such as limits for connections,
+     and `PathsCopyingFileSystem`, which only S3 supports.
    - ⬜ next slices: the other options of the option classes as their
      subsystems are ported, `ConfigUtils.getAllConfigOptions` (needs a C#
      pattern for the erased/raw `ConfigOption` type), remaining Value types.
