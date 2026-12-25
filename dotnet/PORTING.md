@@ -79,6 +79,7 @@ dotnet test
 | `org.apache.flink.api.connector.dsv2`     | `FlinkNet.Api.Connector.DsV2`     |
 | `org.apache.flink.api.connector.source`   | `FlinkNet.Api.Connector.Source`   |
 | `org.apache.flink.api.connector.source.lib[.util]` | `FlinkNet.Api.Connector.Source.Lib[.Util]` |
+| `org.apache.flink.api.connector.source.util.ratelimit` | `FlinkNet.Api.Connector.Source.Util.RateLimit` |
 | `org.apache.flink.api.java.functions`     | `FlinkNet.Api.Functions`          |
 | `org.apache.flink.api.java.tuple`         | `FlinkNet.Api.Tuples`             |
 | `org.apache.flink.api.java.typeutils`     | `FlinkNet.Api.TypeUtils`          |
@@ -519,6 +520,10 @@ has a native C# equivalent:
      `NumberSequenceIterator`). The classes that it is made of
      (`IteratorSourceReader`, `IteratorSourceEnumerator`) work for every
      `IEnumerator<T>`.
+     `RateLimitedSourceReader` limits the speed of a reader with an
+     `IRateLimiter<TSplit>`. Unlike in Java, the reader still gets
+     completed checkpoints (PORT NOTE). `PerSecondRateLimiter` replaces
+     `GuavaRateLimiter` (PORT NOTE).
    - ⬜ next slices: the interfaces of sources and sinks
      (`api.connector`), the `Types` shortcuts for type information, the
      other options of the option classes as their subsystems are ported,
