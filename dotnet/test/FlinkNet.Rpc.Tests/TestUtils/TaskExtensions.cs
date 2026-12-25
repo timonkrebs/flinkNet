@@ -1,0 +1,42 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+namespace FlinkNet.Tests.TestUtils;
+
+/// <summary>Helpers to wait for tasks in tests.</summary>
+public static class TaskExtensions
+{
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
+
+    /// <summary>Waits for a task, but fails if it takes so long that something must have gone
+    /// wrong.</summary>
+    public static Task OrTimeout(this Task task) => task.WaitAsync(Limit);
+
+    /// <inheritdoc cref="OrTimeout(Task)"/>
+    public static Task<T> OrTimeout<T>(this Task<T> task) => task.WaitAsync(Limit);
+
+    /// <summary>Waits until a signal is set, but fails if this takes so long that something must have gone
+    /// wrong.</summary>
+    public static void WaitOrTimeout(this ManualResetEventSlim signal)
+    {
+        if (!signal.Wait(Limit))
+        {
+            throw new TimeoutException("The signal has not been set.");
+        }
+    }
+}
