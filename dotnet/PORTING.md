@@ -162,8 +162,10 @@ has a native C# equivalent:
 8. **`Optional<T>`** becomes a nullable (`T?`); `Optional<Boolean>` and Flink's
    `TernaryBoolean` → `bool?`.
 9. **Closing, futures and iterators**: `AutoCloseable` becomes `IDisposable`,
-   so that `using` works; `CompletableFuture<T>` becomes `Task<T>`; an
-   `Executor` for background work becomes a `TaskScheduler`; and `Iterator<T>`
+   so that `using` works; `AutoCloseableAsync` becomes `IAutoCloseableAsync`,
+   which works with `await using`; `CompletableFuture<T>` becomes `Task<T>`; an
+   `Executor` for background work becomes a `TaskScheduler`, while a
+   `ScheduledExecutor` becomes an `IScheduledExecutor`; and `Iterator<T>`
    becomes `IEnumerator<T>`, whose `Current` is the element that Java's
    `next()` has returned last.
 10. **Boxed primitives in generics** (`Tuple2<Integer, String>`) become the C#
@@ -618,7 +620,8 @@ has a native C# equivalent:
      program has set `FlinkLogging.LoggerFactory`. When the configuration is
      logged, the values of all sensitive keys are hidden; Java overlooks keys
      that a dynamic property declares as sensitive (PORT NOTE on
-     `GlobalConfiguration`).
+     `GlobalConfiguration`). `MdcUtils` adds attributes to the messages, such
+     as the ID of a job.
    - ✅ files left open: a `CloseableRegistry` or `AutoCloseableRegistry`
      closes everything that is registered. While a `FileSystemSafetyNet` is
      active, it closes the files that a function has left open. It also covers

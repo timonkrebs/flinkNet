@@ -23,7 +23,11 @@ using Microsoft.Extensions.Logging;
 namespace FlinkNet.Tests.TestUtils.Logging;
 
 /// <summary>An event that was logged.</summary>
-public sealed record LogEvent(LogLevel Level, string Message, Exception? Exception);
+/// <param name="Level">Its level</param>
+/// <param name="Message">Its message</param>
+/// <param name="Exception">Its exception, if there is one</param>
+/// <param name="ContextData">The attributes of the logging scopes around it, separated by commas</param>
+public sealed record LogEvent(LogLevel Level, string Message, Exception? Exception, string ContextData = "");
 
 /// <summary>
 /// Utility for auditing logged messages. Port of Java's LoggerAuditingExtension.
@@ -34,6 +38,7 @@ public sealed record LogEvent(LogLevel Level, string Message, Exception? Excepti
 public sealed class LoggerAuditing : IDisposable
 {
     private static readonly ConcurrentDictionary<LoggerAuditing, bool> Active = new();
+    private static readonly AsyncLocal<Scope?> CurrentScope = new();
 
     private readonly ConcurrentQueue<LogEvent> _events = new();
     private readonly string _category;
@@ -73,8 +78,8 @@ public sealed class LoggerAuditing : IDisposable
     {
         public string Category { get; } = category;
 
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
+        public IDisposable BeginScope<TState>(TState state)
+            where TState : notnull => CurrentScope.Value = new Scope(CurrentScope.Value, state);
 
         public bool IsEnabled(LogLevel logLevel) =>
             Active.Keys.Any(auditing => auditing._category == Category && logLevel >= auditing._level);
@@ -87,9 +92,28 @@ public sealed class LoggerAuditing : IDisposable
                 if (auditing._category == Category && logLevel >= auditing._level)
                 {
                     auditing._events.Enqueue(
-                        new LogEvent(logLevel, formatter(state, exception), exception));
+                        new LogEvent(
+                            logLevel,
+                            formatter(state, exception),
+                            exception,
+                            string.Join(", ", Scope.GetAttributes(CurrentScope.Value))));
                 }
             }
         }
+    }
+
+    /// <summary>Adds attributes to the messages until it is disposed.</summary>
+    private sealed class Scope(Scope? parent, object state) : IDisposable
+    {
+        public static IEnumerable<string> GetAttributes(Scope? scope) =>
+            scope is null ? [] : scope.GetAttributes();
+
+        public void Dispose() => CurrentScope.Value = parent;
+
+        private IEnumerable<string> GetAttributes() =>
+            GetAttributes(parent)
+                .Concat(
+                    ((IEnumerable<KeyValuePair<string, object?>>)state)
+                        .Select(attribute => $"{attribute.Key}={attribute.Value}"));
     }
 }
