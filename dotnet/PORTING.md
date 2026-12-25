@@ -503,13 +503,12 @@ has a native C# equivalent:
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,
-   IMetricGroup + UnregisteredMetricsGroup, the groups of operators
-   (IOperatorMetricGroup, IOperatorIOMetricGroup), MetricConfig, and the
-   reporter interfaces (IReporter/IMetricReporter/IScheduled/
+   IMetricGroup + UnregisteredMetricsGroup, the groups of operators,
+   sources, sinks and caches (IOperatorMetricGroup,
+   ISourceReaderMetricGroup, ISinkWriterMetricGroup, ...), MetricConfig,
+   and the reporter interfaces (IReporter/IMetricReporter/IScheduled/
    AbstractReporter/IMetricReporterFactory). Deferred: events/ and
-   traces/ observability packages, LogicalScopeProvider consumers, and
-   the specialized source/sink group interfaces (they follow their
-   subsystems).
+   traces/ observability packages, LogicalScopeProvider consumers.
 4. 🟨 `flink-datastream-api` — ✅ core programming model: the process
    functions (one-input, two-output, two-input broadcast/non-broadcast,
    apply-partition), the context hierarchy (runtime/partitioned/

@@ -34,18 +34,70 @@ public class UnregisteredMetricsGroupTest
         Assert.Equal(1, counter.Count);
         AssertUsable(group.IOMetricGroup);
         AssertUsable(UnregisteredMetricsGroup.CreateOperatorIOMetricGroup());
+    }
 
-        static void AssertUsable(IOperatorIOMetricGroup io)
+    [Fact]
+    public void TestSourceReaderMetricGroup()
+    {
+        ISourceReaderMetricGroup group = UnregisteredMetricsGroup.CreateSourceReaderMetricGroup();
+
+        AssertUsable(group.IOMetricGroup);
+        AssertUsable(group.NumRecordsInErrorsCounter);
+        group.SetPendingBytesGauge(new ConstantGauge(1));
+        group.SetPendingRecordsGauge(new ConstantGauge(1));
+    }
+
+    [Fact]
+    public void TestSplitEnumeratorMetricGroup()
+    {
+        var gauge = new ConstantGauge(1);
+
+        Assert.Same(
+            gauge,
+            UnregisteredMetricsGroup.CreateSplitEnumeratorMetricGroup().SetUnassignedSplitsGauge(gauge));
+    }
+
+    [Fact]
+    public void TestSinkWriterMetricGroup()
+    {
+        ISinkWriterMetricGroup group = UnregisteredMetricsGroup.CreateSinkWriterMetricGroup();
+
+        AssertUsable(group.IOMetricGroup);
+        AssertUsable(
+            group.NumRecordsOutErrorsCounter, group.NumRecordsSendErrorsCounter, group.NumRecordsSendCounter,
+            group.NumBytesSendCounter);
+        group.SetCurrentSendTimeGauge(new ConstantGauge(1));
+    }
+
+    [Fact]
+    public void TestCacheMetricGroup()
+    {
+        ICacheMetricGroup group = UnregisteredMetricsGroup.CreateCacheMetricGroup();
+
+        group.HitCounter(new SimpleCounter());
+        group.MissCounter(new SimpleCounter());
+        group.LoadCounter(new SimpleCounter());
+        group.NumLoadFailuresCounter(new SimpleCounter());
+        group.LatestLoadTimeGauge(new ConstantGauge(1));
+        group.NumCachedRecordsGauge(new ConstantGauge(1));
+        group.NumCachedBytesGauge(new ConstantGauge(1));
+    }
+
+    private static void AssertUsable(IOperatorIOMetricGroup io) =>
+        AssertUsable(
+            io.NumRecordsInCounter, io.NumRecordsOutCounter, io.NumBytesInCounter, io.NumBytesOutCounter);
+
+    private static void AssertUsable(params ICounter[] counters)
+    {
+        foreach (ICounter counter in counters)
         {
-            foreach (ICounter counter in new[]
-                {
-                    io.NumRecordsInCounter, io.NumRecordsOutCounter, io.NumBytesInCounter,
-                    io.NumBytesOutCounter,
-                })
-            {
-                counter.Inc(3);
-                Assert.Equal(3, counter.Count);
-            }
+            counter.Inc(3);
+            Assert.Equal(3, counter.Count);
         }
+    }
+
+    private sealed class ConstantGauge(long value) : IGauge<long>
+    {
+        public long GetValue() => value;
     }
 }
