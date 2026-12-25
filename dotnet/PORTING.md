@@ -64,6 +64,7 @@ dotnet test
 | `org.apache.flink.annotation.docs`        | `FlinkNet.Annotations.Docs`       |
 | `org.apache.flink.api.common`             | `FlinkNet.Api.Common`             |
 | `org.apache.flink.api.common.accumulators` | `FlinkNet.Api.Common.Accumulators` |
+| `org.apache.flink.api.common.attribute`   | `FlinkNet.Api.Common.Attributes`  |
 | `org.apache.flink.api.common.cache`       | `FlinkNet.Api.Common.Cache`       |
 | `org.apache.flink.api.common.eventtime`   | `FlinkNet.Api.Common.EventTime`   |
 | `org.apache.flink.api.common.externalresource` | `FlinkNet.Api.Common.ExternalResource` |
@@ -83,6 +84,7 @@ dotnet test
 | `org.apache.flink.api.connector.source`   | `FlinkNet.Api.Connector.Source`   |
 | `org.apache.flink.api.connector.source.lib[.util]` | `FlinkNet.Api.Connector.Source.Lib[.Util]` |
 | `org.apache.flink.api.connector.source.util.ratelimit` | `FlinkNet.Api.Connector.Source.Util.RateLimit` |
+| `org.apache.flink.api.dag`                | `FlinkNet.Api.Dag`                |
 | `org.apache.flink.api.java.functions`     | `FlinkNet.Api.Functions`          |
 | `org.apache.flink.api.java.tuple`         | `FlinkNet.Api.Tuples`             |
 | `org.apache.flink.api.java.typeutils`     | `FlinkNet.Api.TypeUtils`          |
@@ -120,10 +122,12 @@ has a native C# equivalent:
 3. **Methods/fields** become PascalCase. Simple Java getters/setters become C#
    properties (`getBytes()` → `Bytes`); getters that compute or take arguments
    stay methods. If a class has setters that return the object for chaining
-   (`ExecutionConfig`), all of its setters stay `SetX` methods and the getters
-   become read-only properties. A getter also stays a method if a nested type
-   has its name (`StateTtlConfig.GetUpdateType()`), since C# does not allow a
-   property with the same name.
+   (`ExecutionConfig`) or that take several arguments (`Transformation`), all
+   of its setters stay `SetX` methods and the getters become read-only
+   properties. A getter also stays a method if it changes the object
+   (`Transformation.GetOutputType()`), or if a nested type has its name
+   (`StateTtlConfig.GetUpdateType()`), since C# does not allow a property with
+   the same name.
 4. **Javadoc** becomes XML doc comments: `{@link X}` → `<see cref="X"/>`,
    `<p>` → `<para>`, `{@code x}` → `<c>x</c>`, `<pre>{@code ...}</pre>` →
    `<code>...</code>`.
@@ -235,8 +239,7 @@ has a native C# equivalent:
      `DataOutputSerializer`/`DataInputDeserializer` (incl. Java modified
      UTF-8), and the Stream view wrappers. Deferred: paged views
      (`AbstractPagedInput/OutputView`, RandomAccess views), segment
-     `get/put(DataInput/Output)` overloads, `ByteArray*StreamWithPos`,
-     `ManagedMemoryUseCase`.
+     `get/put(DataInput/Output)` overloads, `ByteArray*StreamWithPos`.
    - ✅ typeutils foundation: `TypeSerializer<T>` abstract base,
      `TypeSerializerSingleton<T>`, the nine primitive serializers
      (bool/byte/short/char/int/long/float/double/string) and
@@ -593,6 +596,12 @@ has a native C# equivalent:
    - ✅ side outputs: `new OutputTag<string>("late")` determines the type
      information of its elements. Java needs an anonymous subclass for it.
      As in Java, tags with the same ID are equal, whatever their type is.
+   - ✅ steps of a job: a `Transformation<T>` has the name, parallelism,
+     resources and output type of a step, and its inputs. A
+     `MissingTypeInfo<T>` stands for an output type that cannot be
+     determined, until the program specifies it with a type hint. The
+     transformations themselves, such as `OneInputTransformation`, follow
+     with the runtime.
    - ⬜ next slices: the other options of the option classes as their
      subsystems are ported, `ConfigUtils.getAllConfigOptions` (needs a C#
      pattern for the erased/raw `ConfigOption` type), remaining Value types.
