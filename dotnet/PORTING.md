@@ -70,6 +70,8 @@ dotnet test
 | `org.apache.flink.api.common.functions`   | `FlinkNet.Api.Common.Functions`   |
 | `org.apache.flink.api.common.functions.util` | `FlinkNet.Api.Common.Functions.Util` |
 | `org.apache.flink.api.common.operators`   | `FlinkNet.Api.Common.Operators`   |
+| `org.apache.flink.api.common.operators.util` | `FlinkNet.Api.Common.Operators.Util` |
+| `org.apache.flink.api.common.resources`   | `FlinkNet.Api.Common.Resources`   |
 | `org.apache.flink.api.common.state`       | `FlinkNet.Api.Common.State`       |
 | `org.apache.flink.api.common.state.v2`    | `FlinkNet.Api.Common.State.V2`    |
 | `org.apache.flink.api.common.typeinfo`    | `FlinkNet.Api.Common.TypeInfo`    |
@@ -583,6 +585,11 @@ has a native C# equivalent:
      `DeploymentOptions`, where only the option that is deprecated in Java
      is left out (PORT NOTE). An application, which can have several jobs,
      has an `ApplicationID` and an `ApplicationState`.
+   - ✅ resources of a job's steps: a `ResourceSpec` has the CPU cores, the
+     memory and the external resources, such as GPUs, that a step needs, and
+     a `SlotSharingGroup` those of steps that share a slot. The CPU cores and
+     GPUs are `decimal`s, and printed without exponent: `10`, where Java
+     prints `1E+1` (PORT NOTE on `Resource`).
    - ⬜ next slices: the other options of the option classes as their
      subsystems are ported, `ConfigUtils.getAllConfigOptions` (needs a C#
      pattern for the erased/raw `ConfigOption` type), remaining Value types.

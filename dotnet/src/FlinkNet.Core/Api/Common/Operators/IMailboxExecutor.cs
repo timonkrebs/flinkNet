@@ -233,7 +233,7 @@ public interface IMailboxExecutor
     /// <exception cref="ThreadInterruptedException">Thrown on interruption.</exception>
     /// <exception cref="InvalidOperationException">Thrown if the mailbox is closed and can no longer supply
     /// commands for yielding.</exception>
-    /// <exception cref="Util.FlinkRuntimeException">Thrown if the executed command has thrown an
+    /// <exception cref="FlinkNet.Util.FlinkRuntimeException">Thrown if the executed command has thrown an
     /// exception.</exception>
     void Yield();
 
@@ -247,7 +247,7 @@ public interface IMailboxExecutor
     /// to.</returns>
     /// <exception cref="InvalidOperationException">Thrown if the mailbox is closed and can no longer supply
     /// commands for yielding.</exception>
-    /// <exception cref="Util.FlinkRuntimeException">Thrown if the executed command has thrown an
+    /// <exception cref="FlinkNet.Util.FlinkRuntimeException">Thrown if the executed command has thrown an
     /// exception.</exception>
     bool TryYield();
 
