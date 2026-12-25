@@ -498,6 +498,16 @@ has a native C# equivalent:
      measure idleness (`SystemClock`, `ManualClock`) are ported as well.
      `WatermarkOutputMultiplexer` and `IndexedCombinedWatermarkStatus`
      combine the watermarks of several inputs.
+   - ✅ schemas: an `ISerializationSchema<T>` turns a record into bytes, for
+     example for a message queue, and an `IDeserializationSchema<T>` turns
+     bytes into records. The common ones are `SimpleStringSchema`,
+     `ByteArraySchema` and `TypeInformationSerializationSchema<T>`. An
+     `AbstractDeserializationSchema<T>` detects the type of its records,
+     also in a generic class, where Java needs a `TypeHint` (PORT NOTE).
+     `IEncoder<T>`, with `SimpleStringEncoder<T>`, and `IBulkWriter<T>`
+     write records into files. An `Encoding` takes the place of Java's
+     `Charset`, and determines what happens to invalid text (PORT NOTE).
+     Deferred: `RowFieldExtractorSchema`, which needs `Row`.
    - ⬜ next slices: the interfaces of sources and sinks
      (`api.connector`), the `Types` shortcuts for type information, the
      other options of the option classes as their subsystems are ported,
