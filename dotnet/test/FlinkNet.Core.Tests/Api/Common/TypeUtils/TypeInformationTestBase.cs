@@ -67,7 +67,7 @@ public abstract class TypeInformationTestBase
     }
 
     [Fact]
-    public void TestGetTotalFields() =>
+    public virtual void TestGetTotalFields() =>
         Assert.All(
             GetTestData(),
             typeInfo => Assert.True(typeInfo.TotalFields > 0, "Number of total fields must be at least 1"));
