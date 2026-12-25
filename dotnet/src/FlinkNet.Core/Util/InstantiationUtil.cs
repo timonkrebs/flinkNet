@@ -16,16 +16,17 @@
  * limitations under the License.
  */
 
+using System.Reflection;
 using FlinkNet.Annotations;
 using FlinkNet.Core.Memory;
 
 namespace FlinkNet.Util;
 
 /// <summary>
-/// Utility methods for persisting and resolving type names.
+/// Utility methods for persisting and resolving type names, and for creating instances of the types.
 ///
 /// <para>PORT NOTE: covers the class-name parts of Java's <c>InstantiationUtil</c>
-/// (<c>resolveClassByName</c>). Java persists bare class names; the CLR equivalent is a
+/// (<c>resolveClassByName</c>, <c>instantiate</c>). Java persists bare class names; the CLR equivalent is a
 /// namespace-qualified name plus a <em>simple</em> assembly name, applied recursively to generic
 /// arguments. Assembly version, culture and public key token are deliberately omitted: the
 /// runtime refuses to bind an assembly older than a requested version, so persisting versions
@@ -87,6 +88,54 @@ public static class InstantiationUtil
             throw new IOException(
                 "The snapshot contains the type " + type + " instead of the expected type "
                     + expectedType + ".");
+        }
+    }
+
+    /// <summary>Creates a new instance of the class with the given name.</summary>
+    /// <param name="className">The name of the class with its assembly, such as
+    /// <c>Example.Listener, Example</c>.</param>
+    /// <typeparam name="T">The type that the class must have.</typeparam>
+    /// <exception cref="FlinkException">If the class could not be found.</exception>
+    /// <exception cref="InvalidCastException">If the class does not have the type.</exception>
+    /// <exception cref="InvalidOperationException">If the class could not be instantiated. The exception
+    /// contains a detailed message about the reason why the instantiation failed.</exception>
+    public static T Instantiate<T>(string className)
+    {
+        Type type;
+        try
+        {
+            type = ResolveTypeByName(className);
+        }
+        catch (IOException e)
+        {
+            throw new FlinkException(
+                $"Could not instantiate class '{className}' of type '{typeof(T)}'. Please make sure that the "
+                    + "name includes the assembly, such as 'Example.Listener, Example', and that the "
+                    + "assembly can be loaded.",
+                e);
+        }
+
+        if (!type.IsAssignableTo(typeof(T)))
+        {
+            throw new InvalidCastException(
+                $"The class '{type}' is not a subclass of '{typeof(T)}' as is required.");
+        }
+
+        try
+        {
+            return (T)Activator.CreateInstance(type)!;
+        }
+        catch (TargetInvocationException e)
+        {
+            throw new InvalidOperationException(
+                $"Could not instantiate type '{type}'. Most likely the constructor (or a member variable "
+                    + $"initialization) threw an exception: {e.InnerException!.Message}",
+                e.InnerException);
+        }
+        catch (Exception e) when (e is MissingMethodException or ArgumentException)
+        {
+            // the class is abstract or generic, or it has no public constructor without arguments
+            throw new InvalidOperationException($"The class '{type}' is not instantiable: {e.Message}", e);
         }
     }
 

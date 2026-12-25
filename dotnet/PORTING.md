@@ -87,6 +87,7 @@ dotnet test
 | `org.apache.flink.api.java.typeutils.runtime` | `FlinkNet.Api.TypeUtils.Runtime` |
 | `org.apache.flink.configuration`          | `FlinkNet.Configuration`          |
 | `org.apache.flink.datastream.api[.*]`     | `FlinkNet.DataStream.Api[.*]`     |
+| `org.apache.flink.core.execution`         | `FlinkNet.Core.Execution`         |
 | `org.apache.flink.core.fs`                | `FlinkNet.Core.Fs`                |
 | `org.apache.flink.core.io`                | `FlinkNet.Core.Io`                |
 | `org.apache.flink.metrics`                | `FlinkNet.Metrics`                |
@@ -149,9 +150,10 @@ has a native C# equivalent:
 8. **`Optional<T>`** becomes a nullable (`T?`); `Optional<Boolean>` and Flink's
    `TernaryBoolean` → `bool?`.
 9. **Closing, futures and iterators**: `AutoCloseable` becomes `IDisposable`,
-   so that `using` works; `CompletableFuture<T>` becomes `Task<T>`; and
-   `Iterator<T>` becomes `IEnumerator<T>`, whose `Current` is the element that
-   Java's `next()` has returned last.
+   so that `using` works; `CompletableFuture<T>` becomes `Task<T>`; an
+   `Executor` for background work becomes a `TaskScheduler`; and `Iterator<T>`
+   becomes `IEnumerator<T>`, whose `Current` is the element that Java's
+   `next()` has returned last.
 10. **Boxed primitives in generics** (`Tuple2<Integer, String>`) become the C#
     primitives (`Tuple2<int, string>`); generics over value types need no boxing
     in .NET. Where the Java code relies on null boxed values, use the nullable
@@ -179,6 +181,11 @@ has a native C# equivalent:
     `tools/generate_tuples.py` (port of Flink's `TupleGenerator`); edit the
     generator, not the output.
 15. Every file keeps the Apache License 2.0 header.
+16. **Enums**: a C# enum has no methods. The methods of a Java enum become
+    extension methods in a static class with the plural of its name
+    (`RowKind` → `RowKinds`), which also has its constants and its static
+    methods. The descriptions of a `DescribedEnum` become `[EnumDescription]`
+    attributes.
 
 ## Porting order (dependency-driven roadmap)
 
@@ -512,8 +519,7 @@ has a native C# equivalent:
      rich versions, iterations, broadcast variables and
      `RuntimeUDFContext`. The methods for class loaders are left out as
      well, since .NET loads the code of a job differently (PORT NOTE on
-     `IRuntimeContext`). Deferred: `JobExecutionResult` and the text
-     output of its accumulators, `PrintSinkOutputWriter`, and
+     `IRuntimeContext`). Deferred: `PrintSinkOutputWriter`, and
      `ExternalResourceDriver` with its factory.
    - ✅ event time: an `IWatermarkStrategy<T>` assigns the timestamps of the
      events (`ITimestampAssigner<T>`) and generates the watermarks
@@ -556,10 +562,30 @@ has a native C# equivalent:
      (`IProcessingTimeService`). `DataStreamV2SourceUtils` and
      `DataStreamV2SinkUtils` wrap sources and sinks for the DataStream
      API v2.
+   - ✅ status and result of a job: a `JobStatus` tells whether a job is
+     running, has failed or is finished. A `JobExecutionResult` has the
+     duration of the job as a `TimeSpan`, and the values of its
+     accumulators. If the job has no accumulator of the given name,
+     `GetAccumulatorResult<long>` is an error, while
+     `GetAccumulatorResult<long?>` returns null (PORT NOTEs on
+     `JobExecutionResult`). Deferred: the values in serialized form, which
+     the runtime sends to the client.
+   - ✅ checkpoint settings: `CheckpointingOptions`, `StateBackendOptions` and
+     `StateRecoveryOptions` with their enums, such as `CheckpointingMode` and
+     `ExternalizedCheckpointRetention`. Keys, defaults, old keys and enum
+     names are Java's, so configuration files stay valid.
+   - ✅ client and listeners of a job: an `IJobClient` requests the status and
+     the result of a job, cancels it, or takes a savepoint. An `IJobListener`,
+     an `IJobStatusHook` or an `IJobStatusChangedListener` is notified when a
+     job changes. The factories of the latter are in the option
+     `execution.job-status-changed-listeners`, as class names with their
+     assembly (`Example.ListenerFactory, Example`). It belongs to
+     `DeploymentOptions`, where only the option that is deprecated in Java
+     is left out (PORT NOTE). An application, which can have several jobs,
+     has an `ApplicationID` and an `ApplicationState`.
    - ⬜ next slices: the other options of the option classes as their
-     subsystems are ported, `DescribedEnum` and
-     `ConfigUtils.getAllConfigOptions` (both need a C# pattern for the
-     erased/raw `ConfigOption` type), remaining Value types.
+     subsystems are ported, `ConfigUtils.getAllConfigOptions` (needs a C#
+     pattern for the erased/raw `ConfigOption` type), remaining Value types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,

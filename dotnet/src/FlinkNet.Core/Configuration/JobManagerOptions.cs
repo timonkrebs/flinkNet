@@ -19,6 +19,7 @@
 using FlinkNet.Annotations;
 using FlinkNet.Annotations.Docs;
 using FlinkNet.Api.Common;
+using FlinkNet.Configuration.Description;
 using DescriptionDoc = FlinkNet.Configuration.Description.Description;
 
 namespace FlinkNet.Configuration;
@@ -52,12 +53,27 @@ public static class JobManagerOptions
     public enum SchedulerType
     {
         /// <summary>Default scheduler.</summary>
+        [EnumDescription("Default scheduler")]
         Default,
 
         /// <summary>Adaptive scheduler.</summary>
+        [LinkedDescription("Adaptive scheduler.", "adaptive-scheduler")]
         Adaptive,
 
         /// <summary>Adaptive batch scheduler.</summary>
+        [LinkedDescription("Adaptive batch scheduler.", "adaptive-batch-scheduler")]
         AdaptiveBatch,
+    }
+
+    private sealed class LinkedDescriptionAttribute(string text, string anchor)
+        : EnumDescriptionAttribute(text)
+    {
+        public override IInlineElement Description =>
+            TextElement.Text(
+                "%s More details can be found %s.",
+                base.Description,
+                LinkElement.Link(
+                    "{{.Site.BaseURL}}{{.Site.LanguagePrefix}}/docs/deployment/elastic_scaling#" + anchor,
+                    "here"));
     }
 }

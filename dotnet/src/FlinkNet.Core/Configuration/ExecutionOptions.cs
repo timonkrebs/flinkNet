@@ -25,14 +25,23 @@ namespace FlinkNet.Configuration;
 /// <summary>
 /// <see cref="ConfigOption{T}"/>s specific for a single execution of a user program.
 ///
-/// <para>PORT NOTE: only the options that <see cref="ExecutionConfig"/> reads are ported so far;
-/// the others follow with the code that reads them.</para>
+/// <para>PORT NOTE: only the options that <see cref="ExecutionConfig"/> and
+/// <see cref="CheckpointingOptions"/> read are ported so far; the others follow with the code that reads
+/// them.</para>
 /// </summary>
 [PublicEvolving]
 public static class ExecutionOptions
 {
+    public static readonly ConfigOption<RuntimeExecutionMode> RuntimeMode =
+        ConfigOptions.Key("execution.runtime-mode")
+            .EnumType<RuntimeExecutionMode>()
+            .DefaultValue(RuntimeExecutionMode.Streaming)
+            .WithDescription(
+                "Runtime execution mode of DataStream programs. Among other things, "
+                    + "this controls task scheduling, network shuffle behavior, and time semantics.");
+
     /// <summary>
-    /// Should be moved to <c>CheckpointingOptions</c> along with
+    /// Should be moved to <see cref="CheckpointingOptions"/> along with
     /// <see cref="ExecutionConfig.IsUseSnapshotCompression"/>, which should be put into
     /// <c>CheckpointConfig</c>.
     /// </summary>

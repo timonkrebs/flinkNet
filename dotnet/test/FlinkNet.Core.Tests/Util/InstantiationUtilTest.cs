@@ -19,12 +19,13 @@
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Core.Memory;
+using FlinkNet.Types;
 using FlinkNet.Util;
 using Xunit;
 
 namespace FlinkNet.Tests.Util;
 
-/// <summary>Tests for the portable type names of <see cref="InstantiationUtil"/>.</summary>
+/// <summary>Tests for the <see cref="InstantiationUtil"/>.</summary>
 public class InstantiationUtilTest
 {
     public static TheoryData<Type> Types => new()
@@ -114,5 +115,84 @@ public class InstantiationUtilTest
         string className = new DataInputDeserializer(output.GetCopyOfBuffer()).ReadUTF();
         Assert.Equal(
             InstantiationUtil.GetPortableTypeName(typeof(ListSerializerSnapshot<string>)), className);
+    }
+
+    [Fact]
+    public void TestInstantiation()
+    {
+        Assert.IsType<StringValue>(Instantiate<StringValue>(typeof(StringValue)));
+        Assert.IsType<StringValue>(Instantiate<IValue>(typeof(StringValue)));
+        Assert.IsType<Internal>(Instantiate<object>(typeof(Internal)));
+    }
+
+    [Fact]
+    public void TestInstantiationOfUnknownClass()
+    {
+        // the name lacks the assembly
+        var e = Assert.Throws<FlinkException>(
+            () => InstantiationUtil.Instantiate<object>(typeof(InstantiationUtilTest).FullName!));
+
+        Assert.StartsWith(
+            "Could not instantiate class 'FlinkNet.Tests.Util.InstantiationUtilTest' of type "
+                + "'System.Object'. Please make sure that the name includes the assembly",
+            e.Message);
+        Assert.IsType<IOException>(e.InnerException);
+    }
+
+    [Fact]
+    public void TestInstantiationOfOtherType()
+    {
+        var e = Assert.Throws<InvalidCastException>(() => Instantiate<IValue>(typeof(Internal)));
+
+        Assert.Equal(
+            $"The class '{typeof(Internal)}' is not a subclass of 'FlinkNet.Types.IValue' as is required.",
+            e.Message);
+    }
+
+    [Theory]
+    [InlineData(typeof(IValue))]
+    [InlineData(typeof(TypeSerializerSnapshot))]
+    [InlineData(typeof(WithoutDefaultConstructor))]
+    [InlineData(typeof(WithPrivateConstructor))]
+    [InlineData(typeof(List<>))]
+    public void TestNotInstantiable(Type type)
+    {
+        var e = Assert.Throws<InvalidOperationException>(() => Instantiate<object>(type));
+
+        Assert.StartsWith($"The class '{type}' is not instantiable: ", e.Message);
+    }
+
+    [Fact]
+    public void TestInstantiationWithFailingConstructor()
+    {
+        var e = Assert.Throws<InvalidOperationException>(() => Instantiate<object>(typeof(Failing)));
+
+        Assert.Equal(
+            $"Could not instantiate type '{typeof(Failing)}'. Most likely the constructor (or a member "
+                + "variable initialization) threw an exception: no luck",
+            e.Message);
+        Assert.IsType<ArgumentException>(e.InnerException);
+    }
+
+    private static T Instantiate<T>(Type type) =>
+        InstantiationUtil.Instantiate<T>(InstantiationUtil.GetPortableTypeName(type));
+
+    internal class Internal;
+
+    private class WithoutDefaultConstructor(int number)
+    {
+        public int Number => number;
+    }
+
+    private class WithPrivateConstructor
+    {
+        private WithPrivateConstructor()
+        {
+        }
+    }
+
+    private class Failing
+    {
+        public Failing() => throw new ArgumentException("no luck");
     }
 }
