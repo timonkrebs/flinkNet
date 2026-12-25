@@ -569,6 +569,10 @@ has a native C# equivalent:
      `GetAccumulatorResult<long?>` returns null (PORT NOTEs on
      `JobExecutionResult`). Deferred: the values in serialized form, which
      the runtime sends to the client.
+   - ✅ checkpoint settings: `CheckpointingOptions`, `StateBackendOptions` and
+     `StateRecoveryOptions` with their enums, such as `CheckpointingMode` and
+     `ExternalizedCheckpointRetention`. Keys, defaults, old keys and enum
+     names are Java's, so configuration files stay valid.
    - ⬜ next slices: the other options of the option classes as their
      subsystems are ported, `ConfigUtils.getAllConfigOptions` (needs a C#
      pattern for the erased/raw `ConfigOption` type), remaining Value types.
