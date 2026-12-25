@@ -179,6 +179,11 @@ has a native C# equivalent:
     `tools/generate_tuples.py` (port of Flink's `TupleGenerator`); edit the
     generator, not the output.
 15. Every file keeps the Apache License 2.0 header.
+16. **Enums**: a C# enum has no methods. The methods of a Java enum become
+    extension methods in a static class with the plural of its name
+    (`RowKind` → `RowKinds`), which also has its constants and its static
+    methods. The descriptions of a `DescribedEnum` become `[EnumDescription]`
+    attributes.
 
 ## Porting order (dependency-driven roadmap)
 
@@ -557,9 +562,8 @@ has a native C# equivalent:
      `DataStreamV2SinkUtils` wrap sources and sinks for the DataStream
      API v2.
    - ⬜ next slices: the other options of the option classes as their
-     subsystems are ported, `DescribedEnum` and
-     `ConfigUtils.getAllConfigOptions` (both need a C# pattern for the
-     erased/raw `ConfigOption` type), remaining Value types.
+     subsystems are ported, `ConfigUtils.getAllConfigOptions` (needs a C#
+     pattern for the erased/raw `ConfigOption` type), remaining Value types.
 3. 🟨 `flink-metrics-core` — ✅ metrics API core: IMetric/MetricType,
    ICounter (+Simple/ThreadSafe counters), IGauge, IHistogram +
    HistogramStatistics, IMeter + MeterView, IView, ICharacterFilter,

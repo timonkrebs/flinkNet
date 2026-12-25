@@ -493,14 +493,17 @@ public class ExecutionConfig
     {
         /// <summary>Disables the closure cleaner completely.</summary>
         [EnumMember(Value = "NONE")]
+        [EnumDescription("Disables the closure cleaner completely.")]
         None,
 
         /// <summary>Cleans only the top-level class without recursing into fields.</summary>
         [EnumMember(Value = "TOP_LEVEL")]
+        [EnumDescription("Cleans only the top-level class without recursing into fields.")]
         TopLevel,
 
         /// <summary>Cleans all fields recursively.</summary>
         [EnumMember(Value = "RECURSIVE")]
+        [EnumDescription("Cleans all fields recursively.")]
         Recursive,
     }
 
