@@ -16,6 +16,8 @@
  * limitations under the License.
  */
 
+using System.Collections;
+using System.Text;
 using FlinkNet.Annotations;
 using FlinkNet.Util;
 
@@ -24,8 +26,8 @@ namespace FlinkNet.Api.Common.Accumulators;
 /// <summary>
 /// Helper functions for the interaction with <see cref="IAccumulator{TValue, TResult}"/>.
 ///
-/// <para>PORT NOTE: the methods that read and print the results of a job follow together with the
-/// result.</para>
+/// <para>PORT NOTE: the methods that read serialized results follow with the runtime, which serializes
+/// them.</para>
 /// </summary>
 [Internal]
 public static class AccumulatorHelper
@@ -105,6 +107,30 @@ public static class AccumulatorHelper
                 throw new FlinkException("Unexpected error while handling accumulator [" + name + "]", e);
             }
         });
+
+    /// <summary>Prints the results, one per line, with their types.</summary>
+    public static string GetResultsFormatted(IDictionary<string, object?> map)
+    {
+        var builder = new StringBuilder();
+        foreach ((string name, object? value) in map)
+        {
+            builder.Append("- ").Append(name);
+            if (value is not null)
+            {
+                builder.Append(" (").Append(value.GetType()).Append(')');
+            }
+            if (value is IEnumerable elements and not (string or IDictionary))
+            {
+                builder.Append(" [").Append(elements.Cast<object?>().Count()).Append(" elements]");
+            }
+            else
+            {
+                builder.Append(": ").Append(JavaPrimitives.DeepToString(value));
+            }
+            builder.Append(Environment.NewLine);
+        }
+        return builder.ToString();
+    }
 
     public static IDictionary<string, IAccumulator> Copy(
         IReadOnlyDictionary<string, IAccumulator> accumulators) =>

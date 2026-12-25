@@ -48,6 +48,36 @@ public class AccumulatorHelperTest
         Assert.Equal("{3=1}", histogram.ToString());
     }
 
+    [Fact]
+    public void TestGetResultsFormatted()
+    {
+        var results = new Dictionary<string, object?>
+        {
+            ["number"] = 1.5,
+            ["text"] = "a b",
+            ["list"] = new List<int> { 1, 2, 3 },
+            ["set"] = new HashSet<string> { "a" },
+            ["array"] = new byte[4],
+            ["histogram"] = new SortedDictionary<int, int> { [1] = 2, [3] = 4 },
+            ["nothing"] = null,
+        };
+
+        string[] expected =
+        [
+            "- number (System.Double): 1.5",
+            "- text (System.String): a b",
+            "- list (System.Collections.Generic.List`1[System.Int32]) [3 elements]",
+            "- set (System.Collections.Generic.HashSet`1[System.String]) [1 elements]",
+            "- array (System.Byte[]) [4 elements]",
+            "- histogram (System.Collections.Generic.SortedDictionary`2[System.Int32,System.Int32]): "
+                + "{1=2, 3=4}",
+            "- nothing: null",
+            "",
+        ];
+        Assert.Equal(expected, AccumulatorHelper.GetResultsFormatted(results).Split(Environment.NewLine));
+        Assert.Empty(AccumulatorHelper.GetResultsFormatted(new Dictionary<string, object?>()));
+    }
+
     /// <summary>An accumulator can keep a part of the one that it merges, which can still change.</summary>
     [Fact]
     public void TestMergeIntoDoesNotShare()

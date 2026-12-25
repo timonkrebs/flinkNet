@@ -87,6 +87,7 @@ dotnet test
 | `org.apache.flink.api.java.typeutils.runtime` | `FlinkNet.Api.TypeUtils.Runtime` |
 | `org.apache.flink.configuration`          | `FlinkNet.Configuration`          |
 | `org.apache.flink.datastream.api[.*]`     | `FlinkNet.DataStream.Api[.*]`     |
+| `org.apache.flink.core.execution`         | `FlinkNet.Core.Execution`         |
 | `org.apache.flink.core.fs`                | `FlinkNet.Core.Fs`                |
 | `org.apache.flink.core.io`                | `FlinkNet.Core.Io`                |
 | `org.apache.flink.metrics`                | `FlinkNet.Metrics`                |
@@ -517,8 +518,7 @@ has a native C# equivalent:
      rich versions, iterations, broadcast variables and
      `RuntimeUDFContext`. The methods for class loaders are left out as
      well, since .NET loads the code of a job differently (PORT NOTE on
-     `IRuntimeContext`). Deferred: `JobExecutionResult` and the text
-     output of its accumulators, `PrintSinkOutputWriter`, and
+     `IRuntimeContext`). Deferred: `PrintSinkOutputWriter`, and
      `ExternalResourceDriver` with its factory.
    - ✅ event time: an `IWatermarkStrategy<T>` assigns the timestamps of the
      events (`ITimestampAssigner<T>`) and generates the watermarks
@@ -561,6 +561,14 @@ has a native C# equivalent:
      (`IProcessingTimeService`). `DataStreamV2SourceUtils` and
      `DataStreamV2SinkUtils` wrap sources and sinks for the DataStream
      API v2.
+   - ✅ status and result of a job: a `JobStatus` tells whether a job is
+     running, has failed or is finished. A `JobExecutionResult` has the
+     duration of the job as a `TimeSpan`, and the values of its
+     accumulators. If the job has no accumulator of the given name,
+     `GetAccumulatorResult<long>` is an error, while
+     `GetAccumulatorResult<long?>` returns null (PORT NOTEs on
+     `JobExecutionResult`). Deferred: the values in serialized form, which
+     the runtime sends to the client.
    - ⬜ next slices: the other options of the option classes as their
      subsystems are ported, `ConfigUtils.getAllConfigOptions` (needs a C#
      pattern for the erased/raw `ConfigOption` type), remaining Value types.
