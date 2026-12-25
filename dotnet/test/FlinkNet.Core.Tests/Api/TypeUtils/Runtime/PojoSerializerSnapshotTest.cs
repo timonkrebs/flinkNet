@@ -23,8 +23,10 @@ using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Api.TypeUtils;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
+using FlinkNet.Tests.TestUtils.Logging;
 using FlinkNet.Tests.TestUtils.Migration;
 using FlinkNet.Util;
+using Microsoft.Extensions.Logging;
 using Xunit;
 using static FlinkNet.Tests.Api.Common.TypeUtils.SerializerTestUtils;
 
@@ -261,6 +263,7 @@ public class PojoSerializerSnapshotTest
         }
         PojoSerializer<TestPojo> serializer = CreateSerializer([IdField], config);
         serializer.GetSubclassSerializer(typeof(TestSubclass));
+        using var logged = new LoggerAuditing(typeof(PojoSerializerSnapshot<TestPojo>), LogLevel.Trace);
         TypeSerializerSnapshot<TestPojo> snapshot = ReadWithout("TestSubclass", serializer);
 
         foreach (TypeSerializerSnapshot oldSnapshot in new[]
@@ -279,6 +282,11 @@ public class PojoSerializerSnapshotTest
             $"The snapshot of the serializer for {typeof(TestPojo)} contains '", exception.Message);
         Assert.EndsWith("TestSubclasX, FlinkNet.Core.Tests', which could not be read.", exception.Message);
         Assert.StartsWith("Could not find class '", exception.InnerException!.Message);
+        LogEvent logEvent = Assert.Single(
+            logged.Events, logEvent => ReferenceEquals(logEvent.Exception, exception.InnerException));
+        Assert.Equal(LogLevel.Warning, logEvent.Level);
+        Assert.StartsWith("Exception while reading ", logEvent.Message);
+        Assert.EndsWith("TestSubclasX, FlinkNet.Core.Tests", logEvent.Message);
     }
 
     /// <summary>The class of the snapshot of a field's serializer does not exist any more.</summary>

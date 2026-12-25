@@ -29,6 +29,11 @@ limitations under the License.
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\FlinkNet.Core.Tests\TestUtils\Logging\LoggerAuditing.cs"
+             Link="TestUtils\Logging\LoggerAuditing.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\FlinkNet.Metrics.Core\FlinkNet.Metrics.Core.csproj" />
   </ItemGroup>
 

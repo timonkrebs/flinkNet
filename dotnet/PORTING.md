@@ -192,6 +192,12 @@ has a native C# equivalent:
     (`RowKind` → `RowKinds`), which also has its constants and its static
     methods. The descriptions of a `DescribedEnum` become `[EnumDescription]`
     attributes.
+17. **Logging** uses `Microsoft.Extensions.Logging` in place of SLF4J. The
+    logger of a class is `private static readonly ILogger Log =
+    FlinkLogging.CreateLogger(typeof(X))`. `LOG.info` becomes
+    `Log.LogInformation`, `LOG.warn` becomes `Log.LogWarning`, and so on, and
+    each `{}` in a message gets a name, such as `{File}`. A program sees the
+    messages once it has set `FlinkLogging.LoggerFactory`.
 
 ## Porting order (dependency-driven roadmap)
 
@@ -602,6 +608,11 @@ has a native C# equivalent:
      determined, until the program specifies it with a type hint. The
      transformations themselves, such as `OneInputTransformation`, follow
      with the runtime.
+   - ✅ logging: the ported classes log the same messages as in Java, once a
+     program has set `FlinkLogging.LoggerFactory`. When the configuration is
+     logged, the values of all sensitive keys are hidden; Java overlooks keys
+     that a dynamic property declares as sensitive (PORT NOTE on
+     `GlobalConfiguration`).
    - ⬜ next slices: the other options of the option classes as their
      subsystems are ported, `ConfigUtils.getAllConfigOptions` (needs a C#
      pattern for the erased/raw `ConfigOption` type), remaining Value types.

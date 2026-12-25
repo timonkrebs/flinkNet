@@ -21,6 +21,7 @@ using System.Numerics;
 using System.Text;
 using System.Text.RegularExpressions;
 using FlinkNet.Util;
+using Microsoft.Extensions.Logging;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -51,6 +52,8 @@ namespace FlinkNet.Configuration;
 /// </summary>
 public static partial class YamlParserUtils
 {
+    private static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(YamlParserUtils));
+
     // The byte order mark has to be part of the encoding. Otherwise a StreamReader that finds one
     // switches to its own UTF-8, which replaces invalid bytes.
     private static readonly Encoding StrictUtf8 =
@@ -68,7 +71,7 @@ public static partial class YamlParserUtils
     /// <exception cref="IOException">if an I/O error occurs while reading from the file.</exception>
     public static IDictionary<string, object?> LoadYamlFile(string file)
     {
-        object? root = LoadSingleDocument(ReadText(file));
+        object? root = LoadDocument(file);
         if (root is null)
         {
             return new Dictionary<string, object?>();
@@ -83,6 +86,24 @@ public static partial class YamlParserUtils
             result[Convert.ToString(entry.Key, CultureInfo.InvariantCulture)!] = entry.Value;
         }
         return result;
+    }
+
+    private static object? LoadDocument(string file)
+    {
+        try
+        {
+            return LoadSingleDocument(ReadText(file));
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            Log.LogError(e, "Failed to find YAML file");
+            throw;
+        }
+        catch (YamlException e)
+        {
+            Log.LogError(e, "Failed to parse YAML configuration");
+            throw;
+        }
     }
 
     private static string ReadText(string file)
@@ -263,6 +284,9 @@ public static partial class YamlParserUtils
     {
         string value = scalar.Value ?? "";
 
+        // the value is not part of the message, since it could be a secret
+        YamlException CreateException(string message) => new(scalar.Start, scalar.End, message);
+
         // explicitly tagged scalars: only the core schema tags and binary are supported
         if (!scalar.Tag.IsEmpty && !scalar.Tag.IsNonSpecific)
         {
@@ -270,11 +294,11 @@ public static partial class YamlParserUtils
             {
                 "tag:yaml.org,2002:str" => value,
                 "tag:yaml.org,2002:bool" => ResolveBool(value)
-                    ?? throw new YamlException($"Invalid boolean scalar: {value}"),
+                    ?? throw CreateException("Invalid boolean scalar"),
                 "tag:yaml.org,2002:int" => ResolveInt(value)
-                    ?? throw new YamlException($"Invalid integer scalar: {value}"),
+                    ?? throw CreateException("Invalid integer scalar"),
                 "tag:yaml.org,2002:float" => ResolveFloat(value)
-                    ?? throw new YamlException($"Invalid float scalar: {value}"),
+                    ?? throw CreateException("Invalid float scalar"),
                 "tag:yaml.org,2002:null" => null,
                 "tag:yaml.org,2002:binary" => ParseBinary(value),
                 _ =>

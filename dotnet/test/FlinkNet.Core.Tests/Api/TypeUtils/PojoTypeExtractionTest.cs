@@ -23,7 +23,9 @@ using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Tuples;
 using FlinkNet.Api.TypeUtils;
 using FlinkNet.Core.Memory;
+using FlinkNet.Tests.TestUtils.Logging;
 using FlinkNet.Types;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace FlinkNet.Tests.Api.TypeUtils;
@@ -363,8 +365,22 @@ public class PojoTypeExtractionTest
 
     /// <summary>A POJO can be abstract. The objects are then of a subclass.</summary>
     [Fact]
-    public void TestAbstractPojo() =>
+    public void TestAbstractPojo()
+    {
+        using var logged = new LoggerAuditing(typeof(TypeExtractor), LogLevel.Trace);
+
         AssertFields<AbstractPojo>(("Id", BasicTypeInfo.IntTypeInfo));
+        AssertFields<PojoWithIgnoredFields>(("Id", BasicTypeInfo.IntTypeInfo));
+
+        Assert.DoesNotContain(logged.Messages, message => message.Contains(nameof(PojoWithIgnoredFields)));
+        Assert.Contains(
+            new LogEvent(
+                LogLevel.Information,
+                typeof(AbstractPojo)
+                    + " is abstract or an interface, having a concrete type can increase performance.",
+                null),
+            logged.Events);
+    }
 
     [Fact]
     public void TestIgnoredFields() =>

@@ -20,19 +20,19 @@ using System.Diagnostics.CodeAnalysis;
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common;
 using FlinkNet.Util;
+using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Configuration;
 
 /// <summary>
 /// Lightweight configuration object which stores key/value pairs.
-///
-/// <para>PORT NOTE: Java logs a warning when a deprecated key is used; the port is silent until a
-/// logging abstraction is introduced.</para>
 /// </summary>
 [Public]
 public class Configuration
     : ExecutionConfig.GlobalJobParameters, IReadableConfig, IWritableConfig, Core.Io.IIOReadableWritable
 {
+    private static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(Configuration));
+
     /// <summary>
     /// Stores the concrete key/value pairs of this configuration object.
     /// </summary>
@@ -485,8 +485,7 @@ public class Configuration
             {
                 if (TryGetRawValue(fallbackKey.Key, canBePrefixMap, out rawValue))
                 {
-                    // PORT NOTE: Java logs deprecated/fallback key usage here; the port is silent
-                    // until a logging abstraction is introduced.
+                    LogFallback(fallbackKey, configOption);
                     return true;
                 }
             }
@@ -511,11 +510,30 @@ public class Configuration
             {
                 if (applier(fallbackKey.Key, canBePrefixMap))
                 {
+                    LogFallback(fallbackKey, option);
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    private static void LogFallback<T>(FallbackKey fallbackKey, ConfigOption<T> option)
+    {
+        if (fallbackKey.IsDeprecated)
+        {
+            Log.LogWarning(
+                "Config uses deprecated configuration key '{FallbackKey}' instead of proper key '{Key}'",
+                fallbackKey.Key,
+                option.Key);
+        }
+        else
+        {
+            Log.LogInformation(
+                "Config uses fallback configuration key '{FallbackKey}' instead of key '{Key}'",
+                fallbackKey.Key,
+                option.Key);
+        }
     }
 
     // --------------------------------------------------------------------------------------------

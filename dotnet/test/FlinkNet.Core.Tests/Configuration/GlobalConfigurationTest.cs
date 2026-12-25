@@ -17,6 +17,8 @@
  */
 
 using FlinkNet.Configuration;
+using FlinkNet.Tests.TestUtils.Logging;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace FlinkNet.Tests.Configuration;
@@ -179,5 +181,50 @@ public class GlobalConfigurationTest : IDisposable
         Assert.True(GlobalConfiguration.IsSensitive("password", []));
         // unrelated key not matched
         Assert.False(GlobalConfiguration.IsSensitive("unrelated.key", ["my.custom.credential"]));
+    }
+
+    /// <summary>The configuration is logged without its secrets. There is no Java counterpart.</summary>
+    [Fact]
+    public void TestLogMessages()
+    {
+        File.WriteAllLines(
+            Path.Combine(_tmpDir, GlobalConfiguration.FlinkConfFilename),
+            [
+                "logged:",
+                "  number: 1",
+                "  password: secret-1",
+                "  file-key: secret-2",
+                "  both-key: secret-3",
+                "security.redaction.additional-keys: logged.file-key",
+            ]);
+        var dynamicProperties = new FlinkNet.Configuration.Configuration();
+        dynamicProperties.SetString("logged.text", "abc");
+        dynamicProperties.SetString("logged.token", "secret-4");
+        dynamicProperties.SetString("logged.dynamic-key", "secret-5");
+        dynamicProperties.SetString("logged.both-key", "secret-6");
+        dynamicProperties.Set(
+            SecurityOptions.AdditionalSensitiveKeys, ["logged.dynamic-key", "logged.both-key"]);
+
+        using var logged = new LoggerAuditing(typeof(GlobalConfiguration), LogLevel.Trace);
+        FlinkNet.Configuration.Configuration configuration =
+            GlobalConfiguration.LoadConfiguration(_tmpDir, dynamicProperties);
+
+        Assert.Equal("secret-6", configuration.GetString("logged.both-key", null));
+        Assert.Equal(
+            [
+                "Using standard YAML parser to load flink configuration file from "
+                    + Path.Combine(_tmpDir, "config.yaml") + ".",
+                "Loading configuration property: logged.number, 1",
+                "Loading configuration property: logged.password, ******",
+                "Loading configuration property: logged.file-key, ******",
+                "Loading configuration property: logged.both-key, ******",
+                "Loading dynamic configuration property: logged.text, abc",
+                "Loading dynamic configuration property: logged.token, ******",
+                "Loading dynamic configuration property: logged.dynamic-key, ******",
+                "Loading dynamic configuration property: logged.both-key, ******",
+            ],
+            logged.Messages.Where(message =>
+                message.Contains(_tmpDir) || message.Contains("property: logged.")));
+        Assert.All(logged.Events, logEvent => Assert.Equal(LogLevel.Information, logEvent.Level));
     }
 }

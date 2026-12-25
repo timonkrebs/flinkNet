@@ -21,6 +21,7 @@ using FlinkNet.Api.Common.Functions;
 using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
+using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Api.Common.State.V2;
 
@@ -34,6 +35,8 @@ namespace FlinkNet.Api.Common.State.V2;
 [Internal]
 internal sealed class StateSerializerReference<T>
 {
+    private static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(StateSerializerReference<T>));
+
     private TypeSerializer<T>? _serializer;
 
     public StateSerializerReference(TypeInformation<T> typeInfo)
@@ -87,7 +90,10 @@ internal sealed class StateSerializerReference<T>
         {
             TypeSerializer<T> serializer = serializerFactory.CreateSerializer(TypeInformation!);
             // if several threads get here, all of them use the serializer of the first one
-            Interlocked.CompareExchange(ref _serializer, serializer, null);
+            if (Interlocked.CompareExchange(ref _serializer, serializer, null) != null)
+            {
+                Log.LogDebug("Someone else beat us at initializing the serializer.");
+            }
         }
     }
 

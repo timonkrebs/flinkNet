@@ -26,7 +26,9 @@ using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Api.TypeUtils;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Tests.Api.TypeUtils.Runtime;
+using FlinkNet.Tests.TestUtils.Logging;
 using FlinkNet.Types;
+using Microsoft.Extensions.Logging;
 using Xunit;
 using static FlinkNet.Tests.Api.Common.TypeUtils.SerializerTestUtils;
 
@@ -115,6 +117,8 @@ public class StateDescriptorTest
         // use a POJO, whose type information creates a new serializer for every call
         var descr = new TestStateDescriptor<Pojo>("testSerializerLazyInitializeInParallel");
         using var factory = new WaitingSerializerFactory(threadNumber);
+        using var logged = new LoggerAuditing(
+            typeof(FlinkNet.Api.Common.State.V2.StateSerializerReference<Pojo>), LogLevel.Trace);
 
         // a task for long operations has its own thread
         Task<TypeSerializer<Pojo>>[] tasks = Enumerable.Range(0, threadNumber)
@@ -130,6 +134,10 @@ public class StateDescriptorTest
 
         Assert.Equal(threadNumber, factory.Serializers);
         Assert.All(serializers, serializer => Assert.Same(descr.OriginalSerializer, serializer));
+        // every thread but the first one, and maybe threads of other tests
+        var message = new LogEvent(
+            LogLevel.Debug, "Someone else beat us at initializing the serializer.", null);
+        Assert.InRange(logged.Events.Count(message.Equals), threadNumber - 1, int.MaxValue);
     }
 
     /// <summary>The types that Java's constructor with a class accepts, and nullable ones.</summary>

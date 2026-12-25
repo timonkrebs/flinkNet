@@ -20,6 +20,7 @@ using System.Collections;
 using System.Text;
 using FlinkNet.Annotations;
 using FlinkNet.Util;
+using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Api.Common.Accumulators;
 
@@ -32,6 +33,8 @@ namespace FlinkNet.Api.Common.Accumulators;
 [Internal]
 public static class AccumulatorHelper
 {
+    private static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(AccumulatorHelper));
+
     /// <summary>Merge two collections of accumulators. The second will be merged into the
     /// first.</summary>
     /// <param name="target">The collection of accumulators that will be updated</param>
@@ -93,8 +96,7 @@ public static class AccumulatorHelper
             entry => entry.Key,
             entry => CatchFailure(entry.Key, entry.Value.GetUntypedLocalValue));
 
-    // PORT NOTE: Java logs the message with the name of the accumulator. Until the port has a logging
-    // abstraction, the exception has it.
+    // PORT NOTE: the exception also has the name of the accumulator, which Java only logs
     private static OptionalFailure<T> CatchFailure<T>(string name, Func<T> supplier) =>
         OptionalFailure<T>.CreateFrom(() =>
         {
@@ -104,6 +106,7 @@ public static class AccumulatorHelper
             }
             catch (Exception e)
             {
+                Log.LogError(e, "Unexpected error while handling accumulator [{Name}]", name);
                 throw new FlinkException("Unexpected error while handling accumulator [" + name + "]", e);
             }
         });

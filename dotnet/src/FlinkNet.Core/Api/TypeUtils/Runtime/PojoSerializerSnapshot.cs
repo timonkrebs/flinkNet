@@ -24,6 +24,7 @@ using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Core.Memory;
 using FlinkNet.Util;
+using Microsoft.Extensions.Logging;
 using static FlinkNet.Api.Common.TypeUtils.CompositeTypeSerializerUtil;
 
 namespace FlinkNet.Api.TypeUtils.Runtime;
@@ -55,6 +56,8 @@ namespace FlinkNet.Api.TypeUtils.Runtime;
 public sealed class PojoSerializerSnapshot<T> : TypeSerializerSnapshot<T>
     where T : class
 {
+    private static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(PojoSerializerSnapshot<T>));
+
     /// <summary>Java retains 1 for an older snapshot class.</summary>
     private const int SnapshotVersion = 2;
 
@@ -147,7 +150,8 @@ public sealed class PojoSerializerSnapshot<T> : TypeSerializerSnapshot<T>
     private TypeSerializerSnapshot? ReadNestedSnapshot(IDataInputView frame, string name) =>
         TryRead(name, () => ReadVersionedSnapshot(frame));
 
-    // PORT NOTE: Java only logs the exception. The port keeps it for the time when the item is needed.
+    // PORT NOTE: Java only logs the exception. The port also keeps it for the time when the item is
+    // needed.
     private TItem? TryRead<TItem>(string name, Func<TItem?> read)
         where TItem : class
     {
@@ -157,6 +161,7 @@ public sealed class PojoSerializerSnapshot<T> : TypeSerializerSnapshot<T>
         }
         catch (Exception e)
         {
+            Log.LogWarning(e, "Exception while reading {Item}", name);
             _readErrors.TryAdd(name, e);
             return null;
         }
