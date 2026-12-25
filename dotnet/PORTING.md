@@ -590,6 +590,9 @@ has a native C# equivalent:
      a `SlotSharingGroup` those of steps that share a slot. The CPU cores and
      GPUs are `decimal`s, and printed without exponent: `10`, where Java
      prints `1E+1` (PORT NOTE on `Resource`).
+   - ✅ side outputs: `new OutputTag<string>("late")` determines the type
+     information of its elements. Java needs an anonymous subclass for it.
+     As in Java, tags with the same ID are equal, whatever their type is.
    - ⬜ next slices: the other options of the option classes as their
      subsystems are ported, `ConfigUtils.getAllConfigOptions` (needs a C#
      pattern for the erased/raw `ConfigOption` type), remaining Value types.
