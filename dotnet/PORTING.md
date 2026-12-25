@@ -77,6 +77,7 @@ dotnet test
 | `org.apache.flink.api.common.serialization` | `FlinkNet.Api.Common.Serialization` |
 | `org.apache.flink.api.common.watermark`   | `FlinkNet.Api.Common.Watermarks`  |
 | `org.apache.flink.api.connector.dsv2`     | `FlinkNet.Api.Connector.DsV2`     |
+| `org.apache.flink.api.connector.sink2`    | `FlinkNet.Api.Connector.Sink2`    |
 | `org.apache.flink.api.connector.source`   | `FlinkNet.Api.Connector.Source`   |
 | `org.apache.flink.api.connector.source.lib[.util]` | `FlinkNet.Api.Connector.Source.Lib[.Util]` |
 | `org.apache.flink.api.connector.source.util.ratelimit` | `FlinkNet.Api.Connector.Source.Util.RateLimit` |
@@ -524,8 +525,16 @@ has a native C# equivalent:
      `IRateLimiter<TSplit>`. Unlike in Java, the reader still gets
      completed checkpoints (PORT NOTE). `PerSecondRateLimiter` replaces
      `GuavaRateLimiter` (PORT NOTE).
-   - ⬜ next slices: the interfaces of sources and sinks
-     (`api.connector`), the `Types` shortcuts for type information, the
+   - ✅ sinks: an `ISink<TInput>` creates an `ISinkWriter<TInput>` per
+     subtask, which writes the records. A sink can also be an
+     `ISupportsWriterState<TInput, TWriterState>`, whose writer has state,
+     or an `ISupportsCommitter<TCommittable>`, whose data becomes visible
+     with a completed checkpoint. A writer can run actions in the thread
+     of its task (`IMailboxExecutor`) and register timers
+     (`IProcessingTimeService`). `DataStreamV2SourceUtils` and
+     `DataStreamV2SinkUtils` wrap sources and sinks for the DataStream
+     API v2.
+   - ⬜ next slices: the `Types` shortcuts for type information, the
      other options of the option classes as their subsystems are ported,
      `DescribedEnum` and `ConfigUtils.getAllConfigOptions` (both need a C#
      pattern for the erased/raw `ConfigOption` type), remaining Value
