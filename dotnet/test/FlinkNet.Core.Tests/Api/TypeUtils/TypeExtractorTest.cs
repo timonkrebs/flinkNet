@@ -700,6 +700,126 @@ public class TypeExtractorTest
         }
     }
 
+    [Fact]
+    public void TestRow()
+    {
+        TypeInformation rowInfo = TypeExtractor.GetForObject(Row.Of("string", 15));
+        Assert.Equal(new RowTypeInfo(BasicTypeInfo.StringTypeInfo, BasicTypeInfo.IntTypeInfo), rowInfo);
+        Assert.Equal("Row(f0: String, f1: Int32)", rowInfo.ToString());
+
+        // PORT NOTE: Java uses Kryo for the two others
+        var e = Assert.Throws<InvalidTypesException>(() => TypeExtractor.GetForObject(Row.Of(1, null)));
+        Assert.Equal(
+            "Cannot create type information for the row, because its field at position 1 is null. Specify the"
+                + " types of the fields, for example with Types.Row(Types.String, Types.Int).",
+            e.Message);
+        AssertUnsupported(
+            typeof(Row),
+            $"type '{typeof(Row)}': The type of a row does not contain those of its fields. Specify the types"
+                + " of the fields, for example with Types.Row(Types.String, Types.Int).");
+    }
+
+    [Fact]
+    public void TestRowFromObject()
+    {
+        Assert.Equal(new RowTypeInfo(), TypeExtractor.GetForObject(Row.Of()));
+
+        // the values can be of any type, also rows
+        Row row = Row.Of(
+            Row.OfKind(RowKind.Delete, 1),
+            new List<int> { 1 },
+            new CustomTuple(),
+            new Dictionary<string, long>(),
+            Either.Left<string, int>("a"),
+            new byte[] { 1 });
+        var expected = new RowTypeInfo(
+            new RowTypeInfo(BasicTypeInfo.IntTypeInfo),
+            new NullableListTypeInfo<int>(BasicTypeInfo.IntTypeInfo),
+            new TupleTypeInfo<CustomTuple>(BasicTypeInfo.StringTypeInfo, BasicTypeInfo.IntTypeInfo),
+            new NullableMapTypeInfo<string, long>(BasicTypeInfo.StringTypeInfo, BasicTypeInfo.LongTypeInfo),
+            new EitherTypeInfo<string, int>(BasicTypeInfo.StringTypeInfo, BasicTypeInfo.IntTypeInfo),
+            PrimitiveArrayTypeInfo.BytePrimitiveArrayTypeInfo);
+        Assert.Equal(expected, TypeExtractor.GetForObject(row));
+
+        // a name-based row has no positions
+        Assert.Equal(new RowTypeInfo(), TypeExtractor.GetForObject(Row.WithNames()));
+        Row named = Row.WithNames();
+        named["a"] = 1;
+        Assert.Throws<ArgumentException>(() => TypeExtractor.GetForObject(named));
+
+        // the type of the tuple does not contain the types of the row
+        Assert.Throws<InvalidTypesException>(() => TypeExtractor.GetForObject(new Tuple1<Row>(row)));
+        Assert.Throws<InvalidTypesException>(() => TypeExtractor.GetForObject(Row.Of(new Uri("urn:a"))));
+    }
+
+    [Fact]
+    public void TestEither()
+    {
+        var expected =
+            new EitherTypeInfo<string, bool>(BasicTypeInfo.StringTypeInfo, BasicTypeInfo.BooleanTypeInfo);
+        AssertTypeInfo(expected);
+        // PORT NOTE: in Java, an object does not contain the type of the other value
+        Assert.Equal(expected, TypeExtractor.GetForObject(Either.Left<string, bool>("a")));
+        Assert.Equal(expected, TypeExtractor.GetForObject(Either.Right<string, bool>(true)));
+
+        AssertTypeInfo(
+            new EitherTypeInfo<string, Tuple1<int>>(
+                BasicTypeInfo.StringTypeInfo, new TupleTypeInfo<Tuple1<int>>(BasicTypeInfo.IntTypeInfo)));
+        AssertTypeInfo(
+            new EitherTypeInfo<Either<int, string>, MyEnum>(
+                new EitherTypeInfo<int, string>(BasicTypeInfo.IntTypeInfo, BasicTypeInfo.StringTypeInfo),
+                new EnumTypeInfo<MyEnum>()));
+    }
+
+    /// <summary>The values of these types are serialized as those of others.</summary>
+    [Fact]
+    public void TestEitherWithConvertedTypes()
+    {
+        TypeInformation<Either<int?, List<string>>> typeInfo =
+            TypeExtractor.CreateTypeInfo<Either<int?, List<string>>>();
+        TypeSerializer<Either<int?, List<string>>> serializer =
+            typeInfo.CreateSerializer(new ExecutionConfig().SerializerConfig);
+
+        foreach (Either<int?, List<string>> either in new[]
+            {
+                Either.Left<int?, List<string>>(5), Either.Right<int?, List<string>>(["a", "b"]),
+            })
+        {
+            byte[] serialized = SerializerTestUtils.Write(serializer, either);
+            Assert.Equal(either, SerializerTestUtils.Read(serializer, serialized));
+            Assert.Equal(either, serializer.Copy(either));
+        }
+    }
+
+    /// <summary>In Java, the message does not tell why a side has no type information.</summary>
+    [Fact]
+    public void TestEitherWithUnsupportedTypes()
+    {
+        AssertUnsupportedSide(
+            "left",
+            $"type '{typeof(Uri)}' of field TLeft in '{typeof(Either<Uri, int>)}': Only basic types",
+            () => TypeExtractor.CreateTypeInfo<Either<Uri, int>>());
+        AssertUnsupportedSide(
+            "right",
+            $"type '{typeof(Uri)}' of field F0.TRight in '{typeof(Tuple1<Either<string, Uri>>)}': Only basic",
+            () => TypeExtractor.CreateTypeInfo<Tuple1<Either<string, Uri>>>());
+        AssertUnsupportedSide(
+            "right",
+            $"type '{typeof(NodeWithEither)}' of field Next.TRight in '{typeof(NodeWithEither)}': The type"
+                + " contains itself.",
+            () => TypeExtractor.CreateTypeInfo<NodeWithEither>());
+        AssertUnsupportedSide(
+            "right",
+            $"type '{typeof(Uri)}' of field TRight in '{typeof(Either<string, Uri>)}': Only basic types",
+            () => TypeExtractor.GetForObject(Either.Left<string, Uri>("test")));
+
+        static void AssertUnsupportedSide(string side, string reason, Func<object> createTypeInfo) =>
+            Assert.StartsWith(
+                "Type extraction is not possible on Either type as it does not contain information about the"
+                    + $" '{side}' type. Cannot create type information for {reason}",
+                Assert.Throws<InvalidTypesException>(createTypeInfo).Message);
+    }
+
     /// <summary>A tuple class with additional data is a POJO, see
     /// <see cref="PojoTypeExtractionTest"/>. The members of this class only access the fields of the
     /// tuple, or are not meant to be serialized.</summary>
@@ -819,6 +939,11 @@ public class TypeExtractorTest
     public class NodeWithArray
     {
         public NodeWithArray[]? Children;
+    }
+
+    public class NodeWithEither
+    {
+        public Either<string, NodeWithEither>? Next;
     }
 
     public class NodeWithList

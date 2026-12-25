@@ -18,6 +18,7 @@
 
 using System.Globalization;
 using System.Text.RegularExpressions;
+using FlinkNet.Api.Common;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 
@@ -87,16 +88,15 @@ public abstract class TupleTypeInfoBase<T> : CompositeType<T>
             return;
         }
 
-        if (!TupleFieldExpression.TryParse(fieldExpression, out string field, out int pos, out string? tail))
+        if (!TryFindField(fieldExpression, out int pos, out string? tail))
         {
             throw new InvalidFieldReferenceException(
-                $"Invalid tuple field reference \"{fieldExpression}\".");
+                $"Invalid {Description} field reference \"{fieldExpression}\".");
         }
-        TypeInformation fieldType = GetFieldType(field, pos);
 
         // compute the flat field position by adding skipped fields
         offset += _types.Take(pos).Sum(type => type.TotalFields);
-        GetFlatFields(fieldType, tail, offset, result);
+        GetFlatFields(GetTypeAt(pos), tail, offset, result);
     }
 
     /// <summary>Returns the type of the (nested) field at the given field expression
@@ -112,12 +112,12 @@ public abstract class TupleTypeInfoBase<T> : CompositeType<T>
         {
             throw new InvalidFieldReferenceException("Wildcard expressions are not allowed here.");
         }
-        if (!TupleFieldExpression.TryParse(fieldExpression, out string field, out int pos, out string? tail))
+        if (!TryFindField(fieldExpression, out int pos, out string? tail))
         {
             throw new InvalidFieldReferenceException(
-                $"Invalid format of tuple field expression \"{fieldExpression}\".");
+                $"Invalid format of {Description} field expression \"{fieldExpression}\".");
         }
-        return GetTypeAt(GetFieldType(field, pos), tail);
+        return GetTypeAt(GetTypeAt(pos), tail);
     }
 
     /// <inheritdoc/>
@@ -125,11 +125,73 @@ public abstract class TupleTypeInfoBase<T> : CompositeType<T>
     /// position.</exception>
     public override TypeInformation GetTypeAt(int pos) => _types[pos];
 
-    private TypeInformation GetFieldType(string field, int pos) =>
-        pos < Arity
-            ? GetTypeAt(pos)
-            : throw new InvalidFieldReferenceException(
+    /// <summary>What error messages call this type.</summary>
+    private protected virtual string Description => "tuple";
+
+    /// <summary>Finds the field that an expression refers to.</summary>
+    /// <param name="fieldExpression">The expression, which is not a wildcard.</param>
+    /// <param name="pos">The position of the field.</param>
+    /// <param name="tail">The expression for a field inside this field, or null for the field
+    /// itself.</param>
+    /// <returns>Whether the expression is well-formed.</returns>
+    /// <exception cref="InvalidFieldReferenceException">If there is no such field.</exception>
+    private protected virtual bool TryFindField(string fieldExpression, out int pos, out string? tail)
+    {
+        bool isWellFormed =
+            TupleFieldExpression.TryParse(fieldExpression, out string field, out pos, out tail);
+        if (isWellFormed && pos >= Arity)
+        {
+            throw new InvalidFieldReferenceException(
                 $"Tuple field expression \"{field}\" out of bounds of {this}.");
+        }
+        return isWellFormed;
+    }
+
+    // --------------------------------------------------------------------------------------------
+
+    /// <summary>Collects the comparators of the key fields.</summary>
+    /// <param name="typeInfo">The type of the records to compare.</param>
+    /// <param name="createComparator">Creates the comparator of the records from the positions of the key
+    /// fields, their comparators, and the serializers of all fields up to the last key field.</param>
+    private protected sealed class TupleTypeComparatorBuilder(
+        TupleTypeInfoBase<T> typeInfo,
+        Func<int[], TypeComparator[], TypeSerializer[], TypeComparator<T>> createComparator)
+        : ITypeComparatorBuilder
+    {
+        private readonly List<TypeComparator> _fieldComparators = [];
+
+        private readonly List<int> _logicalKeyFields = [];
+
+        public void InitializeTypeComparatorBuilder(int size)
+        {
+            _fieldComparators.EnsureCapacity(size);
+            _logicalKeyFields.EnsureCapacity(size);
+        }
+
+        public void AddComparatorField(int fieldId, TypeComparator comparator)
+        {
+            _fieldComparators.Add(comparator);
+            _logicalKeyFields.Add(fieldId);
+        }
+
+        public TypeComparator<T> CreateTypeComparator(ExecutionConfig config)
+        {
+            if (_fieldComparators.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "No field comparators were defined for the TupleTypeComparatorBuilder.");
+            }
+
+            // to compare serialized records, all fields up to the last key have to be read
+            TypeSerializer[] fieldSerializers = typeInfo.FieldTypes
+                .Take(_logicalKeyFields.Max() + 1)
+                .Select(type => type.CreateSerializer(config.SerializerConfig))
+                .ToArray();
+
+            return createComparator(
+                _logicalKeyFields.ToArray(), _fieldComparators.ToArray(), fieldSerializers);
+        }
+    }
 
     // --------------------------------------------------------------------------------------------
 
