@@ -25,7 +25,7 @@ using StateType = FlinkNet.Api.Common.State.StateDescriptor.StateType;
 namespace FlinkNet.Runtime.State.Heap;
 
 /// <summary>A snapshot of state in memory that can be written into a savepoint. For the format, see
-/// <c>Restore.FullSnapshotRestoreOperation&lt;TKey&gt;</c>.</summary>
+/// <see cref="Restore.FullSnapshotRestoreOperation{TKey}"/>.</summary>
 internal interface ISavepointSnapshot
 {
     /// <summary>Returns the entries of a key group.</summary>

@@ -23,7 +23,7 @@ using FlinkNet.Configuration;
 namespace FlinkNet.Runtime.State;
 
 /// <summary>
-/// Defines how <c>IStateBackend</c>s store their state for fault tolerance in streaming applications.
+/// Defines how <see cref="IStateBackend"/>s store their state for fault tolerance in streaming applications.
 /// Various implementations store their checkpoints in different fashions and have different requirements and
 /// availability guarantees.
 ///
