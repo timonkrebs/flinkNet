@@ -75,6 +75,7 @@ dotnet test
 | `org.apache.flink.api.common.resources`   | `FlinkNet.Api.Common.Resources`   |
 | `org.apache.flink.api.common.state`       | `FlinkNet.Api.Common.State`       |
 | `org.apache.flink.api.common.state.v2`    | `FlinkNet.Api.Common.State.V2`    |
+| `org.apache.flink.api.common.time`        | `FlinkNet.Api.Common.Time`        |
 | `org.apache.flink.api.common.typeinfo`    | `FlinkNet.Api.Common.TypeInfo`    |
 | `org.apache.flink.api.common.typeutils`   | `FlinkNet.Api.Common.TypeUtils`   |
 | `org.apache.flink.api.common.serialization` | `FlinkNet.Api.Common.Serialization` |
@@ -171,7 +172,9 @@ has a native C# equivalent:
    `Executor` for background work becomes a `TaskScheduler`, while a
    `ScheduledExecutor` becomes an `IScheduledExecutor`; and `Iterator<T>`
    becomes `IEnumerator<T>`, whose `Current` is the element that Java's
-   `next()` has returned last.
+   `next()` has returned last. `CloseableIterator<T>` becomes
+   `IEnumerator<T>` as well, since every enumerator can be disposed; its
+   static methods are in `CloseableIterators`.
 10. **Boxed primitives in generics** (`Tuple2<Integer, String>`) become the C#
     primitives (`Tuple2<int, string>`); generics over value types need no boxing
     in .NET. Where the Java code relies on null boxed values, use the nullable
