@@ -29,6 +29,10 @@ limitations under the License.
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\FlinkNet.Core.Tests\Api\Common\TypeUtils\SerializerTestBase.cs"
+             Link="Api\Common\TypeUtils\SerializerTestBase.cs" />
+    <Compile Include="..\FlinkNet.Core.Tests\Api\Common\TypeUtils\TypeInformationTestBase.cs"
+             Link="Api\Common\TypeUtils\TypeInformationTestBase.cs" />
     <Compile Include="..\FlinkNet.Core.Tests\TestUtils\Logging\LoggerAuditing.cs"
              Link="TestUtils\Logging\LoggerAuditing.cs" />
     <Compile Include="..\FlinkNet.Core.Tests\TestUtils\Serialization\Types\SerializationTestTypes.cs"
