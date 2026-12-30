@@ -117,6 +117,50 @@ public class DataInputOutputSerializerTest
         Assert.Equal(expected, deserializer.ReadUTF());
     }
 
+    /// <summary>Not in Java: every char can be read, also one that isn't a valid text on its own.</summary>
+    [Fact]
+    public void TestUTFOfAllChars()
+    {
+        IEnumerable<char> allChars = Enumerable.Range(0, 65536).Select(c => (char)c);
+        string[] texts = [.. allChars.Chunk(1000).Select(chars => new string(chars))];
+        var serializer = new DataOutputSerializer(1);
+        foreach (string text in texts)
+        {
+            serializer.WriteUTF(text);
+        }
+
+        var deserializer = new DataInputDeserializer(serializer.GetCopyOfBuffer());
+        using var stream = new DataInputViewStreamWrapper(new MemoryStream(serializer.GetCopyOfBuffer()));
+        Assert.All(texts, text => Assert.Equal(text, deserializer.ReadUTF(), StringComparer.Ordinal));
+        Assert.All(texts, text => Assert.Equal(text, stream.ReadUTF(), StringComparer.Ordinal));
+        Assert.Equal(0, deserializer.Available);
+    }
+
+    /// <summary>Not in Java: the errors are those of Java's <c>DataInputDeserializer</c>.</summary>
+    [Theory]
+    [InlineData(new byte[] { 0xC3 }, "malformed input: partial character at end")]
+    [InlineData(new byte[] { 0x61, 0xC3 }, "malformed input: partial character at end")]
+    [InlineData(new byte[] { 0xE2, 0x82 }, "malformed input: partial character at end")]
+    [InlineData(new byte[] { 0x61, 0xC3, 0x28 }, "malformed input around byte 3")]
+    [InlineData(new byte[] { 0xC3, 0xC3 }, "malformed input around byte 2")]
+    [InlineData(new byte[] { 0xE2, 0x28, 0xA1 }, "malformed input around byte 2")]
+    [InlineData(new byte[] { 0xE2, 0x82, 0x28 }, "malformed input around byte 2")]
+    [InlineData(new byte[] { 0x80 }, "malformed input around byte 0")]
+    [InlineData(new byte[] { 0x61, 0xF0, 0x9F, 0x98, 0x80 }, "malformed input around byte 1")]
+    public void TestMalformedUTF(byte[] bytes, string expectedMessage)
+    {
+        byte[] record = [0, (byte)bytes.Length, .. bytes, 42];
+        var deserializer = new DataInputDeserializer(record);
+        using var stream = new DataInputViewStreamWrapper(new MemoryStream(record));
+
+        Assert.Equal(expectedMessage, Assert.Throws<IOException>(deserializer.ReadUTF).Message);
+        Assert.Equal(expectedMessage, Assert.Throws<IOException>(stream.ReadUTF).Message);
+
+        // the next value can still be read
+        Assert.Equal(42, deserializer.ReadByte());
+        Assert.Equal(42, stream.ReadByte());
+    }
+
     /// <summary>The length of a text takes two bytes in this format.</summary>
     [Fact]
     public void TestLongestUTF()

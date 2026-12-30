@@ -33,7 +33,7 @@ Java tree is removed only once the port is complete.
 | `flink-metrics-core`   | `src/FlinkNet.Metrics.Core`               | 🟨 in progress |
 | `flink-datastream-api` | `src/FlinkNet.DataStream.Api`             | ✅ ported   |
 | `flink-rpc`            | `src/FlinkNet.Rpc`                        | 🟨 in progress |
-| `flink-runtime`        | `src/FlinkNet.Runtime` (planned)          | ⬜          |
+| `flink-runtime`        | `src/FlinkNet.Runtime`                    | 🟨 in progress |
 | `flink-streaming-java` | `src/FlinkNet.Streaming` (planned)        | ⬜          |
 | `flink-clients`        | `src/FlinkNet.Clients` (planned)          | ⬜          |
 | `flink-table/*`        | `src/FlinkNet.Table.*` (planned)          | ⬜          |
@@ -75,6 +75,7 @@ dotnet test
 | `org.apache.flink.api.common.resources`   | `FlinkNet.Api.Common.Resources`   |
 | `org.apache.flink.api.common.state`       | `FlinkNet.Api.Common.State`       |
 | `org.apache.flink.api.common.state.v2`    | `FlinkNet.Api.Common.State.V2`    |
+| `org.apache.flink.api.common.time`        | `FlinkNet.Api.Common.Time`        |
 | `org.apache.flink.api.common.typeinfo`    | `FlinkNet.Api.Common.TypeInfo`    |
 | `org.apache.flink.api.common.typeutils`   | `FlinkNet.Api.Common.TypeUtils`   |
 | `org.apache.flink.api.common.serialization` | `FlinkNet.Api.Common.Serialization` |
@@ -98,7 +99,10 @@ dotnet test
 | `org.apache.flink.metrics`                | `FlinkNet.Metrics`                |
 | `org.apache.flink.metrics.groups`         | `FlinkNet.Metrics.Groups`         |
 | `org.apache.flink.core.memory`            | `FlinkNet.Core.Memory`            |
-| `org.apache.flink.runtime.concurrent`     | `FlinkNet.Runtime.Concurrent`     |
+| `org.apache.flink.runtime.<package>`      | `FlinkNet.Runtime.<Package>`, except: |
+| `org.apache.flink.runtime.executiongraph` | `FlinkNet.Runtime.ExecutionGraphs` |
+| `org.apache.flink.runtime.io.network.buffer` | `FlinkNet.Runtime.Io.Network.Buffers` |
+| `org.apache.flink.runtime.jobgraph`       | `FlinkNet.Runtime.JobGraphs`      |
 | `org.apache.flink.runtime.rpc`            | `FlinkNet.Runtime.Rpc`            |
 | `org.apache.flink.runtime.rpc.exceptions` | `FlinkNet.Runtime.Rpc.Exceptions` |
 | `org.apache.flink.runtime.rpc.pekko`      | `FlinkNet.Runtime.Rpc.Local`      |
@@ -171,7 +175,9 @@ has a native C# equivalent:
    `Executor` for background work becomes a `TaskScheduler`, while a
    `ScheduledExecutor` becomes an `IScheduledExecutor`; and `Iterator<T>`
    becomes `IEnumerator<T>`, whose `Current` is the element that Java's
-   `next()` has returned last.
+   `next()` has returned last. `CloseableIterator<T>` becomes
+   `IEnumerator<T>` as well, since every enumerator can be disposed; its
+   static methods are in `CloseableIterators`.
 10. **Boxed primitives in generics** (`Tuple2<Integer, String>`) become the C#
     primitives (`Tuple2<int, string>`); generics over value types need no boxing
     in .NET. Where the Java code relies on null boxed values, use the nullable
@@ -210,6 +216,13 @@ has a native C# equivalent:
     `Log.LogInformation`, `LOG.warn` becomes `Log.LogWarning`, and so on, and
     each `{}` in a message gets a name, such as `{File}`. A program sees the
     messages once it has set `FlinkLogging.LoggerFactory`.
+18. **Locks and futures in the runtime**: the thread of a task is interrupted
+    when the task is cancelled. In Java, this neither affects `synchronized` nor
+    the completion of a future. In .NET, `Thread.Interrupt` also breaks `lock`
+    and the locks inside of .NET's own classes. The code of the runtime
+    therefore takes its locks with `using (Synchronized.On(_lock))`, and
+    completes its futures with `FutureUtils.Complete`. Both throw the exception
+    later, when the thread waits for something else.
 
 ## Porting order (dependency-driven roadmap)
 
@@ -697,13 +710,42 @@ has a native C# equivalent:
      sockets with System.Threading.Channels, and gRPC. The other options of
      `RpcOptions`, `RpcSystem.remoteServiceBuilder`, `RpcSystem.getRpcUrl` and
      the annotation `@Local` follow then as well.
-5. ⬜ `flink-runtime` — scheduler, checkpointing, network stack (Netty →
-   System.IO.Pipelines/Kestrel transport), state backends. State should stay
-   readable if its type changes from `int` to `int?`: the format is the same,
-   but the class of the snapshot is not.
-   The executors of the runtime have to suppress the flow of the execution
-   context (`ExecutionContext.SuppressFlow`). Otherwise, the
-   `FileSystemSafetyNet` of a task would also close files of the runtime.
+5. 🟨 `flink-runtime` — scheduler, checkpointing, network stack, state
+   backends. It is by far the largest module (~3.2k files), and ported in many
+   parts.
+   - ✅ exchange of records within a process, for streaming jobs: a step of a
+     job writes its records into the buffers of a `PipelinedResultPartition`,
+     with a `RecordWriter<T>`, and the next step reads them from its
+     `SingleInputGate`, with a `RecordReader<T>`. A record can span several
+     buffers. Between the records, there are events, such as the
+     `CheckpointBarrier`. Records and events have Java's format. The buffers of
+     a step come from its `LocalBufferPool`, which shares the memory of the
+     `NetworkBufferPool` with those of the other steps. If a step reads too
+     slowly, the pool of the previous one runs empty, and this one has to wait.
+     A `BufferDebloater` adapts the size of the buffers to the throughput. The
+     buffers are arrays that the garbage collector does not move, in place of
+     Java's off-heap memory (PORT NOTE on `NetworkBufferPool`).
+   - ✅ what checkpoints need from it: a barrier can overtake records. These are
+     then saved with the checkpoint (`IChannelStateWriter`), and read again
+     after a restart (`RecoveredInputChannel`). The port fixes some rare cases
+     in which Java loses buffers, saves records twice, or releases a partition
+     that is still in use (PORT NOTEs on `ChannelStatePersister`,
+     `BufferManager`, `LocalInputChannel`, `UnionResultSubpartitionView` and
+     `PipelinedResultPartition`).
+   - ⬜ still missing in the exchange of records: partitions in files, as batch
+     jobs use them, with compression and tiered storage; channels to other
+     machines (Netty → System.IO.Pipelines/Kestrel transport), including those
+     whose partition is not known yet (`UnknownInputChannel`); and
+     `NettyShuffleEnvironment` with its configuration, which creates all this
+     when a task is deployed.
+   - Notes for the next parts: state should stay readable if its type changes
+     from `int` to `int?`: the format is the same, but the class of the snapshot
+     is not. The executors of the runtime have to suppress the flow of the
+     execution context (`ExecutionContext.SuppressFlow`). Otherwise, the
+     `FileSystemSafetyNet` of a task would also close files of the runtime. A
+     task should only be interrupted while it runs or waits in the code of the
+     user: if a thread is interrupted in the moment in which it completes a
+     future, .NET can miss to wake up those that wait for it.
 6. ⬜ `flink-streaming-java`, `flink-clients`, `flink-table/*`.
 
 Non-goals for now: Scala APIs, YARN/Mesos deployments, the web UI, and

@@ -39,14 +39,20 @@ public static class IOUtils
     /// <param name="closeables">the objects to close. They can be null.</param>
     /// <exception cref="AggregateException">if closing several objects fails. If it is only one, its
     /// exception is thrown as it is.</exception>
-    public static void CloseAll(IEnumerable<IDisposable?> closeables)
+    public static void CloseAll(IEnumerable<IDisposable?> closeables) =>
+        RunAll(closeables.Select(closeable => (Action)(() => closeable?.Dispose())));
+
+    /// <summary>Runs all actions, also if one of them fails. The exceptions are thrown after that.</summary>
+    /// <exception cref="AggregateException">if several actions fail. If it is only one, its exception is
+    /// thrown as it is.</exception>
+    public static void RunAll(IEnumerable<Action> actions)
     {
         var exceptions = new List<Exception>();
-        foreach (IDisposable? closeable in closeables)
+        foreach (Action action in actions)
         {
             try
             {
-                closeable?.Dispose();
+                action();
             }
             catch (Exception e)
             {

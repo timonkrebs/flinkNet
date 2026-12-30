@@ -209,82 +209,18 @@ public class DataInputDeserializer : IDataInputView
 
     private string ReadString(int utflen)
     {
-        byte[] bytearr = new byte[utflen];
-        char[] chararr = new char[utflen];
-
-        int count = 0;
-        int chararrCount = 0;
-
-        ReadFully(bytearr, 0, utflen);
-
-        while (count < utflen)
+        if (utflen < 0)
         {
-            int c = bytearr[count] & 0xff;
-            if (c > 127)
-            {
-                break;
-            }
-            count++;
-            chararr[chararrCount++] = (char)c;
+            throw new ArgumentException("Length may not be negative.");
+        }
+        if (_position > _end - utflen)
+        {
+            throw new EndOfStreamException();
         }
 
-        while (count < utflen)
-        {
-            int c = bytearr[count] & 0xff;
-            int char2;
-            int char3;
-            switch (c >> 4)
-            {
-                case 0:
-                case 1:
-                case 2:
-                case 3:
-                case 4:
-                case 5:
-                case 6:
-                case 7:
-                    /* 0xxxxxxx */
-                    count++;
-                    chararr[chararrCount++] = (char)c;
-                    break;
-                case 12:
-                case 13:
-                    /* 110x xxxx 10xx xxxx */
-                    count += 2;
-                    if (count > utflen)
-                    {
-                        throw new IOException("malformed input: partial character at end");
-                    }
-                    char2 = bytearr[count - 1];
-                    if ((char2 & 0xC0) != 0x80)
-                    {
-                        throw new IOException("malformed input around byte " + count);
-                    }
-                    chararr[chararrCount++] = (char)(((c & 0x1F) << 6) | (char2 & 0x3F));
-                    break;
-                case 14:
-                    /* 1110 xxxx 10xx xxxx 10xx xxxx */
-                    count += 3;
-                    if (count > utflen)
-                    {
-                        throw new IOException("malformed input: partial character at end");
-                    }
-                    char2 = bytearr[count - 2];
-                    char3 = bytearr[count - 1];
-                    if ((char2 & 0xC0) != 0x80 || (char3 & 0xC0) != 0x80)
-                    {
-                        throw new IOException("malformed input around byte " + (count - 1));
-                    }
-                    chararr[chararrCount++] =
-                        (char)(((c & 0x0F) << 12) | ((char2 & 0x3F) << 6) | (char3 & 0x3F));
-                    break;
-                default:
-                    /* 10xx xxxx, 1111 xxxx */
-                    throw new IOException("malformed input around byte " + count);
-            }
-        }
-        // The number of chars produced may be less than utflen
-        return new string(chararr, 0, chararrCount);
+        ReadOnlySpan<byte> bytes = _buffer.AsSpan(_position, utflen);
+        _position += utflen;
+        return ModifiedUtf8.Decode(bytes);
     }
 
     public int ReadUnsignedShort()

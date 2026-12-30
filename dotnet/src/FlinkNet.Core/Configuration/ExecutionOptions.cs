@@ -32,6 +32,12 @@ namespace FlinkNet.Configuration;
 [PublicEvolving]
 public static class ExecutionOptions
 {
+    /// <summary>A special marker value for disabling buffer timeout.</summary>
+    public const long DisabledNetworkBufferTimeout = -1L;
+
+    /// <summary>A special marker value for flushing network buffers after each record.</summary>
+    public const long FlushAfterEveryRecord = 0L;
+
     public static readonly ConfigOption<RuntimeExecutionMode> RuntimeMode =
         ConfigOptions.Key("execution.runtime-mode")
             .EnumType<RuntimeExecutionMode>()
