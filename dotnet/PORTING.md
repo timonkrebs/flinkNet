@@ -32,7 +32,7 @@ Java tree is removed only once the port is complete.
 | `flink-core`           | `src/FlinkNet.Core`                       | 🟨 in progress |
 | `flink-metrics-core`   | `src/FlinkNet.Metrics.Core`               | 🟨 in progress |
 | `flink-datastream-api` | `src/FlinkNet.DataStream.Api`             | ✅ ported   |
-| `flink-rpc`            | `src/FlinkNet.Rpc` (planned)              | ⬜          |
+| `flink-rpc`            | `src/FlinkNet.Rpc`                        | 🟨 in progress |
 | `flink-runtime`        | `src/FlinkNet.Runtime` (planned)          | ⬜          |
 | `flink-streaming-java` | `src/FlinkNet.Streaming` (planned)        | ⬜          |
 | `flink-clients`        | `src/FlinkNet.Clients` (planned)          | ⬜          |
@@ -98,6 +98,10 @@ dotnet test
 | `org.apache.flink.metrics`                | `FlinkNet.Metrics`                |
 | `org.apache.flink.metrics.groups`         | `FlinkNet.Metrics.Groups`         |
 | `org.apache.flink.core.memory`            | `FlinkNet.Core.Memory`            |
+| `org.apache.flink.runtime.concurrent`     | `FlinkNet.Runtime.Concurrent`     |
+| `org.apache.flink.runtime.rpc`            | `FlinkNet.Runtime.Rpc`            |
+| `org.apache.flink.runtime.rpc.exceptions` | `FlinkNet.Runtime.Rpc.Exceptions` |
+| `org.apache.flink.runtime.rpc.pekko`      | `FlinkNet.Runtime.Rpc.Local`      |
 | `org.apache.flink.types`                  | `FlinkNet.Types`                  |
 | `org.apache.flink.util`                   | `FlinkNet.Util`                   |
 | `org.apache.flink.util.clock`             | `FlinkNet.Util.Clocks`            |
@@ -162,8 +166,10 @@ has a native C# equivalent:
 8. **`Optional<T>`** becomes a nullable (`T?`); `Optional<Boolean>` and Flink's
    `TernaryBoolean` → `bool?`.
 9. **Closing, futures and iterators**: `AutoCloseable` becomes `IDisposable`,
-   so that `using` works; `CompletableFuture<T>` becomes `Task<T>`; an
-   `Executor` for background work becomes a `TaskScheduler`; and `Iterator<T>`
+   so that `using` works; `AutoCloseableAsync` becomes `IAutoCloseableAsync`,
+   which works with `await using`; `CompletableFuture<T>` becomes `Task<T>`; an
+   `Executor` for background work becomes a `TaskScheduler`, while a
+   `ScheduledExecutor` becomes an `IScheduledExecutor`; and `Iterator<T>`
    becomes `IEnumerator<T>`, whose `Current` is the element that Java's
    `next()` has returned last.
 10. **Boxed primitives in generics** (`Tuple2<Integer, String>`) become the C#
@@ -618,7 +624,8 @@ has a native C# equivalent:
      program has set `FlinkLogging.LoggerFactory`. When the configuration is
      logged, the values of all sensitive keys are hidden; Java overlooks keys
      that a dynamic property declares as sensitive (PORT NOTE on
-     `GlobalConfiguration`).
+     `GlobalConfiguration`). `MdcUtils` adds attributes to the messages, such
+     as the ID of a job.
    - ✅ files left open: a `CloseableRegistry` or `AutoCloseableRegistry`
      closes everything that is registered. While a `FileSystemSafetyNet` is
      active, it closes the files that a function has left open. It also covers
@@ -665,8 +672,31 @@ has a native C# equivalent:
    impl-delegation maps to EventTimeExtension.IImplProvider
    registration. Only BuiltinFuncs remains — pure glue over the
    implementation module, ported with it.
-4. ⬜ `flink-rpc` — replace Pekko/Akka with an in-process + TCP RPC layer
-   (candidates: built-in sockets + System.Threading.Channels, or gRPC).
+4. 🟨 `flink-rpc` — the calls between the parts of a cluster. The project has
+   the contents of `flink-rpc-core`, and a service of its own in place of the
+   one in `flink-rpc-akka`, which is based on Pekko.
+   - ✅ endpoints and gateways: an `RpcEndpoint` is a part of the cluster, such
+     as the JobManager. Others call it through its gateway, an interface that
+     the endpoint implements and whose methods return a `Task`. An endpoint
+     executes its calls one after the other, so it needs no locks. The code
+     after an `await` keeps to this order on its own, and also runs if the
+     endpoint has terminated in the meantime (PORT NOTE on `RpcEndpoint`). A
+     `FencedRpcEndpoint` only executes calls with its fencing token.
+   - ✅ calls within a process, as in Flink's `MiniCluster`:
+     `IRpcSystem.Load().LocalServiceBuilder(configuration)` builds an
+     `IRpcService`, which starts the endpoints and connects the gateways. The
+     arguments and results of the calls are not copied. Closing the service
+     stops all of its endpoints, and waits for them even if one of them fails
+     (PORT NOTE on `LocalRpcService`). Whatever is still open then fails or is
+     cancelled, whereas Java never completes it (PORT NOTEs on `RpcCall`,
+     `MainThreadExecutor` and `LocalScheduledExecutor`). Left out is what .NET
+     has no use for, such as the class loader for Pekko and
+     `ScheduledFutureAdapter`.
+   - ⬜ calls between machines: the messages need a format of their own, since
+     Java uses its own serialization for them. Candidates for sending them are
+     sockets with System.Threading.Channels, and gRPC. The other options of
+     `RpcOptions`, `RpcSystem.remoteServiceBuilder`, `RpcSystem.getRpcUrl` and
+     the annotation `@Local` follow then as well.
 5. ⬜ `flink-runtime` — scheduler, checkpointing, network stack (Netty →
    System.IO.Pipelines/Kestrel transport), state backends. State should stay
    readable if its type changes from `int` to `int?`: the format is the same,

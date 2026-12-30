@@ -40,3 +40,17 @@ public interface IScheduledFuture
     /// executed.</returns>
     bool Cancel();
 }
+
+/// <summary>
+/// A function that is executed at a later time.
+/// </summary>
+/// <typeparam name="T">The type of its result</typeparam>
+[PublicEvolving]
+public interface IScheduledFuture<T> : IScheduledFuture
+{
+    /// <summary>Completes with the result when the function has been executed. If the function has failed,
+    /// this task has its exception.</summary>
+    new Task<T> Completion { get; }
+
+    Task IScheduledFuture.Completion => Completion;
+}
