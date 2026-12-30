@@ -98,7 +98,7 @@ public class TaskEventDispatcher : ITaskEventPublisher
     /// <summary>
     /// Publishes the event to the registered <see cref="IEventListener{T}"/> instances.
     ///
-    /// <para>This method is called directly from a <c>LocalInputChannel</c>.</para>
+    /// <para>This method is called directly from a <see cref="LocalInputChannel"/>.</para>
     /// </summary>
     /// <returns>whether the event was published to a registered event handler (initiated via
     /// <see cref="RegisterPartition"/>) or not</returns>

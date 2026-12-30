@@ -40,7 +40,7 @@ namespace FlinkNet.Runtime.Io.Network.Partition;
 ///
 /// <para>Tasks, which consume a result partition have to request one of its subpartitions. The request
 /// happens either remotely (see <c>RemoteInputChannel</c>) or locally (see
-/// <c>LocalInputChannel</c>).</para>
+/// <see cref="LocalInputChannel"/>).</para>
 ///
 /// <para>The life-cycle of each result partition has three (possibly overlapping) phases: produce, consume
 /// and release.</para>

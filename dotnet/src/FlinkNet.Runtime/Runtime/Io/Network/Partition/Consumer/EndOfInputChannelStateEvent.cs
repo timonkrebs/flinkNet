@@ -20,7 +20,7 @@ using FlinkNet.Runtime.Event;
 
 namespace FlinkNet.Runtime.Io.Network.Partition.Consumer;
 
-/// <summary>Marks the end of recovered state of <c>RecoveredInputChannel</c> of this
+/// <summary>Marks the end of recovered state of <see cref="RecoveredInputChannel"/> of this
 /// subtask.</summary>
 public sealed class EndOfInputChannelStateEvent : RuntimeEvent
 {

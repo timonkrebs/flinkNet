@@ -47,7 +47,7 @@ public interface IChannelStateWriter : IDisposable
     /// <summary>Initiate write of channel state for the given checkpoint id.</summary>
     void Start(long checkpointId, CheckpointOptions checkpointOptions);
 
-    /// <summary>Add in-flight buffers from the <c>InputChannel</c>. Must be called after
+    /// <summary>Add in-flight buffers from the <see cref="InputChannel"/>. Must be called after
     /// <see cref="Start"/> and before <see cref="FinishInput"/>. Buffers are recycled after they are written
     /// or exception occurs.</summary>
     /// <param name="checkpointId">the checkpoint to add the buffers to</param>

@@ -710,13 +710,42 @@ has a native C# equivalent:
      sockets with System.Threading.Channels, and gRPC. The other options of
      `RpcOptions`, `RpcSystem.remoteServiceBuilder`, `RpcSystem.getRpcUrl` and
      the annotation `@Local` follow then as well.
-5. ⬜ `flink-runtime` — scheduler, checkpointing, network stack (Netty →
-   System.IO.Pipelines/Kestrel transport), state backends. State should stay
-   readable if its type changes from `int` to `int?`: the format is the same,
-   but the class of the snapshot is not.
-   The executors of the runtime have to suppress the flow of the execution
-   context (`ExecutionContext.SuppressFlow`). Otherwise, the
-   `FileSystemSafetyNet` of a task would also close files of the runtime.
+5. 🟨 `flink-runtime` — scheduler, checkpointing, network stack, state
+   backends. It is by far the largest module (~3.2k files), and ported in many
+   parts.
+   - ✅ exchange of records within a process, for streaming jobs: a step of a
+     job writes its records into the buffers of a `PipelinedResultPartition`,
+     with a `RecordWriter<T>`, and the next step reads them from its
+     `SingleInputGate`, with a `RecordReader<T>`. A record can span several
+     buffers. Between the records, there are events, such as the
+     `CheckpointBarrier`. Records and events have Java's format. The buffers of
+     a step come from its `LocalBufferPool`, which shares the memory of the
+     `NetworkBufferPool` with those of the other steps. If a step reads too
+     slowly, the pool of the previous one runs empty, and this one has to wait.
+     A `BufferDebloater` adapts the size of the buffers to the throughput. The
+     buffers are arrays that the garbage collector does not move, in place of
+     Java's off-heap memory (PORT NOTE on `NetworkBufferPool`).
+   - ✅ what checkpoints need from it: a barrier can overtake records. These are
+     then saved with the checkpoint (`IChannelStateWriter`), and read again
+     after a restart (`RecoveredInputChannel`). The port fixes some rare cases
+     in which Java loses buffers, saves records twice, or releases a partition
+     that is still in use (PORT NOTEs on `ChannelStatePersister`,
+     `BufferManager`, `LocalInputChannel`, `UnionResultSubpartitionView` and
+     `PipelinedResultPartition`).
+   - ⬜ still missing in the exchange of records: partitions in files, as batch
+     jobs use them, with compression and tiered storage; channels to other
+     machines (Netty → System.IO.Pipelines/Kestrel transport), including those
+     whose partition is not known yet (`UnknownInputChannel`); and
+     `NettyShuffleEnvironment` with its configuration, which creates all this
+     when a task is deployed.
+   - Notes for the next parts: state should stay readable if its type changes
+     from `int` to `int?`: the format is the same, but the class of the snapshot
+     is not. The executors of the runtime have to suppress the flow of the
+     execution context (`ExecutionContext.SuppressFlow`). Otherwise, the
+     `FileSystemSafetyNet` of a task would also close files of the runtime. A
+     task should only be interrupted while it runs or waits in the code of the
+     user: if a thread is interrupted in the moment in which it completes a
+     future, .NET can miss to wake up those that wait for it.
 6. ⬜ `flink-streaming-java`, `flink-clients`, `flink-table/*`.
 
 Non-goals for now: Scala APIs, YARN/Mesos deployments, the web UI, and

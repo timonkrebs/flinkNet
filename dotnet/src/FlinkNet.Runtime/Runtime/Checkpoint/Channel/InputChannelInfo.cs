@@ -22,7 +22,7 @@ using FlinkNet.Runtime.Io.Network.Partition.Consumer;
 
 namespace FlinkNet.Runtime.Checkpoint.Channel;
 
-/// <summary>Identifies <c>InputChannel</c> in a given subtask.</summary>
+/// <summary>Identifies <see cref="InputChannel"/> in a given subtask.</summary>
 [Internal]
 public sealed record InputChannelInfo(int GateIdx, int InputChannelIdx)
 {

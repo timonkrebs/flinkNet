@@ -22,7 +22,7 @@ using FlinkNet.Runtime.Metrics;
 
 namespace FlinkNet.Runtime.Io.Network.Metrics;
 
-/// <summary>Collects metrics for <c>LocalInputChannel</c>, and for channels to other
+/// <summary>Collects metrics for <see cref="LocalInputChannel"/>, and for channels to other
 /// machines.</summary>
 public class InputChannelMetrics(params IMetricGroup[] parents)
 {
