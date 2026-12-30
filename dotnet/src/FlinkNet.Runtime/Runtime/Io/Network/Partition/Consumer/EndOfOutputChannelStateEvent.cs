@@ -20,7 +20,7 @@ using FlinkNet.Runtime.Event;
 
 namespace FlinkNet.Runtime.Io.Network.Partition.Consumer;
 
-/// <summary>Marks the end of recovered state of <c>ResultSubpartition</c> on the upstream.</summary>
+/// <summary>Marks the end of recovered state of <see cref="ResultSubpartition"/> on the upstream.</summary>
 public sealed class EndOfOutputChannelStateEvent : RuntimeEvent
 {
     /// <summary>The singleton instance of this event.</summary>

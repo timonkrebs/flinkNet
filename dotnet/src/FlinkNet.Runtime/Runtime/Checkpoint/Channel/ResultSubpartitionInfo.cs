@@ -24,9 +24,9 @@ using FlinkNet.Runtime.JobGraphs;
 namespace FlinkNet.Runtime.Checkpoint.Channel;
 
 /// <summary>
-/// Identifies <c>ResultSubpartition</c> in a given subtask. Note that
+/// Identifies <see cref="ResultSubpartition"/> in a given subtask. Note that
 /// <see cref="IntermediateResultPartitionID"/> can not be used because it: a) identifies the whole
-/// <c>ResultPartition</c> b) is generated randomly.
+/// <see cref="ResultPartition"/> b) is generated randomly.
 /// </summary>
 [Internal]
 public sealed record ResultSubpartitionInfo(int PartitionIdx, int SubPartitionIdx)

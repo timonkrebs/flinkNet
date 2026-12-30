@@ -59,7 +59,7 @@ public interface IChannelStateWriter : IDisposable
     /// <seealso cref="SequenceNumberUnknown"/>
     void AddInputData(long checkpointId, InputChannelInfo info, int startSeqNum, IEnumerator<IBuffer> data);
 
-    /// <summary>Add in-flight buffers from the <c>ResultSubpartition</c>. Must be called after
+    /// <summary>Add in-flight buffers from the <see cref="ResultSubpartition"/>. Must be called after
     /// <see cref="Start"/> and before <see cref="FinishOutput"/>. Buffers are recycled after they are written
     /// or exception occurs.</summary>
     /// <param name="checkpointId">the checkpoint to add the buffers to</param>
@@ -75,7 +75,7 @@ public interface IChannelStateWriter : IDisposable
         long checkpointId, ResultSubpartitionInfo info, int startSeqNum, params IBuffer[] data);
 
     /// <summary>
-    /// Add in-flight bufferFuture from the <c>ResultSubpartition</c>. Must be called after
+    /// Add in-flight bufferFuture from the <see cref="ResultSubpartition"/>. Must be called after
     /// <see cref="Start"/> and before <see cref="FinishOutput"/>. Buffers are recycled after they are written
     /// or exception occurs.
     ///
