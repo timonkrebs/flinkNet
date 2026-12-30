@@ -75,6 +75,36 @@ internal static class FutureUtils
         }
     }
 
+    /// <summary>Cancels a future. See <see cref="Complete(TaskCompletionSource?)"/>.</summary>
+    public static void Cancel<T>(TaskCompletionSource<T> future)
+    {
+        try
+        {
+            future.TrySetCanceled();
+        }
+        catch (ThreadInterruptedException)
+        {
+            Thread.CurrentThread.Interrupt();
+        }
+    }
+
+    /// <summary>Run the given future if it is not done and then retrieves its result.</summary>
+    /// <param name="future">to run if not done and get</param>
+    /// <returns>the result after running the future, or null if there is no future</returns>
+    public static T? RunIfNotDoneAndGet<T>(IRunnableFuture<T>? future)
+        where T : class
+    {
+        if (future is null)
+        {
+            return null;
+        }
+        if (!future.Task.IsCompleted)
+        {
+            future.Run();
+        }
+        return future.Task.GetAwaiter().GetResult();
+    }
+
     /// <summary>
     /// Runs an action when a future is completed, in the thread that completes it. If it is already
     /// completed, the action runs right away in the calling thread. This is Java's
