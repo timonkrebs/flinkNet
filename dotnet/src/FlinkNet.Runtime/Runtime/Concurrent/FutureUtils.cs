@@ -1,0 +1,139 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+using System.Runtime.ExceptionServices;
+using Microsoft.Extensions.Logging;
+
+namespace FlinkNet.Runtime.Concurrent;
+
+/// <summary>A collection of utilities that expand the usage of <see cref="Task"/>.</summary>
+internal static class FutureUtils
+{
+    private static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(FutureUtils));
+
+    /// <summary>
+    /// Completes a future, so that its continuations run and the threads that wait for it go on.
+    ///
+    /// <para>In Java, this cannot be interrupted. In .NET, <see cref="Thread.Interrupt"/> also breaks the
+    /// locks inside of <see cref="Task"/>. As with <see cref="Synchronized"/>, the exception is thrown as
+    /// soon as the thread waits for something else. Otherwise, it could keep the thread from returning the
+    /// rest of its buffers, for example.</para>
+    /// </summary>
+    /// <param name="future">the future, or null if there is nothing to complete</param>
+    public static void Complete(TaskCompletionSource? future)
+    {
+        try
+        {
+            future?.TrySetResult();
+        }
+        catch (ThreadInterruptedException)
+        {
+            Thread.CurrentThread.Interrupt();
+        }
+    }
+
+    /// <summary>Completes a future with a result. See
+    /// <see cref="Complete(TaskCompletionSource?)"/>.</summary>
+    public static void Complete<T>(TaskCompletionSource<T> future, T result)
+    {
+        try
+        {
+            future.TrySetResult(result);
+        }
+        catch (ThreadInterruptedException)
+        {
+            Thread.CurrentThread.Interrupt();
+        }
+    }
+
+    /// <summary>Completes a future with an exception. See
+    /// <see cref="Complete(TaskCompletionSource?)"/>.</summary>
+    public static void CompleteExceptionally<T>(TaskCompletionSource<T> future, Exception exception)
+    {
+        try
+        {
+            future.TrySetException(exception);
+        }
+        catch (ThreadInterruptedException)
+        {
+            Thread.CurrentThread.Interrupt();
+        }
+    }
+
+    /// <summary>
+    /// Runs an action when a future is completed, in the thread that completes it. If it is already
+    /// completed, the action runs right away in the calling thread. This is Java's
+    /// <c>CompletableFuture.thenRun</c>.
+    ///
+    /// <para>An interruption does not keep the action from being registered, see
+    /// <see cref="Complete(TaskCompletionSource?)"/>.</para>
+    /// </summary>
+    /// <returns>a future that is completed when the action has run</returns>
+    public static Task ThenRun(Task future, Action action)
+    {
+        bool isInterrupted = false;
+        while (true)
+        {
+            try
+            {
+                Task result = future.ContinueWith(
+                    static (_, state) => ((Action)state!)(),
+                    action,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+                if (isInterrupted)
+                {
+                    Thread.CurrentThread.Interrupt();
+                }
+                return result;
+            }
+            catch (ThreadInterruptedException)
+            {
+                isInterrupted = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Asserts that the given future is not completed exceptionally. If the future is completed
+    /// exceptionally, then the process is terminated, as by any other exception that nobody handles.
+    /// </summary>
+    /// <param name="future">to assert for no exceptions</param>
+    public static void AssertNoException(Task future)
+    {
+        if (future.IsCompletedSuccessfully)
+        {
+            return;
+        }
+
+        future.ContinueWith(
+            static failed =>
+            {
+                Exception exception = failed.Exception!.GetBaseException();
+                Log.LogCritical(exception, "FATAL: a future failed unexpectedly. Stopping the process...");
+                ThreadPool.QueueUserWorkItem(
+                    static exception => ExceptionDispatchInfo.Throw(exception),
+                    exception,
+                    preferLocal: false);
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+}

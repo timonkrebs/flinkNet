@@ -33,7 +33,7 @@ Java tree is removed only once the port is complete.
 | `flink-metrics-core`   | `src/FlinkNet.Metrics.Core`               | 🟨 in progress |
 | `flink-datastream-api` | `src/FlinkNet.DataStream.Api`             | ✅ ported   |
 | `flink-rpc`            | `src/FlinkNet.Rpc`                        | 🟨 in progress |
-| `flink-runtime`        | `src/FlinkNet.Runtime` (planned)          | ⬜          |
+| `flink-runtime`        | `src/FlinkNet.Runtime`                    | 🟨 in progress |
 | `flink-streaming-java` | `src/FlinkNet.Streaming` (planned)        | ⬜          |
 | `flink-clients`        | `src/FlinkNet.Clients` (planned)          | ⬜          |
 | `flink-table/*`        | `src/FlinkNet.Table.*` (planned)          | ⬜          |
@@ -99,7 +99,10 @@ dotnet test
 | `org.apache.flink.metrics`                | `FlinkNet.Metrics`                |
 | `org.apache.flink.metrics.groups`         | `FlinkNet.Metrics.Groups`         |
 | `org.apache.flink.core.memory`            | `FlinkNet.Core.Memory`            |
-| `org.apache.flink.runtime.concurrent`     | `FlinkNet.Runtime.Concurrent`     |
+| `org.apache.flink.runtime.<package>`      | `FlinkNet.Runtime.<Package>`, except: |
+| `org.apache.flink.runtime.executiongraph` | `FlinkNet.Runtime.ExecutionGraphs` |
+| `org.apache.flink.runtime.io.network.buffer` | `FlinkNet.Runtime.Io.Network.Buffers` |
+| `org.apache.flink.runtime.jobgraph`       | `FlinkNet.Runtime.JobGraphs`      |
 | `org.apache.flink.runtime.rpc`            | `FlinkNet.Runtime.Rpc`            |
 | `org.apache.flink.runtime.rpc.exceptions` | `FlinkNet.Runtime.Rpc.Exceptions` |
 | `org.apache.flink.runtime.rpc.pekko`      | `FlinkNet.Runtime.Rpc.Local`      |
@@ -213,6 +216,13 @@ has a native C# equivalent:
     `Log.LogInformation`, `LOG.warn` becomes `Log.LogWarning`, and so on, and
     each `{}` in a message gets a name, such as `{File}`. A program sees the
     messages once it has set `FlinkLogging.LoggerFactory`.
+18. **Locks and futures in the runtime**: the thread of a task is interrupted
+    when the task is cancelled. In Java, this neither affects `synchronized` nor
+    the completion of a future. In .NET, `Thread.Interrupt` also breaks `lock`
+    and the locks inside of .NET's own classes. The code of the runtime
+    therefore takes its locks with `using (Synchronized.On(_lock))`, and
+    completes its futures with `FutureUtils.Complete`. Both throw the exception
+    later, when the thread waits for something else.
 
 ## Porting order (dependency-driven roadmap)
 
