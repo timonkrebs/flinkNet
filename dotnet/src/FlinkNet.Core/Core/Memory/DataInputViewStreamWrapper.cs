@@ -166,20 +166,9 @@ public class DataInputViewStreamWrapper : IDataInputView, IDisposable
 
     public string ReadUTF()
     {
-        int utflen = ReadUnsignedShort();
-        byte[] data = new byte[utflen];
-        ReadFully(data, 0, utflen);
-        var deserializer = new DataInputDeserializer(BuildUtfRecord(utflen, data));
-        return deserializer.ReadUTF();
-    }
-
-    private static byte[] BuildUtfRecord(int utflen, byte[] data)
-    {
-        byte[] record = new byte[utflen + 2];
-        record[0] = (byte)((utflen >>> 8) & 0xFF);
-        record[1] = (byte)(utflen & 0xFF);
-        data.CopyTo(record, 2);
-        return record;
+        byte[] bytes = new byte[ReadUnsignedShort()];
+        ReadExactly(bytes);
+        return ModifiedUtf8.Decode(bytes);
     }
 
     public int Read(byte[] b, int off, int len)
