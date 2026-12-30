@@ -94,4 +94,7 @@ public class MapStateDescriptor<TKey, TValue>
             ?? throw new InvalidOperationException("Unexpected serializer type.");
 
     public override StateType Type => StateType.Map;
+
+    internal override TResult Accept<TResult>(IStateDescriptorVisitor<TResult> visitor) =>
+        visitor.VisitMap(this);
 }

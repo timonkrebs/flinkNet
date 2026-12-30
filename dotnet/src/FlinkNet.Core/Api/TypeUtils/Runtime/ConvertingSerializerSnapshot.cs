@@ -35,6 +35,8 @@ internal abstract class ConvertingSerializerSnapshot<T, TSerialized>(
 {
     private TypeSerializerSnapshot<TSerialized> Snapshot => snapshot;
 
+    internal override TypeSerializerSnapshot WithoutConversion => snapshot;
+
     public override int CurrentVersion => snapshot.CurrentVersion;
 
     public override void WriteSnapshot(IDataOutputView output) => snapshot.WriteSnapshot(output);

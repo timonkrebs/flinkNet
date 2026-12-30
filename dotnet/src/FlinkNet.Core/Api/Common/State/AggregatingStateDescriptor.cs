@@ -77,4 +77,7 @@ public class AggregatingStateDescriptor<TIn, TAcc, TOut>
     public IAggregateFunction<TIn, TAcc, TOut> AggregateFunction { get; }
 
     public override StateType Type => StateType.Aggregating;
+
+    internal override TResult Accept<TResult>(IStateDescriptorVisitor<TResult> visitor) =>
+        visitor.VisitAggregating(this);
 }

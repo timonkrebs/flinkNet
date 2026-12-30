@@ -59,6 +59,13 @@ public abstract class TypeSerializerSnapshot
     /// </summary>
     public abstract void ReadSnapshot(int readVersion, IDataInputView input);
 
+    /// <summary>The type that the serializer of this snapshot serializes.</summary>
+    internal abstract Type DataType { get; }
+
+    /// <summary>The snapshot of the serializer that does the work, see
+    /// <see cref="TypeSerializer.WithoutConversion"/>.</summary>
+    internal virtual TypeSerializerSnapshot WithoutConversion => this;
+
     /// <summary>Untyped variant of <see cref="TypeSerializerSnapshot{T}.RestoreSerializer"/>
     /// (see the class PORT NOTE).</summary>
     internal abstract TypeSerializer RestoreSerializerUntyped();
@@ -156,6 +163,8 @@ public abstract class TypeSerializerSnapshot<T> : TypeSerializerSnapshot
     /// <param name="oldSerializerSnapshot">the old serializer snapshot to check.</param>
     public abstract TypeSerializerSchemaCompatibility<T> ResolveSchemaCompatibility(
         TypeSerializerSnapshot<T> oldSerializerSnapshot);
+
+    internal sealed override Type DataType => typeof(T);
 
     internal sealed override TypeSerializer RestoreSerializerUntyped() => RestoreSerializer();
 

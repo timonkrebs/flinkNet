@@ -42,8 +42,8 @@ public class FlinkException : Exception
 
     /// <summary>Creates a new exception with the given message and cause.</summary>
     /// <param name="message">The exception message</param>
-    /// <param name="cause">The exception that caused this exception</param>
-    public FlinkException(string message, Exception cause)
+    /// <param name="cause">The exception that caused this exception, or null</param>
+    public FlinkException(string message, Exception? cause)
         : base(message, cause)
     {
     }
