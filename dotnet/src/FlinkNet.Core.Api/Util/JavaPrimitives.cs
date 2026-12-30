@@ -309,10 +309,14 @@ public static partial class JavaPrimitives
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> SetTypes = new();
 
-    // whether the value is a set (ISet<T> or IReadOnlySet<T>); cached per runtime type
-    private static bool IsSet(object value) =>
+    /// <summary>Whether the value is a set, see <see cref="IsSetType"/>.</summary>
+    public static bool IsSet(object value) => IsSetType(value.GetType());
+
+    /// <summary>Whether a class implements <see cref="ISet{T}"/> or
+    /// <see cref="IReadOnlySet{T}"/>.</summary>
+    public static bool IsSetType(Type setType) =>
         SetTypes.GetOrAdd(
-            value.GetType(),
+            setType,
             static type => Array.Exists(
                 type.GetInterfaces(),
                 i => i.IsGenericType

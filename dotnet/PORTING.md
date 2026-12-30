@@ -198,7 +198,8 @@ has a native C# equivalent:
     `Util.JavaPrimitives` rather than the .NET built-ins: .NET string hashes
     are randomized per process, `string.CompareTo` is culture-sensitive,
     several primitive hashes differ, and `double.CompareTo` orders NaN and
-    -0.0 differently from `Double.compare`.
+    -0.0 differently from `Double.compare`. Keys, which can have any type, are
+    hashed and compared with `ContentEqualityComparer<T>`.
 13. **Locale-sensitive formatting** (`String.format(Locale.ROOT, …)`) uses
     `CultureInfo.InvariantCulture`.
 14. **Generated code stays generated**: the tuple classes are produced by
