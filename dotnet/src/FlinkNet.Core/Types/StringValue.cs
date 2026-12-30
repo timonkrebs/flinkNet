@@ -44,6 +44,20 @@ public class StringValue
 {
     private const int HighBit = 0x1 << 7;
 
+    /// <summary>The size of the buffer for the bytes of strings, long enough for most of them.</summary>
+    private const int BufferSize = 2048;
+
+    /// <summary>The number of bytes that a length can take.</summary>
+    private const int MaxBytesOfLength = 5;
+
+    /// <summary>The number of bytes that a character can take.</summary>
+    private const int MaxBytesOfChar = 3;
+
+    /// <summary>The buffer for the bytes of a string that is read or written, null while it is in
+    /// use.</summary>
+    [ThreadStatic]
+    private static byte[]? s_buffer;
+
     private char[] _value; // character value of the string value, not necessarily completely filled
 
     private int _len; // length of the string value
@@ -374,11 +388,7 @@ public class StringValue
         ReadChars(input, _value.AsSpan(0, len));
     }
 
-    public void Write(IDataOutputView output)
-    {
-        WriteVarInt(_len, output);
-        WriteChars(AsSpan(), output);
-    }
+    public void Write(IDataOutputView output) => Write(_len, AsSpan(), output);
 
     // --------------------------------------------------------------------------------------------
 
@@ -505,8 +515,7 @@ public class StringValue
         if (cs != null)
         {
             // the length we write is offset by one, because a length of zero indicates a null value
-            WriteVarInt(cs.Length + 1, output);
-            WriteChars(cs, output);
+            Write(cs.Length + 1, cs, output);
         }
         else
         {
@@ -543,30 +552,89 @@ public class StringValue
         return value;
     }
 
+    /// <summary>Reads the characters in blocks. PORT NOTE: Java reads each byte on its own, which its
+    /// compiler can optimize better than that of .NET.</summary>
     private static void ReadChars(IDataInputView input, Span<char> target)
     {
-        for (int i = 0; i < target.Length; i++)
+        byte[] buffer = TakeBuffer();
+        int value = 0;
+        int shift = 0;
+        while (!target.IsEmpty)
         {
-            target[i] = (char)ReadVarInt(input);
+            // each missing character has at least one more byte, also if some of its bytes are already read
+            int count = Math.Min(target.Length, buffer.Length);
+            input.ReadFully(buffer, 0, count);
+            ReadOnlySpan<byte> bytes = buffer.AsSpan(0, count);
+            if (shift == 0)
+            {
+                Ascii.ToUtf16(bytes, target, out int asciiCount);
+                bytes = bytes[asciiCount..];
+                target = target[asciiCount..];
+            }
+
+            foreach (byte b in bytes)
+            {
+                value |= (b & 0x7f) << shift;
+                if (b >= HighBit)
+                {
+                    shift += 7;
+                }
+                else
+                {
+                    target[0] = (char)value;
+                    target = target[1..];
+                    value = 0;
+                    shift = 0;
+                }
+            }
         }
+
+        s_buffer = buffer;
     }
 
-    private static void WriteVarInt(int value, IDataOutputView output)
+    /// <summary>Writes the length and the characters in blocks.</summary>
+    private static void Write(int length, ReadOnlySpan<char> chars, IDataOutputView output)
+    {
+        byte[] buffer = TakeBuffer();
+        int position = PutVarInt(length, buffer, 0);
+        do
+        {
+            int count = Math.Min(chars.Length, (buffer.Length - MaxBytesOfLength) / MaxBytesOfChar);
+            ReadOnlySpan<char> block = chars[..count];
+            chars = chars[count..];
+            Ascii.FromUtf16(block, buffer.AsSpan(position), out int asciiCount);
+            position += asciiCount;
+            foreach (char c in block[asciiCount..])
+            {
+                position = PutVarInt(c, buffer, position);
+            }
+
+            output.Write(buffer, 0, position);
+            position = 0;
+        }
+        while (!chars.IsEmpty);
+
+        s_buffer = buffer;
+    }
+
+    private static byte[] TakeBuffer()
+    {
+        byte[] buffer = s_buffer ?? new byte[BufferSize];
+        s_buffer = null;
+        return buffer;
+    }
+
+    /// <summary>Encodes a number.</summary>
+    /// <returns>The position after it.</returns>
+    private static int PutVarInt(int value, byte[] target, int position)
     {
         while (value >= HighBit)
         {
-            output.Write(value | HighBit);
+            target[position++] = (byte)(value | HighBit);
             value >>>= 7;
         }
-        output.Write(value);
-    }
-
-    private static void WriteChars(ReadOnlySpan<char> chars, IDataOutputView output)
-    {
-        foreach (char c in chars)
-        {
-            WriteVarInt(c, output);
-        }
+        target[position++] = (byte)value;
+        return position;
     }
 
     private static int CopyVarInt(IDataInputView input, IDataOutputView output)

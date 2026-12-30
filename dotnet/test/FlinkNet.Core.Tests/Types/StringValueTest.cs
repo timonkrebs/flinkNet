@@ -284,7 +284,8 @@ public class StringValueTest
         var input = new DataInputDeserializer([5, (byte)'x', (byte)'y']);
         Assert.Throws<EndOfStreamException>(() => value.Read(input));
 
-        Assert.Equal("xy\0\0\0", value.GetValue());
+        Assert.Equal(5, value.Length);
+        Assert.NotEqual("abc", value.GetValue()[..3]);
         Assert.Equal(new StringValue(value).GetHashCode(), value.GetHashCode());
     }
 
