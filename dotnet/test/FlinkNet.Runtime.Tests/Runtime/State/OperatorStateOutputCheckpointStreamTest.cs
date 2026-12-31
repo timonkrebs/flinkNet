@@ -16,8 +16,12 @@
  * limitations under the License.
  */
 
+using FlinkNet.Core.Fs.Local;
 using FlinkNet.Core.Memory;
 using FlinkNet.Runtime.State;
+using FlinkNet.Runtime.State.Filesystem;
+using FlinkNet.Tests.TestUtils;
+using FlinkNet.Util;
 using Xunit;
 
 namespace FlinkNet.Tests.Runtime.State;
@@ -101,6 +105,42 @@ public class OperatorStateOutputCheckpointStreamTest
             handle.StateNameToPartitionOffsets[DefaultOperatorStateBackend.DefaultOperatorStateName];
         Assert.Equal([initialPosition], metaInfo.Offsets);
     }
+
+    /// <summary>Not in Java: a closed file can't tell how much has been written.</summary>
+    [Fact]
+    public void DataWithoutPartitionsInAFile()
+    {
+        using var temp = new TemporaryFolder();
+        OperatorStateCheckpointOutputStream stream = CreateFileStream(temp);
+        new DataOutputViewStreamWrapper(stream).WriteInt(42);
+
+        IOperatorStateHandle handle = stream.CloseAndGetHandle()!;
+
+        VerifyRead(handle, [42]);
+    }
+
+    /// <summary>Not in Java: data can be written until the last lease has been returned.</summary>
+    [Fact]
+    public void DataWithoutPartitionsWrittenWithALease()
+    {
+        using var temp = new TemporaryFolder();
+        OperatorStateCheckpointOutputStream stream = CreateFileStream(temp);
+        ResourceGuard.Lease lease = stream.AcquireLease();
+        IOperatorStateHandle? handle = null;
+
+        TestThread thread = TestThread.Start(() => handle = stream.CloseAndGetHandle());
+        thread.WaitUntilWaiting();
+        new DataOutputViewStreamWrapper(stream).WriteInt(42);
+        lease.Dispose();
+        thread.Sync();
+
+        VerifyRead(handle!, [42]);
+    }
+
+    /// <summary>Creates a stream that writes everything into a file.</summary>
+    private static OperatorStateCheckpointOutputStream CreateFileStream(TemporaryFolder temp) =>
+        new(new FsCheckpointStreamFactory.FsCheckpointStateOutputStream(
+            temp.NewPath(), LocalFileSystem.SharedInstance, 0, 0, allowRelativePaths: false));
 
     private static void VerifyRead(IOperatorStateHandle fullHandle, int[] expected)
     {

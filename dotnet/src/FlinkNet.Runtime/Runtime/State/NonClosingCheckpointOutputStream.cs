@@ -97,13 +97,21 @@ public abstract class NonClosingCheckpointOutputStream<T> : Stream
     /// underlying stream and returns a state handle.</summary>
     internal abstract T? CloseAndGetHandle();
 
+    /// <summary>Waits until all leases are released, closes the underlying stream and returns its state
+    /// handle.</summary>
+    private protected IStreamStateHandle? CloseAndGetHandleAfterLeasesReleased()
+    {
+        WaitForLeases();
+        return Delegate.CloseAndGetHandle();
+    }
+
     /// <summary>
-    /// Waits until all leases are released, closes the underlying stream and returns its state handle.
+    /// Waits until all leases are released. After that, the user code can't write any longer.
     ///
     /// <para>PORT NOTE: if the thread is interrupted while it waits, Java closes the stream as if it was
     /// complete, so that nobody deletes what has been written.</para>
     /// </summary>
-    private protected IStreamStateHandle? CloseAndGetHandleAfterLeasesReleased()
+    private protected void WaitForLeases()
     {
         try
         {
@@ -115,6 +123,5 @@ public abstract class NonClosingCheckpointOutputStream<T> : Stream
             Thread.CurrentThread.Interrupt();
             throw new IOException("Interrupted while awaiting handle.", e);
         }
-        return Delegate.CloseAndGetHandle();
     }
 }

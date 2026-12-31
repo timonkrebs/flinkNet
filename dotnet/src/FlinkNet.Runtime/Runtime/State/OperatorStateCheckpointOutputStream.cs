@@ -42,19 +42,21 @@ public sealed class OperatorStateCheckpointOutputStream
     ///
     /// <para>PORT NOTE: if the user code has not started any partition, everything it has written is one
     /// partition. In Java, this partition starts at the end of the data, so an operator that is restored
-    /// finds nothing in it.</para>
+    /// finds nothing in it. If the data is in a file, the snapshot even fails, since Java asks the closed
+    /// file for its position.</para>
     /// </summary>
     internal override IOperatorStateHandle? CloseAndGetHandle()
     {
-        IStreamStateHandle? streamStateHandle = CloseAndGetHandleAfterLeasesReleased();
-        if (streamStateHandle is null)
-        {
-            return null;
-        }
-
+        WaitForLeases();
         if (_partitionOffsets.Count == 0 && Delegate.GetPos() > _initialPosition)
         {
             _partitionOffsets.Add(_initialPosition);
+        }
+
+        IStreamStateHandle? streamStateHandle = Delegate.CloseAndGetHandle();
+        if (streamStateHandle is null)
+        {
+            return null;
         }
 
         var metaInfo =
