@@ -109,6 +109,7 @@ public class StreamRecordTest
         StreamRecord<string> newRecord = record.Replace("3.14", 123);
         Assert.True(newRecord.HasTimestamp);
         Assert.Equal(123L, newRecord.Timestamp);
+        Assert.Equal("3.14", newRecord.Value);
     }
 
     [Fact]

@@ -240,11 +240,33 @@ public sealed class StateInitializationContextImplTest : IDisposable
             Assert.Equal(0, _openedStreams[^1].Closed);
         }
 
+        // all partitions of a file are read from the same stream
+        int filesWithPartitions =
+            _writtenOperatorStates.Select(value => value / NumHandles).Distinct().Count();
+        Assert.Equal(filesWithPartitions, _openedStreams.Count);
+
         // the state is still there for a second iteration
         Assert.Equal(_writtenOperatorStates.Count, _initializationContext.RawOperatorStateInputs.Count());
 
         _closableRegistry.Dispose();
         Assert.All(_openedStreams, stream => Assert.Equal(1, stream.Closed));
+    }
+
+    /// <summary>Not in Java. An operator does not have to read a partition completely.</summary>
+    [Fact]
+    public void TestPartitionsThatAreNotRead()
+    {
+        var values = new List<int>();
+        int partitions = 0;
+        foreach (StatePartitionStreamProvider provider in _initializationContext.RawOperatorStateInputs)
+        {
+            if (partitions++ % 2 == 1)
+            {
+                values.Add(new DataInputViewStreamWrapper(provider.GetStream()).ReadInt());
+            }
+        }
+
+        Assert.Equal(_writtenOperatorStates.Where((_, index) => index % 2 == 1), values);
     }
 
     /// <summary>Not in Java, which closes the stream before one can read from it.</summary>

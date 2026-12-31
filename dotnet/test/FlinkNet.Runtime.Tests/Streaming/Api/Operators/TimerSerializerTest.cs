@@ -21,8 +21,10 @@ using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Api.Tuples;
+using FlinkNet.Runtime.State;
 using FlinkNet.Streaming.Api.Operators;
 using FlinkNet.Tests.Api.Common.TypeUtils;
+using Xunit;
 
 namespace FlinkNet.Tests.Streaming.Api.Operators;
 
@@ -53,4 +55,39 @@ public class TimerSerializerTest : SerializerTestBase<TimerHeapInternalTimer<lon
         new(long.MaxValue, long.MinValue, new Tuple2<long, long>(long.MaxValue, long.MinValue)),
         new(long.MinValue, long.MaxValue, new Tuple2<long, long>(long.MinValue, long.MaxValue)),
     ];
+
+    /// <summary>Not in Java: both only hold for a timer if they hold for its key and its
+    /// namespace.</summary>
+    [Fact]
+    public void TestLengthAndImmutability()
+    {
+        AssertSerializer(LongSerializer.Instance, VoidNamespaceSerializer.Instance, 2 * sizeof(long), true);
+        AssertSerializer(LongSerializer.Instance, StringSerializer.Instance, -1, true);
+        AssertSerializer(StringSerializer.Instance, LongSerializer.Instance, -1, true);
+        AssertSerializer(LongSerializer.Instance, NamespaceSerializer, 4 * sizeof(long), false);
+        AssertSerializer(NamespaceSerializer, LongSerializer.Instance, 4 * sizeof(long), false);
+
+        static void AssertSerializer<TKey, TNamespace>(
+            TypeSerializer<TKey> keySerializer,
+            TypeSerializer<TNamespace> namespaceSerializer,
+            int length,
+            bool isImmutable)
+        {
+            var serializer = new TimerSerializer<TKey, TNamespace>(keySerializer, namespaceSerializer);
+            Assert.Equal(length, serializer.Length);
+            Assert.Equal(isImmutable, serializer.IsImmutableType);
+        }
+    }
+
+    /// <summary>Not in Java.</summary>
+    [Fact]
+    public void TestCopiesOfMutableNamespaces()
+    {
+        var timer = new TimerHeapInternalTimer<long, Tuple2<long, long>>(1, 2, new(3, 4));
+
+        TimerHeapInternalTimer<long, Tuple2<long, long>> copy = CreateSerializer().Copy(timer);
+
+        Assert.Equal(timer, copy);
+        Assert.NotSame(timer.Namespace, copy.Namespace);
+    }
 }

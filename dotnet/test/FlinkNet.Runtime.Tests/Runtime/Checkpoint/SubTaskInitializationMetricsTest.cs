@@ -58,6 +58,8 @@ public class SubTaskInitializationMetricsTest
         builder.SetStatus(InitializationStatus.Completed).AddDurationMetric("A", 100);
 
         Assert.Equal(23, failed.DurationMetrics["A"]);
+        Assert.Equal((10, 10), (failed.StartTs, failed.EndTs));
+        Assert.Equal((10, 12), (builder.Build(12).StartTs, builder.Build(12).EndTs));
         Assert.Equal(InitializationStatus.Failed, failed.Status);
         Assert.Equal(InitializationStatus.Completed, builder.Build().Status);
         Assert.Equal(123, builder.Build().DurationMetrics["A"]);

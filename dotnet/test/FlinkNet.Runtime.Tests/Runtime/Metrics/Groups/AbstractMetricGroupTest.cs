@@ -107,6 +107,10 @@ public class AbstractMetricGroupTest
         // the other reporter has its own scope
         Assert.Equal("A!X!C!D!1", group.GetMetricIdentifier("1", FilterB, 1, '!'));
         Assert.Equal("A!X!C!D!1", group.GetMetricIdentifier("1", FilterC, 1, '!'));
+
+        // not in Java: nothing is cached without a reporter
+        Assert.Equal("A!X!C!D!1", group.GetMetricIdentifier("1", FilterB, 2, '!'));
+        Assert.Equal("A!B!X!D!1", group.GetMetricIdentifier("1", FilterC, 2, '!'));
     }
 
     [Fact]

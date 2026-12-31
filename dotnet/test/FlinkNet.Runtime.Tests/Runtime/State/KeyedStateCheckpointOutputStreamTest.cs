@@ -55,6 +55,25 @@ public class KeyedStateCheckpointOutputStreamTest
         Assert.False(innerStream.IsClosedByTest);
     }
 
+    /// <summary>Not in Java: the other members of a stream in .NET.</summary>
+    [Fact]
+    public void TestStreamCanOnlyBeWritten()
+    {
+        var innerStream = new RecordingStreamFactory.RecordingStream(CheckpointedStateScope.Exclusive);
+        using var stream = new KeyedStateCheckpointOutputStream(innerStream, new KeyGroupRange(0, 0));
+
+        Assert.Equal((false, false, true), (stream.CanRead, stream.CanSeek, stream.CanWrite));
+        Assert.Throws<NotSupportedException>(() => stream.Length);
+        Assert.Throws<NotSupportedException>(() => stream.Position);
+        Assert.Throws<NotSupportedException>(() => stream.Position = 0);
+        Assert.Throws<NotSupportedException>(() => stream.Read(new byte[1], 0, 1));
+        Assert.Throws<NotSupportedException>(() => stream.Seek(0, SeekOrigin.Begin));
+        Assert.Throws<NotSupportedException>(() => stream.SetLength(0));
+
+        stream.Flush();
+        Assert.Equal(1, innerStream.NumFlushes);
+    }
+
     [Fact]
     public void TestEmptyKeyedStream()
     {

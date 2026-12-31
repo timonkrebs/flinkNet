@@ -592,6 +592,30 @@ public class InternalTimerServiceImplTest
         AssertFired(restored.Triggerable.EventTimeTimers, (keys[0], "hello"), (keys[1], "ciao"));
     }
 
+    /// <summary>Not in Java.</summary>
+    [Fact]
+    public void OnlyTimersOfTheKeyGroupsOfTheServiceCanBeRestored()
+    {
+        var fixture = new Fixture(0, 5, 6);
+        Dictionary<int, byte[]> snapshot = Snapshot(fixture.TimerService, fixture.KeyGroupRange);
+
+        var exception = Assert.Throws<ArgumentException>(() => new Fixture(0, 2, 6, snapshot));
+
+        Assert.Equal("Key Group 3 does not belong to the local range.", exception.Message);
+    }
+
+    /// <summary>Not in Java.</summary>
+    [Fact]
+    public void TestInitializeWatermark()
+    {
+        InternalTimerServiceImpl<int, string> timerService = new Fixture(0, 5, 6).TimerService;
+        Assert.Equal(long.MinValue, timerService.CurrentWatermark());
+
+        timerService.InitializeWatermark(5);
+
+        Assert.Equal(5, timerService.CurrentWatermark());
+    }
+
     // ------------------------------------------------------------------------
 
     private static void AssertFired(

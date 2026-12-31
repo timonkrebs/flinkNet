@@ -49,11 +49,18 @@ public sealed class TestMailbox : IMailboxExecutor
     /// <summary>Executes all mails, including those that are added in the meantime.</summary>
     public void RunAll()
     {
-        while (_mails.First is { } first)
+        while (HasMail)
         {
-            _mails.RemoveFirst();
-            first.Value.Command();
+            RunNext();
         }
+    }
+
+    /// <summary>Executes the next mail, also if it can be deferred.</summary>
+    public void RunNext()
+    {
+        Mail mail = _mails.First!.Value;
+        _mails.RemoveFirst();
+        mail.Command();
     }
 
     public void Yield()

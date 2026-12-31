@@ -140,6 +140,7 @@ public class TaskStateSnapshotTest
         Assert.False(snapshot.Equals(other));
         other.PutSubtaskStateByOperatorID(operatorID1, state2);
         Assert.False(snapshot.Equals(other));
+        Assert.NotEqual(snapshot.GetHashCode(), other.GetHashCode());
         other.PutSubtaskStateByOperatorID(operatorID1, state1);
         Assert.Equal(snapshot, other);
         Assert.Equal(snapshot.GetHashCode(), other.GetHashCode());

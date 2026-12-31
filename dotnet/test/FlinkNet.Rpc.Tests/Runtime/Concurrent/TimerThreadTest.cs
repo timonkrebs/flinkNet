@@ -142,6 +142,7 @@ public sealed class TimerThreadTest : IDisposable
 
         Assert.Empty(_log);
         Assert.False(entry.IsClosed);
+        Assert.Equal(0, _timer.Count);
     }
 
     [Fact]
@@ -177,6 +178,7 @@ public sealed class TimerThreadTest : IDisposable
         }
         Assert.InRange(removed.Count(reference => reference.IsAlive), 0, 150);
         Assert.Equal(Enumerable.Range(0, 300), _log);
+        Assert.Equal(0, _timer.Count);
 
         List<WeakReference> AddAndRemove() =>
             Enumerable.Range(0, 1000).Select(
@@ -338,8 +340,8 @@ public sealed class TimerThreadTest : IDisposable
         await _timer.Completion.OrTimeout();
     }
 
-    /// <summary>An entry that does not wait for anything any more does not notice the interruption. The thread
-    /// must end nevertheless.</summary>
+    /// <summary>An entry that does not wait for anything any more does not notice the interruption. The
+    /// thread must end nevertheless.</summary>
     [Fact]
     public async Task ALateInterruptionDoesNotKeepTheThreadFromEnding()
     {

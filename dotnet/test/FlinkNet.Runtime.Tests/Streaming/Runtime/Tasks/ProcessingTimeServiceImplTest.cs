@@ -93,6 +93,47 @@ public sealed class ProcessingTimeServiceImplTest : IDisposable
         await quiesceCompletedFuture.OrTimeout();
     }
 
+    /// <summary>Not in Java: timers that ran before don't matter, all running timers do.</summary>
+    [Fact]
+    public async Task TestQuiesceWaitsForAllRunningTimers()
+    {
+        var timers = new TestProcessingTimeService();
+        IProcessingTimeService service = new ProcessingTimeServiceImpl(timers, callback => callback);
+        service.RegisterTimer(1, _ => { });
+        timers.SetCurrentTime(1);
+
+        // two timers that run at the same time
+        using var firstLatch = new ManualResetEventSlim();
+        using var secondLatch = new ManualResetEventSlim();
+        Task firstTimer = await StartTimer(2, firstLatch);
+        Task secondTimer = await StartTimer(3, secondLatch);
+        Task quiesceCompletedFuture = service.Quiesce();
+        Assert.False(quiesceCompletedFuture.IsCompleted);
+
+        firstLatch.Set();
+        await firstTimer.OrTimeout();
+        Assert.False(quiesceCompletedFuture.IsCompleted);
+
+        secondLatch.Set();
+        await secondTimer.OrTimeout();
+        await quiesceCompletedFuture.OrTimeout();
+
+        async Task<Task> StartTimer(long time, ManualResetEventSlim latch)
+        {
+            var isRunning = new TaskCompletionSource();
+            service.RegisterTimer(
+                time,
+                _ =>
+                {
+                    isRunning.SetResult();
+                    latch.WaitOrTimeout();
+                });
+            Task timer = Task.Run(() => timers.SetCurrentTime(time));
+            await isRunning.Task.OrTimeout();
+            return timer;
+        }
+    }
+
     [Fact]
     public void TestQuiesceWhenNoRunningTimers() =>
         Assert.True(_processingTimeService.Quiesce().IsCompletedSuccessfully);

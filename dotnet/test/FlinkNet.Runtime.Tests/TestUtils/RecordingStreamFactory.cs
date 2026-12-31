@@ -46,6 +46,16 @@ internal sealed class RecordingStreamFactory : ICheckpointStreamFactory
         /// then.</summary>
         public bool IsDiscarded { get; private set; }
 
+        public int NumFlushes { get; private set; }
+
+        public Exception? FailureWhileClosing { get; set; }
+
+        public override void Flush()
+        {
+            NumFlushes++;
+            base.Flush();
+        }
+
         public override IStreamStateHandle? CloseAndGetHandle()
         {
             IsCompleted = true;
@@ -56,6 +66,10 @@ internal sealed class RecordingStreamFactory : ICheckpointStreamFactory
         {
             IsDiscarded = !IsCompleted;
             base.Dispose(disposing);
+            if (FailureWhileClosing is not null)
+            {
+                throw FailureWhileClosing;
+            }
         }
     }
 }

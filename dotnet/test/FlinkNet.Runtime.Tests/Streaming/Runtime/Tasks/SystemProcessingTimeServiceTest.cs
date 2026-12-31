@@ -87,15 +87,19 @@ public sealed class SystemProcessingTimeServiceTest : IDisposable
         const long executionDelay = 10L;
         var timestamps = new List<long>();
         var executionTimes = new List<long>();
+        var pauses = new List<TimeSpan>();
+        long lastEnd = 0;
         var done = new TaskCompletionSource();
 
         long before = _timer.GetCurrentProcessingTime();
         _timer.ScheduleWithFixedDelay(
             timestamp =>
             {
+                pauses.Add(Stopwatch.GetElapsedTime(lastEnd));
                 timestamps.Add(timestamp);
                 Thread.Sleep((int)executionDelay);
                 executionTimes.Add(_timer.GetCurrentProcessingTime());
+                lastEnd = Stopwatch.GetTimestamp();
                 if (timestamps.Count == 3)
                 {
                     done.SetResult();
@@ -112,6 +116,7 @@ public sealed class SystemProcessingTimeServiceTest : IDisposable
         for (int i = 1; i < timestamps.Count; i++)
         {
             Assert.InRange(timestamps[i], executionTimes[i - 1] + period, long.MaxValue);
+            Assert.InRange(pauses[i], TimeSpan.FromMilliseconds(period), TimeSpan.MaxValue);
         }
         Assert.False(_error.Task.IsCompleted);
     }
@@ -290,6 +295,9 @@ public sealed class SystemProcessingTimeServiceTest : IDisposable
         blockUntilTriggered.Set();
         Assert.True(_service.ShutdownServiceUninterruptible(60_000));
         Assert.True(timerFinished.IsCompleted);
+
+        // nobody has interrupted this thread
+        Thread.Sleep(0);
     }
 
     /// <summary>Not in Java: a timer fires one millisecond after its timestamp, because records with this

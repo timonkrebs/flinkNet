@@ -97,6 +97,39 @@ public class InternalOperatorGroupTest
         Assert.NotNull(operatorGroup.IOMetricGroup.NumRecordsOutCounter);
     }
 
+    /// <summary>Not in Java: the metrics that a reporter gets.</summary>
+    [Fact]
+    public void TestRegisteredMetrics()
+    {
+        var names = new List<string>();
+        InternalOperatorMetricGroup operatorGroup = CreateGroup(
+            new TestingMetricRegistry
+            {
+                RegisterConsumer = (_, name, group) =>
+                {
+                    if (group is InternalOperatorMetricGroup)
+                    {
+                        names.Add(name);
+                    }
+                },
+            },
+            NoVariables);
+
+        Assert.Equal(
+            [
+                "numBytesIn",
+                "numBytesInPerSecond",
+                "numBytesOut",
+                "numBytesOutPerSecond",
+                "numRecordsIn",
+                "numRecordsInPerSecond",
+                "numRecordsOut",
+                "numRecordsOutPerSecond",
+            ],
+            names.Order(StringComparer.Ordinal));
+        Assert.NotNull(operatorGroup);
+    }
+
     /// <summary>Not in Java: the task can take over the counters of its first and last operator.</summary>
     [Fact]
     public void TestReuseMetricsForTask()

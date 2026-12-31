@@ -62,6 +62,28 @@ public class MailboxWatermarkProcessorTest
             [new Watermark(1), new Watermark(2), new Watermark(3), new Watermark(5)], output.Watermarks);
     }
 
+    /// <summary>Not in Java: if the rest is interrupted again, it is scheduled once more.</summary>
+    [Fact]
+    public void TestSecondInterruption()
+    {
+        var output = new WatermarkOutput();
+        var mailbox = new TestMailbox();
+        var watermarkProcessor =
+            new MailboxWatermarkProcessor(output, mailbox, new NoOpInternalTimeServiceManager());
+        mailbox.Execute(IMailOptions.Options(), () => { }, "first mail");
+        watermarkProcessor.EmitWatermarkInsideMailbox(new Watermark(1));
+        mailbox.Execute(IMailOptions.Options(), () => { }, "second mail");
+
+        // the rest runs before the second mail, which interrupts it
+        Assert.True(mailbox.TryYield());
+        mailbox.RunNext();
+        Assert.Equal(["second mail", "EmitWatermarkInsideMailbox"], mailbox.Descriptions);
+        Assert.Empty(output.Watermarks);
+
+        mailbox.RunAll();
+        Assert.Equal([new Watermark(1)], output.Watermarks);
+    }
+
     /// <summary>Not in Java: a watermark that is late, for example because the inputs of an operator are
     /// combined again after a mail, doesn't move the time back.</summary>
     [Fact]

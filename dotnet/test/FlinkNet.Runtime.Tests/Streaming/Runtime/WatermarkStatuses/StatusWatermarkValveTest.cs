@@ -441,6 +441,87 @@ public class StatusWatermarkValveTest
         Assert.Null(valveOutput.PopLastSeenOutput());
     }
 
+    /// <summary>Not in Java: a channel that becomes active again counts at once if its watermark is not
+    /// behind that of the output.</summary>
+    [Theory]
+    [InlineData(20)]
+    [InlineData(10)]
+    public void TestActiveChannelIsAlignedAtOnce(long watermark)
+    {
+        var valveOutput = new StatusWatermarkOutput();
+        var valve = new StatusWatermarkValve(2);
+        valve.InputWatermark(new Watermark(10), 0, valveOutput);
+        valve.InputWatermark(new Watermark(watermark), 1, valveOutput);
+        Assert.Equal(new Watermark(10), valveOutput.PopLastSeenOutput());
+
+        valve.InputWatermarkStatus(WatermarkStatus.Idle, 1, valveOutput);
+        valve.InputWatermarkStatus(WatermarkStatus.Active, 1, valveOutput);
+        valve.InputWatermark(new Watermark(30), 0, valveOutput);
+
+        Assert.Equal(watermark > 10 ? new Watermark(watermark) : null, valveOutput.PopLastSeenOutput());
+        Assert.Null(valveOutput.PopLastSeenOutput());
+        valve.InputWatermark(new Watermark(25), 1, valveOutput);
+        Assert.Equal(new Watermark(25), valveOutput.PopLastSeenOutput());
+    }
+
+    /// <summary>Not in Java: a watermark of an idle channel is ignored, also while another channel is
+    /// active.</summary>
+    [Fact]
+    public void TestWatermarkOfIdleChannelIsIgnored()
+    {
+        var valveOutput = new StatusWatermarkOutput();
+        var valve = new StatusWatermarkValve(2);
+        valve.InputWatermark(new Watermark(10), 0, valveOutput);
+        valve.InputWatermarkStatus(WatermarkStatus.Idle, 1, valveOutput);
+        Assert.Equal(new Watermark(10), valveOutput.PopLastSeenOutput());
+
+        valve.InputWatermark(new Watermark(20), 1, valveOutput);
+        valve.InputWatermark(new Watermark(30), 0, valveOutput);
+
+        Assert.Equal(new Watermark(30), valveOutput.PopLastSeenOutput());
+        Assert.Null(valveOutput.PopLastSeenOutput());
+    }
+
+    /// <summary>Not in Java: a channel whose watermark goes back doesn't hold back the others.</summary>
+    [Fact]
+    public void TestDecreasingWatermarkOfOneChannelIsIgnored()
+    {
+        var valveOutput = new StatusWatermarkOutput();
+        var valve = new StatusWatermarkValve(2);
+        valve.InputWatermark(new Watermark(30), 0, valveOutput);
+        valve.InputWatermark(new Watermark(10), 1, valveOutput);
+        Assert.Equal(new Watermark(10), valveOutput.PopLastSeenOutput());
+
+        valve.InputWatermark(new Watermark(5), 0, valveOutput);
+        valve.InputWatermark(new Watermark(20), 1, valveOutput);
+
+        Assert.Equal(new Watermark(20), valveOutput.PopLastSeenOutput());
+        Assert.Null(valveOutput.PopLastSeenOutput());
+    }
+
+    /// <summary>Not in Java: when the last active channel is behind the output and becomes idle, higher
+    /// watermarks of the others are not flushed.</summary>
+    [Fact]
+    public void TestUnalignedLastChannelBecomesIdle()
+    {
+        var valveOutput = new StatusWatermarkOutput();
+        var valve = new StatusWatermarkValve(3);
+        valve.InputWatermarkStatus(WatermarkStatus.Idle, 1, valveOutput);
+        valve.InputWatermark(new Watermark(10), 0, valveOutput);
+        valve.InputWatermark(new Watermark(20), 2, valveOutput);
+        Assert.Equal(new Watermark(10), valveOutput.PopLastSeenOutput());
+
+        // channel 1 is unaligned, since it has no watermark yet
+        valve.InputWatermarkStatus(WatermarkStatus.Idle, 2, valveOutput);
+        valve.InputWatermarkStatus(WatermarkStatus.Active, 1, valveOutput);
+        valve.InputWatermarkStatus(WatermarkStatus.Idle, 0, valveOutput);
+        Assert.Null(valveOutput.PopLastSeenOutput());
+
+        valve.InputWatermarkStatus(WatermarkStatus.Idle, 1, valveOutput);
+        Assert.Equal(WatermarkStatus.Idle, valveOutput.PopLastSeenOutput());
+        Assert.Null(valveOutput.PopLastSeenOutput());
+    }
+
     /// <summary>Not in Java: a channel with several subpartitions, as in batch jobs.</summary>
     [Fact]
     public void TestSharedChannel()

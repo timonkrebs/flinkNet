@@ -146,6 +146,21 @@ public class MetricGroupTest
         Assert.True(((AbstractMetricGroup)_root.AddGroup("test subgroup")).IsClosed);
     }
 
+    /// <summary>Not in Java.</summary>
+    [Fact]
+    public void ClosingAGroupClosesItsSubgroups()
+    {
+        var unregistered = new List<string>();
+        _registry.UnregisterConsumer = (_, name, group) => unregistered.Add(group.GetMetricIdentifier(name));
+        IMetricGroup subGroup = _root.AddGroup("a").AddGroup("b");
+        subGroup.Counter("counter");
+
+        _root.Close();
+
+        Assert.True(((AbstractMetricGroup)subGroup).IsClosed);
+        Assert.Equal(["root.a.b.counter"], unregistered);
+    }
+
     [Fact]
     public void AddClosedGroupReturnsNewGroupInstance()
     {

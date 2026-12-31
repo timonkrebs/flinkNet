@@ -20,6 +20,7 @@ using FlinkNet.Api.Common.State;
 using FlinkNet.Api.Connector.Source;
 using FlinkNet.Core.Io;
 using FlinkNet.Metrics.Groups;
+using FlinkNet.Tests.Api.Common.Functions;
 using Xunit;
 
 namespace FlinkNet.Tests.Api.Connector.Source;
@@ -52,6 +53,10 @@ public class SourceInterfacesTest
         Assert.Throws<NotSupportedException>(() => context.EmitWatermark(null!));
         var e = Assert.Throws<InvalidOperationException>(() => context.RuntimeContext);
         Assert.Equal("The runtime context has not been initialized.", e.Message);
+
+        var runtimeContext = new TestRuntimeContext();
+        context.RuntimeContext = runtimeContext;
+        Assert.Same(runtimeContext, context.RuntimeContext);
     }
 
     [Fact]

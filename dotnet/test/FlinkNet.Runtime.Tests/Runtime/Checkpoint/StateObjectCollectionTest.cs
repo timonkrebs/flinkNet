@@ -116,6 +116,7 @@ public class StateObjectCollectionTest
 
         Assert.True(Create(One, Two).Equals(Create(Two, One)));
         Assert.Equal(Create(One, Two).GetHashCode(), Create(Two, One).GetHashCode());
+        Assert.NotEqual(Create(One, Two).GetHashCode(), Create(One, One).GetHashCode());
         Assert.True(Create(One, Two, One).Equals(Create(One, One, Two)));
 
         Assert.False(Create(One, Two).Equals(Create(One)));

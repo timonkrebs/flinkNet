@@ -33,6 +33,9 @@ public class ResourceGuardTest
         resourceGuard.Dispose();
         Assert.True(resourceGuard.IsClosed);
         Assert.Throws<IOException>(resourceGuard.AcquireResource);
+
+        // not in Java: nobody has interrupted this thread
+        Thread.Sleep(0);
     }
 
     [Fact]

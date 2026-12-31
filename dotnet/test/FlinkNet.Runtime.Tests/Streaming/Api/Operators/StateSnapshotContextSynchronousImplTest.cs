@@ -171,6 +171,39 @@ public class StateSnapshotContextSynchronousImplTest
         _snapshotContext.CloseExceptionally();
     }
 
+    /// <summary>Not in Java. The registry only lets one of them close a stream.</summary>
+    [Fact]
+    public async Task TestStreamThatIsNoLongerRegistered()
+    {
+        CreateStreams();
+        IRunnableFuture<SnapshotResult<IKeyedStateHandle>> future =
+            _snapshotContext.GetKeyedStateStreamFuture();
+        Assert.True(_closableRegistry.UnregisterCloseable(_streamFactory.Streams[0]));
+
+        future.Run();
+
+        var exception = await Assert.ThrowsAsync<IOException>(() => future.Task);
+        Assert.Equal(
+            "Stream delegate appears to be closed, because it is no longer registered.", exception.Message);
+        Assert.False(_streamFactory.Streams[0].IsCompleted);
+    }
+
+    /// <summary>Not in Java. The other stream is closed anyway.</summary>
+    [Fact]
+    public void TestFailureWhileClosing()
+    {
+        CreateStreams();
+        var failure = new IOException("expected");
+        _streamFactory.Streams[0].FailureWhileClosing = failure;
+
+        var exception = Assert.Throws<IOException>(_snapshotContext.CloseExceptionally);
+
+        Assert.Equal("Could not close the raw keyed state checkpoint output stream.", exception.Message);
+        Assert.Same(failure, exception.InnerException);
+        Assert.True(_streamFactory.Streams[1].IsDiscarded);
+        Assert.Equal(0, _closableRegistry.NumberOfRegisteredCloseables);
+    }
+
     /// <summary>Not in Java.</summary>
     [Fact]
     public void TestOperatorWithoutKeys()

@@ -18,6 +18,7 @@
 
 using FlinkNet.Api.Common;
 using FlinkNet.Configuration;
+using FlinkNet.Runtime.ExecutionGraphs;
 using FlinkNet.Runtime.Metrics;
 using FlinkNet.Runtime.Metrics.Dump;
 using FlinkNet.Runtime.Metrics.Groups;
@@ -76,6 +77,26 @@ public class TaskManagerJobGroupTest
             CreateGroup(new TestingMetricRegistry()).CreateQueryServiceMetricInfo(new DummyCharacterFilter());
         Assert.Empty(info.Scope);
         Assert.Equal(_jobId.ToString(), info.JobID);
+    }
+
+    /// <summary>Not in Java: a task that has ended can be added again.</summary>
+    [Fact]
+    public void TestTasksOfTheJob()
+    {
+        TaskManagerJobMetricGroup group = CreateGroup(new TestingMetricRegistry());
+        ExecutionAttemptID executionId = ExecutionAttemptID.RandomId();
+        TaskMetricGroup ended = group.AddTask(executionId, "task")!;
+        Assert.Same(ended, group.AddTask(executionId, "task"));
+
+        ended.Close();
+        TaskMetricGroup again = group.AddTask(executionId, "task")!;
+        TaskMetricGroup other = group.AddTask(ExecutionAttemptID.RandomId(), "other task")!;
+        Assert.NotSame(ended, again);
+
+        group.Close();
+        Assert.True(again.IsClosed);
+        Assert.True(other.IsClosed);
+        Assert.Null(group.AddTask(executionId, "task"));
     }
 
     private TaskManagerJobMetricGroup CreateGroup(IMetricRegistry registry) =>
