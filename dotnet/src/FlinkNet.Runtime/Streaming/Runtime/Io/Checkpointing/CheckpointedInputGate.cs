@@ -67,7 +67,7 @@ public class CheckpointedInputGate : IPullingAsyncDataInput<BufferOrEvent>, IDis
     /// Eagerly pulls and processes all priority events. Must be called from task thread.
     ///
     /// <para>Basic assumption is that no priority event needs to be handled by the
-    /// <c>StreamTaskNetworkInput</c>.</para>
+    /// <see cref="StreamTaskNetworkInput{T}"/>.</para>
     /// </summary>
     private void ProcessPriorityEvents()
     {

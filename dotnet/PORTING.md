@@ -854,6 +854,10 @@ has a native C# equivalent:
      records (unaligned), or switches from the first to the second if it takes
      too long. With `CheckpointingMode.AtLeastOnce`, the
      `CheckpointBarrierTracker` only counts the barriers.
+   - ✅ inputs of a task: a `StreamTaskNetworkInput<T>` reads the records of all
+     its channels and combines their watermarks. The
+     `StreamMultipleInputProcessor` reads several inputs in turn, or as the
+     operator selects them (`IInputSelectable`).
    - ⬜ still missing for operators: windows; the operators of sources and
      sinks, of asynchronous calls and of whole partitions; operators with more
      than two inputs (`AbstractStreamOperatorV2`), and sources that are chained
