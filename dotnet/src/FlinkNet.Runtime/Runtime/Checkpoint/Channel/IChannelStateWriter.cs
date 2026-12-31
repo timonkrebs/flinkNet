@@ -130,14 +130,7 @@ public interface IChannelStateWriter : IDisposable
             int startSeqNum,
             Task<IReadOnlyList<IBuffer>> data) =>
             FutureUtils.ThenRun(
-                data,
-                () =>
-                {
-                    if (data.Exception is null)
-                    {
-                        AddOutputData(checkpointId, info, startSeqNum, [.. data.Result]);
-                    }
-                });
+                data, () => AddOutputData(checkpointId, info, startSeqNum, [.. data.Result]));
 
         public void FinishInput(long checkpointId)
         {

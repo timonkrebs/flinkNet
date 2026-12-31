@@ -101,4 +101,46 @@ public class FutureUtilsTest
         Assert.True(result.IsCompletedSuccessfully);
         Assert.Equal(Environment.CurrentManagedThreadId, threadId);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestThenRunWithFailedFuture(bool isCancelled)
+    {
+        int runs = 0;
+        Task future = isCancelled
+            ? Task.FromCanceled(new CancellationToken(canceled: true))
+            : Task.FromException(new IOException("test"));
+
+        Task result = FutureUtils.ThenRun(future, () => runs++);
+
+        if (isCancelled)
+        {
+            await Assert.ThrowsAsync<TaskCanceledException>(() => result);
+        }
+        else
+        {
+            Assert.Equal("test", (await Assert.ThrowsAsync<IOException>(() => result)).Message);
+        }
+        Assert.Equal(0, runs);
+    }
+
+    [Fact]
+    public void TestWhenComplete()
+    {
+        var failure = new IOException("test");
+        var results = new List<Exception?>();
+
+        Task[] futures =
+        [
+            FutureUtils.WhenComplete(Task.CompletedTask, results.Add),
+            FutureUtils.WhenComplete(Task.FromException(failure), results.Add),
+            FutureUtils.WhenComplete(Task.FromCanceled(new CancellationToken(canceled: true)), results.Add),
+        ];
+
+        Assert.All(futures, future => Assert.True(future.IsCompletedSuccessfully));
+        Assert.Null(results[0]);
+        Assert.Same(failure, results[1]);
+        Assert.IsType<TaskCanceledException>(results[2]);
+    }
 }

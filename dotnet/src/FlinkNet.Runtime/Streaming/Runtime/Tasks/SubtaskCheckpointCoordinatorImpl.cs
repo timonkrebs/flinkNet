@@ -533,24 +533,21 @@ internal sealed class SubtaskCheckpointCoordinatorImpl : ISubtaskCheckpointCoord
             metrics.SyncDurationMillis);
     }
 
-    private void PrepareInflightDataSnapshot(long checkpointId)
-    {
-        Task inputSnapshot = _prepareInputSnapshot(ChannelStateWriter, checkpointId);
-        FutureUtils.ThenRun(
-            inputSnapshot,
-            () =>
+    private void PrepareInflightDataSnapshot(long checkpointId) =>
+        FutureUtils.WhenComplete(
+            _prepareInputSnapshot(ChannelStateWriter, checkpointId),
+            failure =>
             {
-                if (inputSnapshot.Exception?.InnerException is { } e)
-                {
-                    // the result is needed and cleaned up by the one who asks for it
-                    ChannelStateWriter.Abort(checkpointId, e, cleanup: false);
-                }
-                else
+                if (failure is null)
                 {
                     ChannelStateWriter.FinishInput(checkpointId);
                 }
+                else
+                {
+                    // the result is needed and cleaned up by the one who asks for it
+                    ChannelStateWriter.Abort(checkpointId, failure, cleanup: false);
+                }
             });
-    }
 
     private void FinishAndReportAsync(
         Dictionary<OperatorID, OperatorSnapshotFutures> snapshotFutures,
