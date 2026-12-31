@@ -28,9 +28,12 @@ using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Runtime.State;
 using FlinkNet.Runtime.State.Hashmap;
+using FlinkNet.Runtime.State.Memory;
 using FlinkNet.Streaming.Api.Operators;
+using FlinkNet.Streaming.Api.Watermarks;
 using FlinkNet.Tests.Streaming.Runtime.Tasks;
 using FlinkNet.Tests.TestUtils;
+using FlinkNet.Util;
 using Xunit;
 
 namespace FlinkNet.Tests.Streaming.Api.Operators;
@@ -53,7 +56,9 @@ public sealed class StreamOperatorStateHandlerTest : IDisposable
     public void Dispose() => _closeableRegistry.Dispose();
 
     private IStreamOperatorStateContext CreateContext(
-        TypeSerializer? keySerializer, OperatorSubtaskState? restoredState = null)
+        TypeSerializer? keySerializer,
+        OperatorSubtaskState? restoredState = null,
+        IStateBackend? stateBackend = null)
     {
         JobManagerTaskRestore? restore = restoredState is null
             ? null
@@ -63,7 +68,7 @@ public sealed class StreamOperatorStateHandlerTest : IDisposable
                     new Dictionary<OperatorID, OperatorSubtaskState> { [OperatorID] = restoredState }));
         return new StreamTaskStateInitializerImpl(
                 new TestEnvironment { TaskStateManager = new TestTaskStateManager(restore) },
-                new HashMapStateBackend())
+                stateBackend ?? new HashMapStateBackend())
             .StreamOperatorStateContext(
                 OperatorID,
                 "whatever",
@@ -220,6 +225,9 @@ public sealed class StreamOperatorStateHandlerTest : IDisposable
         Assert.All(_streamFactory.Streams, stream => Assert.True(stream.IsCompleted));
         Assert.Equal(4, _streamFactory.Streams.Count);
         Assert.Equal(0, _closeableRegistry.NumberOfRegisteredCloseables);
+        Assert.Equal(
+            savepointFormat == SavepointFormatType.Canonical,
+            Assert.Single(savedState.ManagedKeyedState) is KeyGroupsSavepointStateHandle);
 
         using StreamOperatorStateHandler restored =
             CreateHandler(CreateContext(IntSerializer.Instance, savedState));
@@ -250,21 +258,86 @@ public sealed class StreamOperatorStateHandlerTest : IDisposable
         Assert.Equal(1, calls);
     }
 
+    /// <summary>Not in Java. An operator that has to write its timers itself can't write other keyed
+    /// state.</summary>
+    [Theory]
+    [InlineData(true, true, "raw keyed state to write.")]
+    [InlineData(true, false, null)]
+    [InlineData(false, false, "keyedStateBackend should be available with timeServiceManager")]
+    public void TestTimersInRawKeyedState(
+        bool isKeyed, bool isUsingCustomRawKeyedState, string? expectedMessage)
+    {
+        using StreamOperatorStateHandler handler = CreateHandler(CreateContext(
+            isKeyed ? IntSerializer.Instance : null,
+            stateBackend: new RecordingStateBackend { RequiresLegacySynchronousTimerSnapshots = true }));
+        var timeServiceManager = new TestTimeServiceManager();
+        Func<OperatorSnapshotFutures> takeSnapshot = () => handler.SnapshotState(
+            new TestOperator(),
+            timeServiceManager,
+            "name",
+            42,
+            1,
+            CheckpointOptions.ForCheckpointWithDefaultLocation(),
+            _streamFactory,
+            isUsingCustomRawKeyedState);
+
+        if (expectedMessage is null)
+        {
+            OperatorSubtaskState state =
+                OperatorSnapshotFinalizer.Create(takeSnapshot()).JobManagerOwnedState;
+            Assert.Equal(1, Assert.Single(state.RawKeyedState).StateSize);
+            Assert.Equal("name", timeServiceManager.OperatorName);
+        }
+        else
+        {
+            var exception = Assert.Throws<CheckpointException>(takeSnapshot);
+            Assert.EndsWith(expectedMessage, exception.InnerException!.Message);
+            Assert.Null(timeServiceManager.OperatorName);
+        }
+    }
+
     /// <summary>Not in Java. The streams with the written state are only open while the operator is
     /// initialized, also if that fails.</summary>
     [Fact]
     public void TestClosesRawStateInputs()
     {
-        IStreamOperatorStateContext context = CreateContext(IntSerializer.Instance);
+        var openedStreams = new List<ObservedInputStream>();
+        ObservedStateHandle NewHandle(string name) =>
+            new(new ByteStreamStateHandle(name, [1, 2]), onRead: () => { }, openedStreams.Add);
+        var state = new OperatorSubtaskState
+        {
+            RawKeyedState = StateObjectCollection.Singleton<IKeyedStateHandle>(new KeyGroupsStateHandle(
+                new KeyGroupRangeOffsets(new KeyGroupRange(0, 0), [0]), NewHandle("keyed"))),
+            RawOperatorState = StateObjectCollection.Singleton<IOperatorStateHandle>(
+                new OperatorStreamStateHandle(
+                    new Dictionary<string, OperatorStateMetaInfo>
+                    {
+                        [DefaultOperatorStateBackend.DefaultOperatorStateName] =
+                            new([0, 1], OperatorStateMode.SplitDistribute),
+                    },
+                    NewHandle("operator"))),
+        };
+        IStreamOperatorStateContext context = CreateContext(IntSerializer.Instance, state);
         using StreamOperatorStateHandler handler = CreateHandler(context);
         Assert.True(_closeableRegistry.IsCloseableRegistered(context.RawKeyedStateInputs));
         Assert.True(_closeableRegistry.IsCloseableRegistered(context.RawOperatorStateInputs));
 
         Assert.Throws<IOException>(() => handler.InitializeOperatorState(
-            new TestOperator { OnInitializeState = _ => throw new IOException("expected") }));
+            new TestOperator
+            {
+                OnInitializeState = initialization =>
+                {
+                    initialization.RawKeyedStateInputs.First().GetStream();
+                    initialization.RawOperatorStateInputs.First().GetStream();
+                    Assert.All(openedStreams, stream => Assert.Equal(0, stream.Closed));
+                    throw new IOException("expected");
+                },
+            }));
 
         Assert.False(_closeableRegistry.IsCloseableRegistered(context.RawKeyedStateInputs));
         Assert.False(_closeableRegistry.IsCloseableRegistered(context.RawOperatorStateInputs));
+        Assert.Equal(2, openedStreams.Count);
+        Assert.All(openedStreams, stream => Assert.Equal(1, stream.Closed));
     }
 
     /// <summary>Not in Java.</summary>
@@ -309,8 +382,31 @@ public sealed class StreamOperatorStateHandlerTest : IDisposable
         state.Update(6);
         Assert.Equal(6, handler.KeyedStateStore!.GetState(KeyedState).Value());
 
-        var exception = Assert.Throws<FlinkNet.Util.FlinkRuntimeException>(() => handler.SetCurrentKey("a"));
+        var exception = Assert.Throws<FlinkRuntimeException>(() => handler.SetCurrentKey("a"));
         Assert.Contains("setting the current key", exception.Message);
+
+        using StreamOperatorStateHandler other = CreateHandler(CreateContext(StringSerializer.Instance));
+        exception = Assert.Throws<FlinkRuntimeException>(() => other.SetCurrentKey<string>(null!));
+        Assert.Contains("setting the current key", exception.Message);
+    }
+
+    /// <summary>Its timers only need one byte.</summary>
+    private sealed class TestTimeServiceManager : IInternalTimeServiceManager
+    {
+        public string? OperatorName { get; private set; }
+
+        public void AdvanceWatermark(Watermark watermark) => throw new NotSupportedException();
+
+        public bool TryAdvanceWatermark(Watermark watermark, Func<bool> shouldStopAdvancing) =>
+            throw new NotSupportedException();
+
+        public void SnapshotToRawKeyedState(
+            KeyedStateCheckpointOutputStream stateCheckpointOutputStream, string operatorName)
+        {
+            OperatorName = operatorName;
+            stateCheckpointOutputStream.StartNewKeyGroup(0);
+            stateCheckpointOutputStream.WriteByte(1);
+        }
     }
 
     private sealed class TestOperator : ICheckpointedStreamOperator

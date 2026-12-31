@@ -269,10 +269,32 @@ public class StreamOperatorStateHandler : IDisposable
         }
         catch (Exception e)
         {
-            throw new FlinkRuntimeException(
-                "Exception occurred while setting the current key context.", e);
+            throw NewKeyContextException(e);
         }
     }
+
+    /// <summary>Sets the current key without boxing it. This has no effect if the operator is not
+    /// keyed.</summary>
+    internal void SetCurrentKey<TKey>(TKey key)
+    {
+        if (KeyedStateBackend is not IKeyedStateBackend<TKey> keyedStateBackend)
+        {
+            SetCurrentKey((object)key!);
+            return;
+        }
+
+        try
+        {
+            keyedStateBackend.SetCurrentKey(key);
+        }
+        catch (Exception e)
+        {
+            throw NewKeyContextException(e);
+        }
+    }
+
+    private static FlinkRuntimeException NewKeyContextException(Exception cause) =>
+        new("Exception occurred while setting the current key context.", cause);
 
     /// <summary>The current key, or null if there is none.</summary>
     /// <exception cref="NotSupportedException">If the operator is not keyed.</exception>
