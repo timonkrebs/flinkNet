@@ -95,6 +95,9 @@ public class StreamingRuntimeContext : AbstractRuntimeUDFContext, ISerializerFac
 
     public JobType JobType => _taskEnvironment.JobType;
 
+    /// <inheritdoc/>
+    public override CancellationToken CancellationToken => _taskEnvironment.CancellationToken;
+
     public override IReadOnlySet<IExternalResourceInfo> GetExternalResourceInfos(string resourceName) =>
         _externalResourceInfoProvider.GetExternalResourceInfos(resourceName);
 

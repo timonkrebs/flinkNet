@@ -83,4 +83,12 @@ public interface IEnvironment
 
     /// <summary>The registry for accumulators which are periodically sent to the job manager.</summary>
     AccumulatorRegistry AccumulatorRegistry { get; }
+
+    /// <summary>
+    /// Is cancelled as soon as the task is cancelled or has failed.
+    ///
+    /// <para>PORT NOTE: an addition of the port, for functions
+    /// (<see cref="FlinkNet.Api.Common.Functions.IRuntimeContext.CancellationToken"/>).</para>
+    /// </summary>
+    CancellationToken CancellationToken { get; }
 }

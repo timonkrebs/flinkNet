@@ -108,6 +108,8 @@ public abstract class AbstractRuntimeUDFContext : IRuntimeContext
 
     public virtual ITaskInfo GetTaskInfo() => _taskInfo;
 
+    public virtual CancellationToken CancellationToken => CancellationToken.None;
+
     // ------------------------------------------------------------------------
 
     private TAccumulator GetOrAddAccumulator<TAccumulator>(string name)

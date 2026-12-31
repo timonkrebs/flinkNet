@@ -68,4 +68,6 @@ public sealed class TestEnvironment : IEnvironment
 
     public AccumulatorRegistry AccumulatorRegistry { get; } =
         new(new JobID(), ExecutionAttemptID.RandomId());
+
+    public CancellationToken CancellationToken { get; init; }
 }

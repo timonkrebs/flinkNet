@@ -379,4 +379,28 @@ public interface IRuntimeContext
     /// <summary>Get the meta information of current task.</summary>
     [PublicEvolving]
     ITaskInfo GetTaskInfo();
+
+    /// <summary>
+    /// Is cancelled as soon as the task of the function is cancelled or has failed. A function should pass it
+    /// on to everything that can take a long time, such as a request to a database or a service, so that this
+    /// ends right away:
+    ///
+    /// <code><![CDATA[
+    /// public override User Map(string id) =>
+    ///     _client.GetFromJsonAsync<User>(id, RuntimeContext.CancellationToken).GetAwaiter().GetResult();
+    /// ]]></code>
+    ///
+    /// <para>A function that calculates for a long time can call
+    /// <see cref="System.Threading.CancellationToken.ThrowIfCancellationRequested"/> from time to time. In
+    /// <see cref="IRichFunction.Close"/>, the token may already be cancelled. It is not cancelled if the task
+    /// finishes normally.</para>
+    ///
+    /// <para>PORT NOTE: Java's <c>RuntimeContext</c> has no such token. As in Java, the thread of a cancelled
+    /// task is interrupted, which ends most kinds of waiting, but neither a calculation nor reading from a
+    /// network connection. If the function does not return within
+    /// <see cref="FlinkNet.Configuration.TaskManagerOptions.TaskCancellationTimeout"/>, Flink ends the whole
+    /// process, including all other tasks that run in it.</para>
+    /// </summary>
+    [PublicEvolving]
+    CancellationToken CancellationToken { get; }
 }
