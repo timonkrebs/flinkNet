@@ -20,6 +20,7 @@ using FlinkNet.Runtime.Checkpoint.Channel;
 using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Runtime.Event;
 using FlinkNet.Runtime.Io.Network.Api;
+using FlinkNet.Util.Concurrent;
 
 namespace FlinkNet.Runtime.Io.Network.Partition.Consumer;
 

@@ -25,6 +25,7 @@ using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Runtime.Metrics.Dump;
 using FlinkNet.Runtime.Metrics.Scope;
 using FlinkNet.Runtime.Metrics.Util;
+using FlinkNet.Util.Concurrent;
 using static System.FormattableString;
 
 namespace FlinkNet.Runtime.Metrics.Groups;

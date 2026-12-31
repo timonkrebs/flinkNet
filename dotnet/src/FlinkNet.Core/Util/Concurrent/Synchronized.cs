@@ -16,7 +16,7 @@
  * limitations under the License.
  */
 
-namespace FlinkNet.Runtime.Concurrent;
+namespace FlinkNet.Util.Concurrent;
 
 /// <summary>
 /// Takes locks in the same way as Java's <c>synchronized</c>, which cannot be interrupted.

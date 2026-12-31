@@ -17,6 +17,7 @@
  */
 
 using System.Runtime.ExceptionServices;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Runtime.Concurrent;

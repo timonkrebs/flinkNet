@@ -19,6 +19,7 @@
 using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Runtime.Event;
 using FlinkNet.Runtime.Util.Event;
+using FlinkNet.Util.Concurrent;
 
 namespace FlinkNet.Runtime.Io.Network.Api;
 

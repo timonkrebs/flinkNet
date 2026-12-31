@@ -21,6 +21,7 @@ using FlinkNet.Metrics;
 using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Runtime.Metrics.Dump;
 using FlinkNet.Runtime.Metrics.Scope;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Runtime.Metrics.Groups;

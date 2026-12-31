@@ -22,6 +22,7 @@ using FlinkNet.Api.Common.Time;
 using FlinkNet.Configuration;
 using FlinkNet.Core.Memory;
 using FlinkNet.Runtime.Concurrent;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Runtime.Io.Network.Buffers;

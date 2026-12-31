@@ -23,6 +23,7 @@ using FlinkNet.Runtime.ClusterFramework.Types;
 using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Runtime.Metrics.Dump;
 using FlinkNet.Runtime.Metrics.Scope;
+using FlinkNet.Util.Concurrent;
 
 namespace FlinkNet.Runtime.Metrics.Groups;
 

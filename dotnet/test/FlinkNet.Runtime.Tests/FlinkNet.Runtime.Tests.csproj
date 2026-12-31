@@ -37,6 +37,8 @@ limitations under the License.
              Link="TestUtils\Logging\LoggerAuditing.cs" />
     <Compile Include="..\FlinkNet.Core.Tests\TestUtils\Serialization\Types\SerializationTestTypes.cs"
              Link="TestUtils\Serialization\Types\SerializationTestTypes.cs" />
+    <Compile Include="..\FlinkNet.Core.Tests\TestUtils\TestThread.cs"
+             Link="TestUtils\TestThread.cs" />
     <Compile Include="..\FlinkNet.Rpc.Tests\TestUtils\TaskExtensions.cs"
              Link="TestUtils\TaskExtensions.cs" />
   </ItemGroup>

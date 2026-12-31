@@ -20,6 +20,7 @@ using FlinkNet.Annotations;
 using FlinkNet.Metrics;
 using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Util.Clocks;
+using FlinkNet.Util.Concurrent;
 
 namespace FlinkNet.Runtime.Metrics;
 
