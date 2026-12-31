@@ -48,8 +48,10 @@ using Words = Tuple2<string, int>;
 /// this with a cluster in one process.</summary>
 public class LocalJobITCase
 {
-    private static readonly TypeSerializer<Words> WordSerializer =
+    internal static readonly TypeSerializer<Words> WordSerializer =
         TypeInformation.Of<Words>().CreateSerializer(new SerializerConfigImpl());
+
+    internal static readonly TestKeySelector<Words, string> WordKey = new(words => words.F0!);
 
     private readonly SharedReference<ConcurrentQueue<string>> _results = new(new());
     private readonly SharedReference<ConcurrentQueue<string>> _failWith = new(new());
@@ -271,7 +273,6 @@ public class LocalJobITCase
     private LocalJob.Source<string> AddWordCount(
         LocalJob job, AbstractStreamOperator<string>? sink = null)
     {
-        var key = new TestKeySelector<Words, string>(words => words.F0!);
         LocalJob.Source<string> source =
             job.AddSource(StringSerializer.Instance, new RebalancePartitioner(), parallelism: 2);
 
@@ -281,10 +282,23 @@ public class LocalJobITCase
                     new StreamFlatMap<string, Words>(new SplitFunction(_failWith))),
                 WordSerializer,
                 StringSerializer.Instance)
-            .Send(partitioner: new KeyGroupStreamPartitioner<Words, string>(key, LocalJob.MaxParallelism));
+            .Send(
+                partitioner: new KeyGroupStreamPartitioner<Words, string>(
+                    WordKey, LocalJob.MaxParallelism));
         LocalJob.Step splitStep = job.AddStep(
             "split", typeof(OneInputStreamTask<string, Words>), split, parallelism: 2, source);
+        AddCountStep(job, splitStep, sink ?? new CollectingOperator(_results));
+        return source;
+    }
 
+    /// <summary>Adds the step that counts words. It has its results as soon as all words have
+    /// arrived.</summary>
+    /// <param name="job">The job.</param>
+    /// <param name="words">The step whose words it counts.</param>
+    /// <param name="sink">Gets the results.</param>
+    internal static void AddCountStep(
+        LocalJob job, LocalJob.Producer words, AbstractStreamOperator<string> sink)
+    {
         var count = new TestChain();
         count.Main(
                 SimpleOperatorFactory.Of(
@@ -295,11 +309,10 @@ public class LocalJobITCase
             .With(config =>
             {
                 config.SetStateKeySerializer(StringSerializer.Instance);
-                config.SetStatePartitioner(0, key);
+                config.SetStatePartitioner(0, WordKey);
             })
-            .Chain(sink ?? new CollectingOperator(_results), StringSerializer.Instance, SinkId);
-        job.AddStep("count", typeof(OneInputStreamTask<Words, string>), count, parallelism: 3, splitStep);
-        return source;
+            .Chain(sink, StringSerializer.Instance, SinkId);
+        job.AddStep("count", typeof(OneInputStreamTask<Words, string>), count, parallelism: 3, words);
     }
 
     private static readonly FlinkNet.Runtime.JobGraphs.OperatorID CountId = new(1, 1);
@@ -412,7 +425,7 @@ public class LocalJobITCase
         }
     }
 
-    private sealed class CollectingOperator(SharedReference<ConcurrentQueue<string>> results)
+    internal sealed class CollectingOperator(SharedReference<ConcurrentQueue<string>> results)
         : AbstractStreamOperator<string>, IOneInputStreamOperator<string, string>
     {
         public void ProcessElement(StreamRecord<string> element) => results.Value.Enqueue(element.Value);

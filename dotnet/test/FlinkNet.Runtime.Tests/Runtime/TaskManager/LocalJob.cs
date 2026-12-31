@@ -26,6 +26,8 @@ using FlinkNet.Runtime.Io.Network.Api;
 using FlinkNet.Runtime.Io.Network.Api.Writer;
 using FlinkNet.Runtime.Io.Network.Partition;
 using FlinkNet.Runtime.JobGraphs;
+using FlinkNet.Runtime.JobGraphs.Tasks;
+using FlinkNet.Runtime.Operators.Coordination;
 using FlinkNet.Runtime.Plugable;
 using FlinkNet.Runtime.Scheduler.Strategy;
 using FlinkNet.Runtime.TaskManager;
@@ -36,6 +38,7 @@ using FlinkNet.Tests.Runtime.Deployment;
 using FlinkNet.Tests.Runtime.Io.Network;
 using FlinkNet.Tests.Streaming.Util;
 using FlinkNet.Tests.TestUtils;
+using FlinkNet.Util.Clocks;
 using Xunit;
 
 namespace FlinkNet.Tests.Runtime.TaskManager;
@@ -112,7 +115,12 @@ public sealed class LocalJob : IDisposable
     /// <summary>Starts all tasks.</summary>
     public void Start()
     {
-        Tasks = [.. _steps.SelectMany(step => Enumerable.Range(0, step.Parallelism), CreateTask)];
+        foreach (Step step in _steps)
+        {
+            step.Tasks =
+                [.. Enumerable.Range(0, step.Parallelism).Select(subtask => CreateTask(step, subtask))];
+        }
+        Tasks = [.. _steps.SelectMany(step => step.Tasks)];
         foreach (RuntimeTask task in Tasks)
         {
             task.StartTaskThread();
@@ -128,6 +136,35 @@ public sealed class LocalJob : IDisposable
                 TaskExtensions.Limit),
             "The job does not start.");
         AssertNotFailed();
+    }
+
+    /// <summary>Starts a checkpoint in the tasks that read no other ones.</summary>
+    /// <param name="checkpointId">The id of the checkpoint.</param>
+    /// <param name="checkpointOptions">What kind of checkpoint this is, or null for a normal one.</param>
+    public void TriggerCheckpoint(long checkpointId, CheckpointOptions? checkpointOptions = null)
+    {
+        checkpointOptions ??= CheckpointOptions.ForCheckpointWithDefaultLocation();
+        foreach (Step step in _steps.Where(step => step.Inputs.Count == 0))
+        {
+            // with the time from the clock, since the tasks measure how long the checkpoint takes to start
+            long timestamp = SystemClock.Instance.AbsoluteTimeMillis();
+            if (step.Coordinator is null)
+            {
+                TriggerTasks();
+            }
+            else
+            {
+                step.Coordinator.Checkpoint(checkpointId, TriggerTasks);
+            }
+
+            void TriggerTasks()
+            {
+                foreach (RuntimeTask task in step.Tasks)
+                {
+                    task.TriggerCheckpointBarrier(checkpointId, timestamp, checkpointOptions);
+                }
+            }
+        }
     }
 
     /// <summary>Waits until all tasks have saved their state for a checkpoint.</summary>
@@ -180,8 +217,8 @@ public sealed class LocalJob : IDisposable
         }
     }
 
-    /// <summary>Waits until all tasks have ended. After a cancellation, some of them may have finished before,
-    /// and nobody has started to read their results. The JobManager releases them then.</summary>
+    /// <summary>Waits until all tasks have ended. After a cancellation, some of them may have finished
+    /// before, and nobody has started to read their results. The JobManager releases them then.</summary>
     public void WaitForEnd()
     {
         foreach (RuntimeTask task in Tasks)
@@ -265,7 +302,27 @@ public sealed class LocalJob : IDisposable
                 : new JobManagerTaskRestore(RestoredCheckpoint.Id, RestoredCheckpoint.States[vertexId]),
             CheckpointResponder = CheckpointResponder,
             TaskManagerActions = _actions,
+            OperatorEventGateway = new OperatorEventGateway(step, subtask),
         }.Build();
+    }
+
+    /// <summary>The part of the JobManager that belongs to the main operator of a step.</summary>
+    public interface ICoordinator
+    {
+        /// <summary>Handles an event of an operator, in the thread of its task.</summary>
+        void HandleEvent(int subtask, IOperatorEvent @event);
+
+        /// <summary>Saves the state of the coordinator, and starts the checkpoint of the tasks.</summary>
+        void Checkpoint(long checkpointId, Action triggerTasks);
+    }
+
+    private sealed class OperatorEventGateway(Step step, int subtask) : ITaskOperatorEventGateway
+    {
+        public void SendOperatorEventToCoordinator(OperatorID @operator, IOperatorEvent @event) =>
+            step.Coordinator!.HandleEvent(subtask, @event);
+
+        public Task<ICoordinationResponse> SendRequestToCoordinator(
+            OperatorID @operator, ICoordinationRequest request) => throw new NotSupportedException();
     }
 
     /// <summary>The state of all tasks at a checkpoint.</summary>
@@ -319,6 +376,12 @@ public sealed class LocalJob : IDisposable
         internal TestChain Chain { get; }
 
         internal IReadOnlyList<Connection> Inputs { get; }
+
+        /// <summary>The tasks, as soon as the job has been started.</summary>
+        public IReadOnlyList<RuntimeTask> Tasks { get; internal set; } = [];
+
+        /// <summary>The coordinator of the main operator, or null if it doesn't need one.</summary>
+        public ICoordinator? Coordinator { get; set; }
     }
 
     /// <summary>A step whose records come from the test.</summary>
