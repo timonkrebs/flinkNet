@@ -16,7 +16,9 @@
  * limitations under the License.
  */
 
+using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
+using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Runtime.Metrics.Groups;
 using FlinkNet.Runtime.State;
 using FlinkNet.Runtime.State.Heap;
@@ -25,8 +27,10 @@ using FlinkNet.Streaming.Api.Operators;
 using FlinkNet.Streaming.Api.Watermarks;
 using FlinkNet.Streaming.Runtime.Tasks;
 using FlinkNet.Tests.Streaming.Runtime.Tasks;
+using FlinkNet.Tests.TestUtils.StateMigration;
 using FlinkNet.Util;
 using Xunit;
+using static FlinkNet.Tests.TestUtils.StateMigration.TestType;
 
 namespace FlinkNet.Tests.Streaming.Api.Operators;
 
@@ -130,11 +134,16 @@ public class InternalTimeServiceManagerImplTest
         Assert.Equal(expected.Order(), restoredTimers.Order());
     }
 
-    [Fact]
-    public void AKeyGroupHasToBelongToTheOperator()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AKeyGroupHasToBelongToTheOperator(bool hasTimers)
     {
         InternalTimeServiceManagerImpl<string> manager = CreateManager();
-        RegisterTimers(manager, "a", 1);
+        if (hasTimers)
+        {
+            RegisterTimers(manager, "a", 1);
+        }
         KeyGroupsStateHandle handle = Snapshot(manager, KeyGroupRange.Of(0, MaxParallelism - 1))!;
 
         ArgumentException e = Assert.Throws<ArgumentException>(() => CreateManager(
@@ -183,8 +192,100 @@ public class InternalTimeServiceManagerImplTest
         Assert.StartsWith("Timers can only be used on keyed operators.", e.Message);
     }
 
+    /// <summary>The state of timers can't be migrated, so its format has to stay the same.</summary>
     [Fact]
-    public void AFailedSnapshotClosesTheStream()
+    public void SerializersOfTheSameTypeHaveToReadTheRestoredTimers()
+    {
+        KeyGroupRange range = GetKeyGroupRangeOfTestKey();
+        List<KeyGroupsStateHandle> handles = [SnapshotTimerWithNamespace(new V1TestTypeSerializer(), range)];
+
+        foreach (TypeSerializer<TestType> serializer in new TypeSerializer<TestType>[]
+            { new V2TestTypeSerializer(), new IncompatibleTestTypeSerializer() })
+        {
+            InternalTimeServiceManagerImpl<string> manager =
+                CreateManager(range, GetStreams(handles, range));
+            var e = Assert.Throws<InvalidOperationException>(() => manager.GetInternalTimerService(
+                "a", StringSerializer.Instance, serializer, new RecordingTriggerable<string, TestType>()));
+            Assert.Contains("new namespace serializer that requires migration or is incompatible", e.Message);
+        }
+
+        var exception = Assert.Throws<InvalidOperationException>(() => CreateManager(
+                range, GetStreams(handles, range))
+            .GetInternalTimerService(
+                "a",
+                NullableSerializer.Wrap(StringSerializer.Instance, false),
+                new V1TestTypeSerializer(),
+                new RecordingTriggerable<string, TestType>()));
+        Assert.Contains("new key serializer that requires migration or is incompatible", exception.Message);
+    }
+
+    /// <summary>A new serializer that has to be adapted to the written format is replaced.</summary>
+    [Fact]
+    public void ReconfiguredSerializersAreUsed()
+    {
+        KeyGroupRange range = GetKeyGroupRangeOfTestKey();
+        KeyGroupsStateHandle handle = SnapshotTimerWithNamespace(new V1TestTypeSerializer(), range);
+        InternalTimeServiceManagerImpl<string> manager = CreateManager(range, GetStreams([handle], range));
+        manager.GetInternalTimerService(
+            "a",
+            StringSerializer.Instance,
+            new ReconfigurationRequiringTestTypeSerializer(),
+            new RecordingTriggerable<string, TestType>());
+
+        handle = Snapshot(manager, range)!;
+
+        manager = CreateManager(range, GetStreams([handle], range));
+        var triggerable = new RecordingTriggerable<string, TestType>();
+        manager.GetInternalTimerService(
+            "a", StringSerializer.Instance, new V1TestTypeSerializer(), triggerable);
+        manager.AdvanceWatermark(new Watermark(5));
+        IInternalTimer<string, TestType> timer = Assert.Single(triggerable.EventTimeTimers);
+        Assert.Equal(("key", 5L), (timer.Key, timer.Timestamp));
+        Assert.Equal(new TestType("namespace", 7), timer.Namespace);
+    }
+
+    [Fact]
+    public void AllKeyGroupsNeedTheSameSerializers()
+    {
+        TypeSerializer<string> strings = StringSerializer.Instance;
+        TypeSerializer<string> nullableStrings = NullableSerializer.Wrap(strings, false);
+
+        AssertFailure(nullableStrings, strings, "key");
+        AssertFailure(strings, nullableStrings, "namespace");
+
+        void AssertFailure(
+            TypeSerializer<string> otherKeySerializer,
+            TypeSerializer<string> otherNamespaceSerializer,
+            string kind)
+        {
+            List<KeyGroupsStateHandle> handles =
+            [
+                SnapshotService(KeyGroupRange.Of(0, 3), strings, strings),
+                SnapshotService(KeyGroupRange.Of(4, 7), otherKeySerializer, otherNamespaceSerializer),
+            ];
+            KeyGroupRange range = KeyGroupRange.Of(0, MaxParallelism - 1);
+
+            var e = Assert.Throws<ArgumentException>(() => CreateManager(range, GetStreams(handles, range)));
+
+            Assert.Equal(
+                $"Tried to restore timers for the same service with different {kind} serializers.",
+                e.Message);
+        }
+
+        KeyGroupsStateHandle SnapshotService(
+            KeyGroupRange range,
+            TypeSerializer<string> keySerializer,
+            TypeSerializer<string> namespaceSerializer)
+        {
+            InternalTimeServiceManagerImpl<string> manager = CreateManager(range);
+            manager.GetInternalTimerService(
+                "a", keySerializer, namespaceSerializer, new RecordingTriggerable<string, string>());
+            return Snapshot(manager, range)!;
+        }
+    }
+
+    [Fact]
+    public void AFailedSnapshotNamesTheOperator()
     {
         InternalTimeServiceManagerImpl<string> manager = CreateManager();
         RegisterTimers(manager, "a", 1);
@@ -204,6 +305,25 @@ public class InternalTimeServiceManagerImplTest
 
     private static int GetKeyGroup(string key) =>
         KeyGroupRangeAssignment.AssignToKeyGroup(key, MaxParallelism);
+
+    /// <summary>Returns the key group of "key". The serializers of <see cref="TestType"/> are never equal, so
+    /// timers with such namespaces can only be restored from one key group.</summary>
+    private static KeyGroupRange GetKeyGroupRangeOfTestKey() =>
+        KeyGroupRange.Of(GetKeyGroup("key"), GetKeyGroup("key"));
+
+    private KeyGroupsStateHandle SnapshotTimerWithNamespace(
+        TypeSerializer<TestType> namespaceSerializer, KeyGroupRange range)
+    {
+        InternalTimeServiceManagerImpl<string> manager = CreateManager(range);
+        _keyContext.SetCurrentKey("key");
+        manager.GetInternalTimerService(
+                "a",
+                StringSerializer.Instance,
+                namespaceSerializer,
+                new RecordingTriggerable<string, TestType>())
+            .RegisterEventTimeTimer(new TestType("namespace", 7), 5);
+        return Snapshot(manager, range)!;
+    }
 
     private InternalTimeServiceManagerImpl<string> CreateManager(
         KeyGroupRange? range = null, IEnumerable<KeyGroupStatePartitionStreamProvider>? rawKeyedStates = null)

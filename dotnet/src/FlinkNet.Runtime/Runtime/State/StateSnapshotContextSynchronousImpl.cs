@@ -16,7 +16,6 @@
  * limitations under the License.
  */
 
-using FlinkNet.Annotations;
 using FlinkNet.Core.Fs;
 using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Util;
@@ -27,7 +26,7 @@ namespace FlinkNet.Runtime.State;
 public class StateSnapshotContextSynchronousImpl : IStateSnapshotContext
 {
     /// <summary>Factory for the checkpointing stream.</summary>
-    private readonly ICheckpointStreamFactory? _streamFactory;
+    private readonly ICheckpointStreamFactory _streamFactory;
 
     /// <summary>Key group range for the operator that created this context. Only for keyed
     /// operators.</summary>
@@ -46,15 +45,6 @@ public class StateSnapshotContextSynchronousImpl : IStateSnapshotContext
     private IRunnableFuture<SnapshotResult<IKeyedStateHandle>>? _keyedStateCheckpointClosingFuture;
 
     private IRunnableFuture<SnapshotResult<IOperatorStateHandle>>? _operatorStateCheckpointClosingFuture;
-
-    [VisibleForTesting]
-    public StateSnapshotContextSynchronousImpl(long checkpointId, long checkpointTimestamp)
-    {
-        CheckpointId = checkpointId;
-        CheckpointTimestamp = checkpointTimestamp;
-        _keyGroupRange = KeyGroupRange.EmptyKeyGroupRange;
-        _closableRegistry = new CloseableRegistry();
-    }
 
     /// <param name="checkpointId">Checkpoint id of the snapshot.</param>
     /// <param name="checkpointTimestamp">Checkpoint timestamp of the snapshot.</param>
@@ -87,9 +77,8 @@ public class StateSnapshotContextSynchronousImpl : IStateSnapshotContext
 
     private CheckpointStateOutputStream OpenAndRegisterNewStream()
     {
-        CheckpointStateOutputStream cout = (_streamFactory
-            ?? throw new InvalidOperationException("This context has no factory for streams."))
-            .CreateCheckpointStateOutputStream(CheckpointedStateScope.Exclusive);
+        CheckpointStateOutputStream cout =
+            _streamFactory.CreateCheckpointStateOutputStream(CheckpointedStateScope.Exclusive);
         _closableRegistry.RegisterCloseable(cout);
         return cout;
     }

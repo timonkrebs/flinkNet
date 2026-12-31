@@ -24,7 +24,6 @@ using FlinkNet.Runtime.State;
 using FlinkNet.Streaming.Api.Watermarks;
 using FlinkNet.Streaming.Runtime.Tasks;
 using FlinkNet.Util;
-using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Streaming.Api.Operators;
 
@@ -108,9 +107,6 @@ public static class InternalTimeServiceManagerImpl
 [Internal]
 public class InternalTimeServiceManagerImpl<TKey> : IInternalTimeServiceManager<TKey>
 {
-    private static readonly ILogger Log =
-        FlinkLogging.CreateLogger(typeof(InternalTimeServiceManagerImpl));
-
     private readonly TaskIOMetricGroup _taskIOMetricGroup;
 
     private readonly KeyGroupRange _localKeyGroupRange;
@@ -234,21 +230,6 @@ public class InternalTimeServiceManagerImpl<TKey> : IInternalTimeServiceManager<
         {
             throw new FlinkException(
                 $"Could not write timer service of {operatorName} to checkpoint state stream.", exception);
-        }
-        finally
-        {
-            try
-            {
-                output.Dispose();
-            }
-            catch (Exception closeException)
-            {
-                Log.LogWarning(
-                    closeException,
-                    "Could not close raw keyed operator state stream for {OperatorName}. This might have"
-                        + " prevented deleting some state data.",
-                    operatorName);
-            }
         }
     }
 
