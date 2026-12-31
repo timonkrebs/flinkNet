@@ -22,6 +22,7 @@ using FlinkNet.Runtime.Execution;
 using FlinkNet.Runtime.ExecutionGraphs;
 using FlinkNet.Runtime.ExternalResource;
 using FlinkNet.Runtime.JobGraphs;
+using FlinkNet.Runtime.JobGraphs.Tasks;
 using FlinkNet.Runtime.Metrics.Groups;
 using FlinkNet.Runtime.State;
 using FlinkNet.Runtime.TaskManager;
@@ -68,6 +69,9 @@ public sealed class TestEnvironment : IEnvironment
 
     public AccumulatorRegistry AccumulatorRegistry { get; } =
         new(new JobID(), ExecutionAttemptID.RandomId());
+
+    public ITaskOperatorEventGateway OperatorCoordinatorEventGateway { get; init; } =
+        new RecordingTaskOperatorEventGateway();
 
     public CancellationToken CancellationToken { get; init; }
 }

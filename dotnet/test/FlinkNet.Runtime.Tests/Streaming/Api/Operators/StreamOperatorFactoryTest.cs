@@ -19,6 +19,7 @@
 using FlinkNet.Api.Common;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.TypeUtils;
+using FlinkNet.Runtime.Operators.Coordination;
 using FlinkNet.Streaming.Api.Graph;
 using FlinkNet.Streaming.Api.Operators;
 using FlinkNet.Streaming.Runtime.Tasks;
@@ -34,6 +35,9 @@ public class StreamOperatorFactoryTest
 {
     private readonly TestProcessingTimeService _processingTimeService = new();
 
+    private readonly OperatorEventDispatcherImpl _operatorEventDispatcher =
+        new(new RecordingTaskOperatorEventGateway());
+
     /// <summary>A factory can use the service for processing time before it creates the operator.</summary>
     [Fact]
     public void TestFactoryGetsTheProcessingTimeService()
@@ -47,6 +51,7 @@ public class StreamOperatorFactoryTest
         Assert.Same(_processingTimeService, factory.ServiceOfParameters);
         Assert.Same(
             _processingTimeService, Assert.IsType<ConfigurableOperator>(@operator).ProcessingTimeService);
+        Assert.Same(_operatorEventDispatcher, factory.EventDispatcherOfParameters);
     }
 
     [Fact]
@@ -92,7 +97,8 @@ public class StreamOperatorFactoryTest
             factory,
             new MockStreamTask(environment, _processingTimeService),
             new StreamConfig(environment.TaskConfiguration) { OperatorID = new() },
-            new RecordingOutput<int>());
+            new RecordingOutput<int>(),
+            _operatorEventDispatcher);
     }
 
     private sealed class RecordingFactory : AbstractStreamOperatorFactory<int>
@@ -101,12 +107,15 @@ public class StreamOperatorFactoryTest
 
         public IProcessingTimeService? ServiceOfParameters { get; private set; }
 
+        public IOperatorEventDispatcher? EventDispatcherOfParameters { get; private set; }
+
         public override Type StreamOperatorClass => typeof(ConfigurableOperator);
 
         public override IStreamOperator<int> CreateStreamOperator(StreamOperatorParameters<int> parameters)
         {
             ServiceOfFactory = ProcessingTimeService;
             ServiceOfParameters = parameters.ProcessingTimeService;
+            EventDispatcherOfParameters = parameters.OperatorEventDispatcher;
             return new ConfigurableOperator(parameters);
         }
     }

@@ -838,6 +838,8 @@ has a native C# equivalent:
      (`KeyGroupStreamPartitioner<T, TKey>`) or in turn (`RebalancePartitioner`).
      The `StreamConfig` of an operator has its outputs to other tasks
      (`NonChainedOutput`) and to the operators of the same chain (`StreamEdge`).
+   - ✅ events of operators: an operator that is created with a factory can
+     exchange events with its coordinator (`IOperatorEventDispatcher`).
    - ⬜ still missing for operators: windows; the operators of sources and
      sinks, of asynchronous calls and of whole partitions; operators with more
      than two inputs (`AbstractStreamOperatorV2`); the coordinators, which

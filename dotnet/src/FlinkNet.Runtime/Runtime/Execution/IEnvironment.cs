@@ -21,6 +21,7 @@ using FlinkNet.Runtime.Accumulators;
 using FlinkNet.Runtime.ExecutionGraphs;
 using FlinkNet.Runtime.ExternalResource;
 using FlinkNet.Runtime.JobGraphs;
+using FlinkNet.Runtime.JobGraphs.Tasks;
 using FlinkNet.Runtime.Metrics.Groups;
 using FlinkNet.Runtime.State;
 using FlinkNet.Runtime.TaskManager;
@@ -83,6 +84,9 @@ public interface IEnvironment
 
     /// <summary>The registry for accumulators which are periodically sent to the job manager.</summary>
     AccumulatorRegistry AccumulatorRegistry { get; }
+
+    /// <summary>The gateway through which operators can send events to the operator coordinators.</summary>
+    ITaskOperatorEventGateway OperatorCoordinatorEventGateway { get; }
 
     /// <summary>
     /// Is cancelled as soon as the task is cancelled or has failed.
