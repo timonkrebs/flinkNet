@@ -17,8 +17,27 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Core.Fs;
 
 namespace FlinkNet.Runtime.State;
+
+/// <summary>
+/// Any <see cref="SavepointResources{TKey}"/>.
+///
+/// <para>PORT NOTE: stands in for Java's <c>SavepointResources&lt;?&gt;</c>.</para>
+/// </summary>
+/// <param name="preferredSnapshotExecutionType">Whether the savepoint should be written right away.</param>
+[Internal]
+public abstract class SavepointResources(SnapshotExecutionType preferredSnapshotExecutionType)
+{
+    public SnapshotExecutionType PreferredSnapshotExecutionType { get; } = preferredSnapshotExecutionType;
+
+    /// <summary>Creates a runner that writes the savepoint.</summary>
+    /// <param name="description">Descriptive name that will appear in the log outputs.</param>
+    /// <param name="cancelStreamRegistry">The savepoint is cancelled when it is closed.</param>
+    internal abstract ISnapshotStrategyRunner<IKeyedStateHandle> CreateRunner(
+        string description, CloseableRegistry cancelStreamRegistry);
+}
 
 /// <summary>Savepoint resources for a <see cref="IKeyedStateBackend{TKey}"/>. This is only a container for
 /// the <see cref="IFullSnapshotResources{TKey}"/> that will be used by the
@@ -30,8 +49,16 @@ namespace FlinkNet.Runtime.State;
 [Internal]
 public class SavepointResources<TKey>(
     IFullSnapshotResources<TKey> snapshotResources, SnapshotExecutionType preferredSnapshotExecutionType)
+    : SavepointResources(preferredSnapshotExecutionType)
 {
     public IFullSnapshotResources<TKey> SnapshotResources { get; } = snapshotResources;
 
-    public SnapshotExecutionType PreferredSnapshotExecutionType { get; } = preferredSnapshotExecutionType;
+    /// <inheritdoc/>
+    internal override ISnapshotStrategyRunner<IKeyedStateHandle> CreateRunner(
+        string description, CloseableRegistry cancelStreamRegistry) =>
+        new SnapshotStrategyRunner<IKeyedStateHandle, IFullSnapshotResources<TKey>>(
+            description,
+            new SavepointSnapshotStrategy<TKey>(SnapshotResources),
+            cancelStreamRegistry,
+            PreferredSnapshotExecutionType);
 }

@@ -16,26 +16,43 @@
  * limitations under the License.
  */
 
+using FlinkNet.Runtime.Checkpoint;
+
 namespace FlinkNet.Runtime.State;
+
+/// <summary>
+/// Any <see cref="ICheckpointableKeyedStateBackend{TKey}"/>.
+///
+/// <para>PORT NOTE: stands in for Java's <c>CheckpointableKeyedStateBackend&lt;?&gt;</c>.</para>
+/// </summary>
+public interface ICheckpointableKeyedStateBackend
+    : IKeyedStateBackend, ISnapshotable<SnapshotResult<IKeyedStateHandle>>, ICloseableBackend
+{
+    /// <summary>The key groups which this state backend is responsible for.</summary>
+    KeyGroupRange KeyGroupRange { get; }
+
+    /// <summary>Untyped variant of <see cref="ICheckpointableKeyedStateBackend{TKey}.Savepoint"/>.</summary>
+    SavepointResources UntypedSavepoint();
+
+    // TODO remove this once heap-based timers are working with RocksDB incremental snapshots!
+
+    /// <summary>Whether the operator has to write its timers itself, because the backend does not include them
+    /// in its snapshot.</summary>
+    bool RequiresLegacySynchronousTimerSnapshots(ISnapshotType checkpointType) => false;
+}
 
 /// <summary>Interface that combines both, the <see cref="IKeyedStateBackend{TKey}"/> interface, which
 /// encapsulates methods responsible for keyed state management and the <see cref="ISnapshotable{T}"/> which
 /// tells the system how to snapshot the underlying state.</summary>
 /// <typeparam name="TKey">The key by which state is keyed.</typeparam>
 public interface ICheckpointableKeyedStateBackend<TKey>
-    : IKeyedStateBackend<TKey>, ISnapshotable<SnapshotResult<IKeyedStateHandle>>
+    : IKeyedStateBackend<TKey>, ICheckpointableKeyedStateBackend
 {
-    /// <summary>The key groups which this state backend is responsible for.</summary>
-    KeyGroupRange KeyGroupRange { get; }
-
     /// <summary>
     /// Returns a <see cref="SavepointResources{TKey}"/> that can be used by
     /// <see cref="SavepointSnapshotStrategy{TKey}"/> to write out a savepoint in the common/unified format.
     /// </summary>
     SavepointResources<TKey> Savepoint();
 
-    /// <summary>Closes the open streams of all snapshots that are still running. Another thread can call this
-    /// method.
-    /// </summary>
-    void Close();
+    SavepointResources ICheckpointableKeyedStateBackend.UntypedSavepoint() => Savepoint();
 }

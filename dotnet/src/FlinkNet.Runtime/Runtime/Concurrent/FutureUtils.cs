@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
@@ -92,6 +93,7 @@ internal static class FutureUtils
     /// <summary>Run the given future if it is not done and then retrieves its result.</summary>
     /// <param name="future">to run if not done and get</param>
     /// <returns>the result after running the future, or null if there is no future</returns>
+    [return: NotNullIfNotNull(nameof(future))]
     public static T? RunIfNotDoneAndGet<T>(IRunnableFuture<T>? future)
         where T : class
     {

@@ -786,6 +786,15 @@ has a native C# equivalent:
      `TimerThread` like that of the RPC layer (`SystemProcessingTimeService`).
      Restored timers whose operator has not asked for them yet are part of the
      next snapshot (PORT NOTE on `InternalTimerServiceImpl`).
+   - ✅ how operators get and save their state: a
+     `StreamTaskStateInitializerImpl` creates the state backends and timers of an
+     operator, and restores them from its part of a checkpoint
+     (`OperatorSubtaskState`), or from a local copy if there is one. The
+     `StreamOperatorStateHandler` takes the snapshots and cleans up if one fails.
+     An operator can also write bytes itself (raw state), as key groups or as
+     partitions that are divided among its instances. If a snapshot is cancelled,
+     the port deletes the files of raw state, which Java leaves behind (PORT NOTE
+     on `StateSnapshotContextSynchronousImpl`).
    - ✅ metrics of tasks and operators: the groups of a TaskManager with its
      jobs, tasks and operators, with configurable scopes (`metrics.scope.*`),
      and statistics about latency (`LatencyStats`). ⬜ still missing: the
@@ -795,8 +804,8 @@ has a native C# equivalent:
      (RocksDB, ForSt), with incremental checkpoints and shared files; the
      changelog; the asynchronous access to state (`State.V2`); compressed
      checkpoints (Snappy); local recovery; the merging of files; queryable
-     state; metrics about the latency and size of state; and what operators
-     need, such as `CheckpointedFunction` and raw state.
+     state; metrics about the latency and size of state; and how tasks report
+     their part of a checkpoint to the JobManager.
    - ⬜ still missing in the exchange of records: partitions in files, as batch
      jobs use them, with compression and tiered storage; channels to other
      machines (Netty → System.IO.Pipelines/Kestrel transport), including those
