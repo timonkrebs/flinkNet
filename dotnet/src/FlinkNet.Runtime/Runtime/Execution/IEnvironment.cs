@@ -18,8 +18,11 @@
 
 using FlinkNet.Api.Common;
 using FlinkNet.Runtime.Accumulators;
+using FlinkNet.Runtime.Checkpoint;
 using FlinkNet.Runtime.ExecutionGraphs;
 using FlinkNet.Runtime.ExternalResource;
+using FlinkNet.Runtime.Io.Network.Api.Writer;
+using FlinkNet.Runtime.Io.Network.Partition.Consumer;
 using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Runtime.JobGraphs.Tasks;
 using FlinkNet.Runtime.Metrics.Groups;
@@ -36,7 +39,8 @@ using Configuration = FlinkNet.Configuration.Configuration;
 /// parallelism), the configurations, the data stream readers and writers, as well as the various components
 /// that are provided by the TaskManager, such as memory manager, I/O manager, ...
 ///
-/// <para>PORT NOTE: it only has what operators need, since the port has no tasks yet.</para>
+/// <para>PORT NOTE: it only has what exists in the port. A task reports a finished checkpoint through its
+/// <see cref="TaskStateManager"/>, as in Java.</para>
 /// </summary>
 public interface IEnvironment
 {
@@ -87,6 +91,31 @@ public interface IEnvironment
 
     /// <summary>The gateway through which operators can send events to the operator coordinators.</summary>
     ITaskOperatorEventGateway OperatorCoordinatorEventGateway { get; }
+
+    /// <summary>Declines a checkpoint. This tells the checkpoint coordinator that this task will not be able
+    /// to successfully complete a certain checkpoint.</summary>
+    /// <param name="checkpointId">The ID of the declined checkpoint.</param>
+    /// <param name="checkpointException">The exception why the checkpoint was declined.</param>
+    void DeclineCheckpoint(long checkpointId, CheckpointException checkpointException);
+
+    /// <summary>
+    /// Marks task execution failed for an external reason (a reason other than the task code itself throwing
+    /// an exception). If the task is already in a terminal state (such as FINISHED, CANCELED, FAILED), or if
+    /// the task is already canceling this does nothing. Otherwise it sets the state to FAILED, and, if the
+    /// invokable code is running, starts an asynchronous thread that aborts that code.
+    ///
+    /// <para>This method never blocks.</para>
+    /// </summary>
+    void FailExternally(Exception cause);
+
+    /// <summary>Where the task writes its records to, one for each output.</summary>
+    IReadOnlyList<IResultPartitionWriter> AllWriters { get; }
+
+    /// <summary>Where the task reads its records from, one for each step before it.</summary>
+    IReadOnlyList<IndexedInputGate> AllInputGates { get; }
+
+    /// <summary>Gives access to the TaskManager that executes the task.</summary>
+    ITaskManagerActions TaskManagerActions { get; }
 
     /// <summary>
     /// Is cancelled as soon as the task is cancelled or has failed.

@@ -18,6 +18,8 @@
 
 using FlinkNet.Metrics;
 using FlinkNet.Runtime.ExecutionGraphs;
+using FlinkNet.Runtime.Io.Network.Metrics;
+using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Runtime.Metrics;
 using FlinkNet.Runtime.Metrics.Groups;
 using FlinkNet.Util.Clocks;
@@ -25,8 +27,7 @@ using Xunit;
 
 namespace FlinkNet.Tests.Runtime.Metrics.Groups;
 
-/// <summary>Tests for the <see cref="TaskIOMetricGroup"/>. The snapshots for the JobManager are not ported
-/// yet.</summary>
+/// <summary>Tests for the <see cref="TaskIOMetricGroup"/>.</summary>
 public class TaskIOMetricGroupTest
 {
     private readonly ManualClock _clock = new(42_000_000);
@@ -100,6 +101,39 @@ public class TaskIOMetricGroupTest
         Assert.Equal(SoftSleepTime, _taskIO.SoftBackPressuredTimePerSecond.Count);
         Assert.Equal(HardSleepTime, _taskIO.HardBackPressuredTimePerSecond.Count);
         Assert.Equal(IOSleepTime, _taskIO.ChangelogBusyTimeMsPerSecond.Count);
+
+        // test IOMetrics instantiation
+        IOMetrics io = _taskIO.CreateSnapshot();
+        Assert.Equal(32L, io.NumRecordsIn);
+        Assert.Equal(64L, io.NumRecordsOut);
+        Assert.Equal(132L, io.NumBytesIn);
+        Assert.Equal(314L, io.NumBytesOut);
+        Assert.Equal(SoftSleepTime, io.AccumulateIdleTime);
+        Assert.Equal(SoftSleepTime + HardSleepTime, io.AccumulateBackPressuredTime);
+        Assert.Equal(_taskIO.AccumulatedBusyTime, io.AccumulateBusyTime);
+        Assert.Empty(io.ResultPartitionBytes!);
+    }
+
+    [Fact]
+    public void TestResultPartitionBytesMetrics()
+    {
+        var c1 = new ResultPartitionBytesCounter(2);
+        var c2 = new ResultPartitionBytesCounter(2);
+        c1.Inc(0, 32L);
+        c1.Inc(1, 64L);
+        c2.IncAll(128L);
+
+        var resultPartitionID1 = new IntermediateResultPartitionID();
+        var resultPartitionID2 = new IntermediateResultPartitionID();
+        _taskIO.RegisterResultPartitionBytesCounter(resultPartitionID1, c1);
+        _taskIO.RegisterResultPartitionBytesCounter(resultPartitionID2, c2);
+
+        IReadOnlyDictionary<IntermediateResultPartitionID, ResultPartitionBytes> resultPartitionBytes =
+            _taskIO.CreateSnapshot().ResultPartitionBytes!;
+
+        Assert.Equal(2, resultPartitionBytes.Count);
+        Assert.Equal(new[] { 32L, 64L }, resultPartitionBytes[resultPartitionID1].SubpartitionBytes);
+        Assert.Equal(new[] { 128L, 128L }, resultPartitionBytes[resultPartitionID2].SubpartitionBytes);
     }
 
     [Fact]

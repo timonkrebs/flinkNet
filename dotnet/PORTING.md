@@ -858,6 +858,10 @@ has a native C# equivalent:
      its channels and combines their watermarks. The
      `StreamMultipleInputProcessor` reads several inputs in turn, or as the
      operator selects them (`IInputSelectable`).
+   - ✅ checkpoints of a task: the `SubtaskCheckpointCoordinatorImpl` sends the
+     barrier on, lets all operators take a snapshot of their state, and writes
+     the state in the background (`AsyncCheckpointRunnable`). The result goes
+     to the `ITaskStateManager`.
    - ⬜ still missing for operators: windows; the operators of sources and
      sinks, of asynchronous calls and of whole partitions; operators with more
      than two inputs (`AbstractStreamOperatorV2`), and sources that are chained
@@ -869,8 +873,7 @@ has a native C# equivalent:
      (RocksDB, ForSt), with incremental checkpoints and shared files; the
      changelog; the asynchronous access to state (`State.V2`); compressed
      checkpoints (Snappy); local recovery; the merging of files; queryable
-     state; metrics about the latency and size of state; and how tasks report
-     their part of a checkpoint to the JobManager.
+     state; and metrics about the latency and size of state.
    - ⬜ still missing in the exchange of records: partitions in files, as batch
      jobs use them, with compression and tiered storage; channels to other
      machines (Netty → System.IO.Pipelines/Kestrel transport), including those

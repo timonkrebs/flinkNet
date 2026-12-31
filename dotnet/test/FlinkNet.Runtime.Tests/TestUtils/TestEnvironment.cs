@@ -16,11 +16,15 @@
  * limitations under the License.
  */
 
+using System.Collections.Concurrent;
 using FlinkNet.Api.Common;
 using FlinkNet.Runtime.Accumulators;
+using FlinkNet.Runtime.Checkpoint;
 using FlinkNet.Runtime.Execution;
 using FlinkNet.Runtime.ExecutionGraphs;
 using FlinkNet.Runtime.ExternalResource;
+using FlinkNet.Runtime.Io.Network.Api.Writer;
+using FlinkNet.Runtime.Io.Network.Partition.Consumer;
 using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Runtime.JobGraphs.Tasks;
 using FlinkNet.Runtime.Metrics.Groups;
@@ -36,6 +40,8 @@ using Configuration = FlinkNet.Configuration.Configuration;
 /// <c>MockEnvironment</c>.</summary>
 public sealed class TestEnvironment : IEnvironment
 {
+    private readonly TaskCompletionSource<Exception> _externalFailure = new();
+
     public ExecutionConfig ExecutionConfig { get; init; } = new();
 
     public JobID JobID { get; init; } = new();
@@ -74,4 +80,28 @@ public sealed class TestEnvironment : IEnvironment
         new RecordingTaskOperatorEventGateway();
 
     public CancellationToken CancellationToken { get; init; }
+
+    public IReadOnlyList<IResultPartitionWriter> AllWriters { get; init; } = [];
+
+    public IReadOnlyList<IndexedInputGate> AllInputGates { get; init; } = [];
+
+    public ITaskManagerActions TaskManagerActions { get; init; } = new RecordingTaskManagerActions();
+
+    /// <summary>The checkpoints that have been declined.</summary>
+    public ConcurrentQueue<(long CheckpointId, CheckpointException Cause)> DeclinedCheckpoints { get; } =
+        new();
+
+    /// <summary>What happens when a checkpoint is declined, in addition to recording this.</summary>
+    public Action<long, CheckpointException>? OnDeclineCheckpoint { get; init; }
+
+    /// <summary>The first failure that has been reported by another thread.</summary>
+    public Task<Exception> ExternalFailure => _externalFailure.Task;
+
+    public void DeclineCheckpoint(long checkpointId, CheckpointException checkpointException)
+    {
+        DeclinedCheckpoints.Enqueue((checkpointId, checkpointException));
+        OnDeclineCheckpoint?.Invoke(checkpointId, checkpointException);
+    }
+
+    public void FailExternally(Exception cause) => _externalFailure.TrySetResult(cause);
 }
