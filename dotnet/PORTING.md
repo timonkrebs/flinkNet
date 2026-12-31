@@ -357,8 +357,9 @@ has a native C# equivalent:
      version/culture/key token, recursive over generic arguments), so snapshots survive assembly and runtime
      upgrades and rollbacks; streams are structurally identical to
      Java's but not byte-portable across the runtimes (PORT NOTE).
-     `FlinkSerializedDataTest` checks this with the files that Flink 1.7
-     to 2.2 have saved for Java's upgrade tests.
+     `FlinkSerializedDataTest`, in the tests of the core and of the
+     runtime, checks this with the files that Flink 1.7 to 2.2 have saved
+     for Java's upgrade tests.
    - ✅ `GenericArraySerializer` + `GenericArraySerializerSnapshot`
      (component class persisted in the outer snapshot for format
      parity and validated against `typeof(C)` on read; the ctor drops
@@ -797,7 +798,6 @@ has a native C# equivalent:
      partitions that are divided among its instances. If a snapshot is cancelled,
      the port deletes the files of raw state, which Java leaves behind (PORT NOTE
      on `StateSnapshotContextSynchronousImpl`).
-   - ✅ metrics of tasks and operators: the groups of a TaskManager with its
    - ✅ operators: an operator calls the function of a step for each record, and
      connects it with its state, timers, side outputs and metrics. There are
      operators for the simple functions, such as `IMapFunction<TIn, TOut>` and
@@ -820,17 +820,18 @@ has a native C# equivalent:
      it its runtime context (PORT NOTEs on `ProcessedElement`,
      `AbstractUdfStreamOperator<TOut, TFunction>` and
      `AbstractStreamOperator<TOut>`).
+   - ✅ metrics of tasks and operators: the groups of a TaskManager with its
      jobs, tasks and operators, with configurable scopes (`metrics.scope.*`),
      and statistics about latency (`LatencyStats`). ⬜ still missing: the
      registry that passes metrics to reporters, the groups of the JobManager,
      and the service that the web UI asks for metrics.
-   - ⬜ still missing for state: the state backends that keep state on disk
    - ⬜ still missing for operators: windows; the operators of sources and
      sinks, of asynchronous calls and of whole partitions; operators with more
      than two inputs (`AbstractStreamOperatorV2`); the coordinators, which
      control the parallel instances of an operator; and the execution of a
      `StreamTask`, which runs a chain of operators in its mailbox. So far, this
      class only has what operators need from it.
+   - ⬜ still missing for state: the state backends that keep state on disk
      (RocksDB, ForSt), with incremental checkpoints and shared files; the
      changelog; the asynchronous access to state (`State.V2`); compressed
      checkpoints (Snappy); local recovery; the merging of files; queryable

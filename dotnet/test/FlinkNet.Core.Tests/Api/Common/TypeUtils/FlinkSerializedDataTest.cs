@@ -16,11 +16,8 @@
  * limitations under the License.
  */
 
-using System.Buffers.Binary;
 using System.Globalization;
 using System.Numerics;
-using System.Text;
-using System.Text.RegularExpressions;
 using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
@@ -31,6 +28,7 @@ using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
 using FlinkNet.Types;
 using Xunit;
+using static FlinkNet.Tests.Api.Common.TypeUtils.FlinkSerializedData;
 using static FlinkNet.Tests.Api.Common.TypeUtils.SerializerTestUtils;
 
 namespace FlinkNet.Tests.Api.Common.TypeUtils;
@@ -47,10 +45,7 @@ namespace FlinkNet.Tests.Api.Common.TypeUtils;
 public class FlinkSerializedDataTest
 {
     private static readonly ILookup<string, string> DirectoriesBySpecification =
-        Directory.GetDirectories(FindTestResources())
-            .Select(path => (path, match: Regex.Match(Path.GetFileName(path), @"^(.+)-\d+\.\d+$")))
-            .Where(directory => directory.match.Success)
-            .ToLookup(directory => directory.match.Groups[1].Value, directory => directory.path);
+        FindDirectories("flink-core");
 
     /// <summary>These serializers are not ported yet, except for those of decimals and rows, which have tests
     /// of their own.</summary>
@@ -236,148 +231,18 @@ public class FlinkSerializedDataTest
             DirectoriesBySpecification.Select(directories => directories.Key).Order(),
             Specifications.Keys.Concat(OtherSpecifications).Order());
 
-    private static string FindTestResources()
-    {
-        for (string? path = AppContext.BaseDirectory; path is not null; path = Path.GetDirectoryName(path))
-        {
-            string resources = Path.Combine(path, "flink-core", "src", "test", "resources");
-            if (Directory.Exists(resources))
-            {
-                return resources;
-            }
-        }
-        throw new DirectoryNotFoundException("The test needs the Java modules of this repository.");
-    }
-
-    // --------------------------------------------------------------------------------------------
-    //  Comparison
-    // --------------------------------------------------------------------------------------------
-
-    private interface ISpecification
-    {
-        void AssertCompatible(string directory);
-    }
-
-    private sealed class Specification<T>(TypeSerializer<T> serializer, T record) : ISpecification
-    {
-        public void AssertCompatible(string directory)
-        {
-            // write the object first, because the snapshot of some serializers depends on it
-            byte[] data = Write(serializer, record);
-            byte[] flinkData =
-                TranslateTypeNames(File.ReadAllBytes(Path.Combine(directory, "test-data")), data);
-            Assert.Equal(data, flinkData);
-
-            TypeSerializerSnapshot<T> flinkSnapshot = AssertSameSnapshot(serializer, directory);
-            TypeSerializerSchemaCompatibility<T> compatibility =
-                serializer.SnapshotConfiguration().ResolveSchemaCompatibility(flinkSnapshot);
-            Assert.True(
-                compatibility.IsCompatibleAsIs() || compatibility.IsCompatibleWithReconfiguredSerializer());
-
-            TypeSerializer<T> restoredSerializer = flinkSnapshot.RestoreSerializer();
-            Assert.Equal(record, Read(restoredSerializer, flinkData));
-            Assert.Equal(flinkData, Write(restoredSerializer, record));
-            Assert.Equal(flinkData, Copy(restoredSerializer, flinkData));
-        }
-    }
-
-    /// <summary>Asserts that the port writes the same snapshot as Flink, and reads the one of
-    /// Flink.</summary>
-    private static TypeSerializerSnapshot<T> AssertSameSnapshot<T>(
-        TypeSerializer<T> serializer, string directory)
-    {
-        byte[] snapshot = WriteSnapshot(serializer.SnapshotConfiguration());
-        byte[] flinkSnapshot =
-            TranslateTypeNames(File.ReadAllBytes(Path.Combine(directory, "serializer-snapshot")), snapshot);
-        Assert.Equal(snapshot, flinkSnapshot);
-        return (TypeSerializerSnapshot<T>)ReadSnapshot(flinkSnapshot);
-    }
-
-    /// <summary>Replaces the names of Java's classes by the ones that the port writes at the same places.
-    /// They must be the same apart from their namespaces and outer classes.</summary>
-    private static byte[] TranslateTypeNames(byte[] flinkData, byte[] data)
-    {
-        var flinkInput = new DataInputDeserializer(flinkData);
-        var output = new DataOutputSerializer(data.Length + 1);
-        var names = new List<(int Position, int AdditionalLength)>();
-        while (flinkInput.Available > 0)
-        {
-            if (FindTypeName(data, output.Length) is string typeName)
-            {
-                string flinkTypeName = flinkInput.ReadUTF();
-                Assert.Equal(
-                    GetSimpleName(flinkTypeName), GetSimpleName(Type.GetType(typeName, throwOnError: true)!));
-                names.Add((output.Length, typeName.Length - flinkTypeName.Length));
-                output.WriteUTF(typeName);
-            }
-            else
-            {
-                output.WriteByte(flinkInput.ReadByte());
-            }
-        }
-
-        // adjust the lengths of the parts that contain these names (the entries of a LinkedOptionalMap)
-        byte[] translated = output.GetCopyOfBuffer();
-        for (int i = 0; i + sizeof(int) <= Math.Min(data.Length, translated.Length); i++)
-        {
-            int length = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(i));
-            int flinkLength = BinaryPrimitives.ReadInt32BigEndian(translated.AsSpan(i));
-            int start = i + sizeof(int);
-            if (length != flinkLength
-                && length - flinkLength
-                    == names.Where(name => name.Position >= start && name.Position < start + length)
-                        .Sum(name => name.AdditionalLength))
-            {
-                BinaryPrimitives.WriteInt32BigEndian(translated.AsSpan(i), length);
-            }
-        }
-        return translated;
-    }
-
-    /// <summary>The name at the given position ("Namespace.Type, Assembly" with its length before it), or
-    /// null if there is something else.</summary>
-    private static string? FindTypeName(byte[] data, int position)
-    {
-        if (position + 2 > data.Length)
-        {
-            return null;
-        }
-        ReadOnlySpan<byte> remaining = data.AsSpan(position + 2);
-        int length = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(position));
-        string name = length <= remaining.Length ? Encoding.UTF8.GetString(remaining[..length]) : "";
-        return Regex.IsMatch(name, @"^(FlinkNet|System)\..+, ") ? name : null;
-    }
-
-    /// <summary>The name of Java's class. Those for arrays have the type of the elements in their names,
-    /// but the port has one class for all of them. The one for Either tells it from Scala's.</summary>
-    private static string GetSimpleName(string flinkTypeName) =>
-        Regex.Replace(
-            flinkTypeName.Split('.', '$')[^1],
-            "^[A-Z][a-z]+(?=PrimitiveArraySerializer)|^Java(?=EitherSerializer)",
-            "");
-
-    /// <summary>The name of the port's class. If a snapshot says that the values are converted (in this test
-    /// <c>long?</c> to <c>long</c>), it is the name of the actual snapshot.</summary>
-    private static string GetSimpleName(Type type) =>
-        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ConvertingSerializerSnapshot<,,>)
-            ? GetSimpleName(type.GetGenericArguments()[^1])
-            : type.Name.Split('`')[0];
-
     // --------------------------------------------------------------------------------------------
     //  Specifications
     // --------------------------------------------------------------------------------------------
 
-    private static Specification<T> Specify<T>(TypeSerializer<T> serializer, T record) =>
-        new(serializer, record);
-
-    private static Specification<T> SpecifyDetectedType<T>(T record, params Type[] registeredSubclasses)
+    private static ISpecification SpecifyDetectedType<T>(T record, params Type[] registeredSubclasses)
     {
         var config = new SerializerConfigImpl();
         Array.ForEach(registeredSubclasses, config.RegisterPojoType);
         return Specify(TypeInformation.Of<T>().CreateSerializer(config), record);
     }
 
-    private static Specification<StaticSchemaPojo> SpecifyNonRegisteredSubclass() =>
+    private static ISpecification SpecifyNonRegisteredSubclass() =>
         SpecifyDetectedType<StaticSchemaPojo>(
             new StaticSchemaPojoSubclassA
             {
@@ -387,7 +252,7 @@ public class FlinkSerializedDataTest
                 subclassField = 911108,
             });
 
-    private static Specification<StaticSchemaPojo> SpecifyRegisteredSubclasses() =>
+    private static ISpecification SpecifyRegisteredSubclasses() =>
         SpecifyDetectedType<StaticSchemaPojo>(
             new StaticSchemaPojoSubclassB
             {
