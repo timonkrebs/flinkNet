@@ -436,6 +436,10 @@ public class Configuration
         }
     }
 
+    /// <summary>Returns the value under the given key as it has been stored, or null if there is
+    /// none.</summary>
+    internal object? GetRawValue(string key) => TryGetRawValue(key, false, out object? value) ? value : null;
+
     private bool TryGetRawValue(string key, bool canBePrefixMap, [NotNullWhen(true)] out object? rawValue)
     {
         if (key is null)

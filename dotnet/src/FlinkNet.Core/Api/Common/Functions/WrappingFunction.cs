@@ -21,12 +21,30 @@ using FlinkNet.Api.Common.Functions.Util;
 
 namespace FlinkNet.Api.Common.Functions;
 
-/// <summary>Wrapper around <see cref="IFunction"/>.</summary>
+/// <summary>
+/// Wrapper around <see cref="IFunction"/>.
+///
+/// <para>PORT NOTE: stands in for Java's <c>WrappingFunction&lt;?&gt;</c>.</para>
+/// </summary>
 [Internal]
-public abstract class WrappingFunction<T>(T wrappedFunction) : AbstractRichFunction
+public abstract class WrappingFunction : AbstractRichFunction
+{
+    private protected WrappingFunction()
+    {
+    }
+
+    internal abstract IFunction UntypedWrappedFunction { get; }
+}
+
+/// <summary>Wrapper around <see cref="IFunction"/>.</summary>
+/// <typeparam name="T">The type of the wrapped function.</typeparam>
+[Internal]
+public abstract class WrappingFunction<T>(T wrappedFunction) : WrappingFunction
     where T : IFunction
 {
     public T WrappedFunction { get; } = wrappedFunction;
+
+    internal override IFunction UntypedWrappedFunction => WrappedFunction;
 
     public override void Open(IOpenContext openContext) =>
         FunctionUtils.OpenFunction(WrappedFunction, openContext);

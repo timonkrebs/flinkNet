@@ -334,10 +334,10 @@ has a native C# equivalent:
      DelegatingConfiguration now implement the binary `Read`/`Write`
      wire format (type tags 0–6, StringValue-encoded strings);
      UnmodifiableConfiguration blocks `Read` (documented deviation).
-     `VersionedIOReadableWritable` added with the snapshot machinery.
-     Deferred: `PostVersionedIOReadableWritable`,
-     `SimpleVersionedSerializerTypeSerializerProxy`, split assigners
-     (runtime).
+     `VersionedIOReadableWritable` added with the snapshot machinery, and
+     `PostVersionedIOReadableWritable` with the timers of operators.
+     Deferred: `SimpleVersionedSerializerTypeSerializerProxy`, split
+     assigners (runtime).
    - ✅ serializer snapshots: `TypeSerializerSnapshot` (abstract class
      pair — the non-generic base replaces Java's wildcard plumbing and
      carries internal untyped bridges; `TypeSerializer` gained the
