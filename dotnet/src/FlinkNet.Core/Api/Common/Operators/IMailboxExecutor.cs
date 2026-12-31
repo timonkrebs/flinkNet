@@ -229,12 +229,13 @@ public interface IMailboxExecutor
     /// mailbox thread to yield from a currently ongoing action to another command. The method blocks until
     /// another command to run is available in the mailbox and must only be called from the mailbox thread to
     /// not violate the single-threaded execution model.
+    ///
+    /// <para>PORT NOTE: if the command throws an exception, this one is passed on as it is. Java wraps a
+    /// checked exception into a <c>FlinkRuntimeException</c>.</para>
     /// </summary>
     /// <exception cref="ThreadInterruptedException">Thrown on interruption.</exception>
     /// <exception cref="InvalidOperationException">Thrown if the mailbox is closed and can no longer supply
     /// commands for yielding.</exception>
-    /// <exception cref="FlinkNet.Util.FlinkRuntimeException">Thrown if the executed command has thrown an
-    /// exception.</exception>
     void Yield();
 
     /// <summary>
@@ -242,13 +243,14 @@ public interface IMailboxExecutor
     /// mailbox thread to yield from a currently ongoing action to another command. The method returns true if
     /// a command was found and executed or false if the mailbox was empty. Must only be called from the
     /// mailbox thread to not violate the single-threaded execution model.
+    ///
+    /// <para>PORT NOTE: if the command throws an exception, this one is passed on as it is. Java wraps a
+    /// checked exception into a <c>FlinkRuntimeException</c>.</para>
     /// </summary>
     /// <returns>True on successful yielding to another command, false if there was no command to yield
     /// to.</returns>
     /// <exception cref="InvalidOperationException">Thrown if the mailbox is closed and can no longer supply
     /// commands for yielding.</exception>
-    /// <exception cref="FlinkNet.Util.FlinkRuntimeException">Thrown if the executed command has thrown an
-    /// exception.</exception>
     bool TryYield();
 
     /// <summary>

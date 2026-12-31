@@ -828,6 +828,11 @@ has a native C# equivalent:
      and statistics about latency (`LatencyStats`). ⬜ still missing: the
      registry that passes metrics to reporters, the groups of the JobManager,
      and the service that the web UI asks for metrics.
+   - ✅ mailbox: all code of a task runs in one thread. In a loop, the
+     `MailboxProcessor` processes the next record and executes the mails that
+     others have put into the mailbox of the task, such as a timer or a
+     checkpoint. An operator that waits for something lets the mails of the
+     operators after it run in the meantime (`IMailboxExecutor.Yield`).
    - ⬜ still missing for operators: windows; the operators of sources and
      sinks, of asynchronous calls and of whole partitions; operators with more
      than two inputs (`AbstractStreamOperatorV2`); the coordinators, which
