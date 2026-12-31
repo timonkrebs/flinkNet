@@ -106,6 +106,10 @@ dotnet test
 | `org.apache.flink.runtime.rpc`            | `FlinkNet.Runtime.Rpc`            |
 | `org.apache.flink.runtime.rpc.exceptions` | `FlinkNet.Runtime.Rpc.Exceptions` |
 | `org.apache.flink.runtime.rpc.pekko`      | `FlinkNet.Runtime.Rpc.Local`      |
+| `org.apache.flink.streaming.<package>`    | `FlinkNet.Streaming.<Package>`, except: |
+| `org.apache.flink.streaming.api.watermark` | `FlinkNet.Streaming.Api.Watermarks` |
+| `org.apache.flink.streaming.runtime.streamrecord` | `FlinkNet.Streaming.Runtime.StreamRecords` |
+| `org.apache.flink.streaming.runtime.watermarkstatus` | `FlinkNet.Streaming.Runtime.WatermarkStatuses` |
 | `org.apache.flink.types`                  | `FlinkNet.Types`                  |
 | `org.apache.flink.util`                   | `FlinkNet.Util`                   |
 | `org.apache.flink.util.clock`             | `FlinkNet.Util.Clocks`            |
@@ -770,6 +774,10 @@ has a native C# equivalent:
      take the next checkpoint (PORT NOTEs on `CopyOnWriteStateMap`,
      `SavepointValueFormat`, `StateTable`, `DefaultOperatorStateBackend`,
      `TtlReduceFunction` and `TtlReducingState`).
+   - ✅ elements of a stream, as operators exchange them: records with a
+     timestamp (`StreamRecord<T>`), watermarks, latency markers and so on, with
+     the `StreamElementSerializer<T>`. The `StatusWatermarkValve` combines the
+     watermarks of several inputs.
    - ⬜ still missing for state: the state backends that keep state on disk
      (RocksDB, ForSt), with incremental checkpoints and shared files; the
      changelog; the asynchronous access to state (`State.V2`); compressed
