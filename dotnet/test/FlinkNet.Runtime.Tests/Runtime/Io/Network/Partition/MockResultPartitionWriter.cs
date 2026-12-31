@@ -32,9 +32,9 @@ public class MockResultPartitionWriter : IResultPartitionWriter
 
     public virtual int NumberOfSubpartitions => 1;
 
-    public int NumTargetKeyGroups => 1;
+    public virtual int NumTargetKeyGroups => 1;
 
-    public Task AllDataProcessedFuture => Task.CompletedTask;
+    public virtual Task AllDataProcessedFuture => Task.CompletedTask;
 
     public bool IsFinished => false;
 
@@ -72,7 +72,7 @@ public class MockResultPartitionWriter : IResultPartitionWriter
     {
     }
 
-    public void NotifyEndOfData(StopMode mode)
+    public virtual void NotifyEndOfData(StopMode mode)
     {
     }
 
@@ -104,7 +104,7 @@ public class MockResultPartitionWriter : IResultPartitionWriter
     {
     }
 
-    public Task GetAvailableFuture() => Task.CompletedTask;
+    public virtual Task GetAvailableFuture() => Task.CompletedTask;
 
     public void Dispose() => GC.SuppressFinalize(this);
 }

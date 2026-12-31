@@ -17,6 +17,9 @@
  */
 
 using FlinkNet.Api.Common.Operators;
+using FlinkNet.Runtime.Io.Network.Api.Writer;
+using FlinkNet.Runtime.Plugable;
+using FlinkNet.Streaming.Runtime.StreamRecords;
 using FlinkNet.Streaming.Runtime.Tasks;
 using FlinkNet.Streaming.Runtime.Tasks.Mailbox;
 using FlinkNet.Tests.TestUtils;
@@ -28,7 +31,7 @@ namespace FlinkNet.Tests.Streaming.Util;
 /// <param name="environment">The environment of the task.</param>
 /// <param name="processingTimeService">Runs the timers of the operators.</param>
 public sealed class MockStreamTask(TestEnvironment environment, IProcessingTimeService processingTimeService)
-    : StreamTask(environment)
+    : StreamTask(environment, null, null, null)
 {
     /// <summary>The mails of the task, which have to be executed by the test.</summary>
     public TestMailbox Mailbox { get; } = new();
@@ -37,6 +40,14 @@ public sealed class MockStreamTask(TestEnvironment environment, IProcessingTimeS
 
     public override IProcessingTimeServiceFactory ProcessingTimeServiceFactory =>
         new SingleService(processingTimeService);
+
+    protected override void Init()
+    {
+    }
+
+    private protected override OperatorChain CreateOperatorChain(
+        IRecordWriterDelegate<SerializationDelegate<StreamElement>> recordWriter) =>
+        throw new NotSupportedException("The mock doesn't run operators.");
 
     private sealed class SingleMailbox(TestMailbox mailbox) : IMailboxExecutorFactory
     {

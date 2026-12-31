@@ -62,6 +62,9 @@ public class TestTaskStateManager(
     /// <summary>Is done as soon as the task has finished a checkpoint.</summary>
     public Task FirstReport => _firstReport.Task;
 
+    /// <summary>Is called in the thread of the task's checkpoint, after this one has been reported.</summary>
+    public Action<long>? OnReported { get; set; }
+
     public SubTaskInitializationMetrics? ReportedInitializationMetrics { get; private set; }
 
     public bool IsTaskDeployedAsFinished =>
@@ -82,6 +85,7 @@ public class TestTaskStateManager(
             new Report(checkpointMetrics, acknowledgedState, localState);
         Volatile.Write(ref _reportedCheckpointId, checkpointMetaData.CheckpointId);
         _firstReport.TrySetResult();
+        OnReported?.Invoke(checkpointMetaData.CheckpointId);
     }
 
     public virtual void ReportIncompleteTaskStateSnapshots(

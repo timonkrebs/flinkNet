@@ -862,13 +862,22 @@ has a native C# equivalent:
      barrier on, lets all operators take a snapshot of their state, and writes
      the state in the background (`AsyncCheckpointRunnable`). The result goes
      to the `ITaskStateManager`.
+   - ✅ chain of operators as a task: a `StreamTask<TOut, TOperator>` restores
+     the state of its operators, reads their input, fires their timers and takes
+     their checkpoints, all in its mailbox. At its end, it waits until its last
+     records are part of a checkpoint. It also closes everything if it fails or
+     is cancelled. The `OneInputStreamTask<TIn, TOut>` is for operators with one
+     input. A background part of a checkpoint that is stuck does not hold up the
+     next checkpoint, and a task that is cancelled early closes all its
+     operators (PORT NOTEs on `StreamTask`).
+   - ⬜ still missing for tasks: unaligned checkpoints, because the records that
+     a barrier overtakes cannot be saved yet. A task refuses to start with them.
+     Inputs that are sorted, as batch jobs use them.
    - ⬜ still missing for operators: windows; the operators of sources and
      sinks, of asynchronous calls and of whole partitions; operators with more
      than two inputs (`AbstractStreamOperatorV2`), and sources that are chained
-     to them; the coordinators, which control the parallel instances of an
-     operator; and the execution of a `StreamTask`, which runs a chain of
-     operators in its mailbox. So far, this class only has what operators need
-     from it.
+     to them; and the coordinators, which control the parallel instances of an
+     operator.
    - ⬜ still missing for state: the state backends that keep state on disk
      (RocksDB, ForSt), with incremental checkpoints and shared files; the
      changelog; the asynchronous access to state (`State.V2`); compressed

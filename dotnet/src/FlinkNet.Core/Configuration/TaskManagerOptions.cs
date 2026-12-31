@@ -100,6 +100,18 @@ public static class TaskManagerOptions
                     + " Task cancellation timeout only applies to task cancellation and does not apply to"
                     + " task closing/clean-up caused by a task failure or a clean shutdown.");
 
+    /// <summary>This configures how long we wait for the timers in milliseconds to finish all pending timer
+    /// threads when the stream task is cancelled.</summary>
+    [Documentation.Section(Documentation.Sections.AllTaskManager)]
+    public static readonly ConfigOption<TimeSpan> TaskCancellationTimeoutTimers =
+        ConfigOptions.Key("task.cancellation.timers.timeout")
+            .DurationType()
+            .DefaultValue(TimeSpan.FromMilliseconds(7500))
+            .WithDeprecatedKeys("timerservice.exceptional.shutdown.timeout")
+            .WithDescription(
+                "Time we wait for the timers to finish all pending timer threads"
+                    + " when the stream task is cancelled.");
+
     // ------------------------------------------------------------------------
     //  Memory of the network stack
     // ------------------------------------------------------------------------

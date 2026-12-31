@@ -19,6 +19,7 @@
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Core.Memory;
 using FlinkNet.Runtime.Event;
+using FlinkNet.Runtime.Io.Network.Api;
 using FlinkNet.Streaming.Runtime.StreamRecords;
 
 namespace FlinkNet.Tests.Runtime.Io.Network.Partition;
@@ -47,4 +48,6 @@ public class RecordOrEventCollectingResultPartitionWriter(
             output.Add(@event);
         }
     }
+
+    public override void NotifyEndOfData(StopMode mode) => BroadcastEvent(new EndOfData(mode), false);
 }

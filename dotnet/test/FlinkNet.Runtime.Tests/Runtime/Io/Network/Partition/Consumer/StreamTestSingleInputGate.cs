@@ -36,30 +36,27 @@ namespace FlinkNet.Tests.Runtime.Io.Network.Partition.Consumer;
 /// <see cref="SendElement"/> to offer an element on a specific channel. Use <see cref="SendEvent"/> to offer
 /// an event on the specified channel. Use <see cref="EndInput"/> to notify all channels of input end.
 /// </summary>
-/// <typeparam name="T">The type of the records.</typeparam>
-public sealed class StreamTestSingleInputGate<T>
+public class StreamTestSingleInputGate
 {
     private const int BufferSize = 1024;
 
     private readonly TestInputChannel[] _inputChannels;
     private readonly ConcurrentQueue<object>[] _inputQueues;
-    private readonly TypeSerializer<T> _serializer;
+    private readonly TypeSerializer<StreamElement> _serializer;
 
-    public StreamTestSingleInputGate(
-        int numInputChannels, TypeSerializer<T> serializer, int gateIndex = 0)
+    /// <param name="serializer">Serializes the elements that are sent.</param>
+    /// <param name="inputGate">The gate, whose channels are set here.</param>
+    public StreamTestSingleInputGate(TypeSerializer<StreamElement> serializer, SingleInputGate inputGate)
     {
         _serializer = serializer;
-        InputGate = new SingleInputGateBuilder
-        {
-            NumberOfChannels = numInputChannels,
-            GateIndex = gateIndex,
-        }.Build();
-        _inputChannels = TestInputChannel.CreateInputChannels(InputGate, numInputChannels);
+        InputGate = inputGate;
+        _inputChannels = TestInputChannel.CreateInputChannels(inputGate, inputGate.NumberOfInputChannels);
         _inputQueues = [.. _inputChannels.Select(_ => new ConcurrentQueue<object>())];
-        for (int i = 0; i < numInputChannels; i++)
+        for (int i = 0; i < _inputChannels.Length; i++)
         {
-            ConcurrentQueue<object> queue = _inputQueues[i];
-            _inputChannels[i].AddBufferAndAvailability(() => GetNext(queue));
+            int channel = i;
+            _inputChannels[i].AddBufferAndAvailability(() => GetNext(channel));
+            _inputChannels[i].ActionOnResumed = () => Notify(channel);
         }
     }
 
@@ -84,18 +81,30 @@ public sealed class StreamTestSingleInputGate<T>
         }
     }
 
-    /// <summary>Returns true iff all input queues are empty.</summary>
-    public bool AllQueuesEmpty() => _inputQueues.All(queue => queue.IsEmpty);
+    /// <summary>Returns true iff all input queues are empty, or wait for the barriers of other
+    /// channels.</summary>
+    public bool HasNothingToRead() => Enumerable.Range(0, _inputChannels.Length).All(HasNothingToRead);
+
+    private bool HasNothingToRead(int channel) =>
+        _inputChannels[channel].IsBlocked || _inputQueues[channel].IsEmpty;
 
     private void Send(object input, int channel)
     {
         _inputQueues[channel].Enqueue(input);
-        _inputChannels[channel].NotifyChannelNonEmpty();
+        Notify(channel);
     }
 
-    private BufferAndAvailability? GetNext(ConcurrentQueue<object> queue)
+    private void Notify(int channel)
     {
-        if (!queue.TryDequeue(out object? next))
+        if (!HasNothingToRead(channel))
+        {
+            _inputChannels[channel].NotifyChannelNonEmpty();
+        }
+    }
+
+    private BufferAndAvailability? GetNext(int channel)
+    {
+        if (_inputChannels[channel].IsBlocked || !_inputQueues[channel].TryDequeue(out object? next))
         {
             return null;
         }
@@ -106,17 +115,20 @@ public sealed class StreamTestSingleInputGate<T>
             AbstractEvent @event => EventSerializer.ToBuffer(@event, hasPriority: false),
             _ => Serialize((StreamElement)next),
         };
+
+        // A task sends nothing after a barrier until this one has got the barriers of all channels. Java's
+        // class does not consider this.
+        _inputChannels[channel].IsBlocked = buffer.DataType.IsBlockingUpstream();
         return new BufferAndAvailability(
-            buffer, queue.IsEmpty ? BufferDataType.None : BufferDataType.DataBuffer, 0, 0);
+            buffer, HasNothingToRead(channel) ? BufferDataType.None : BufferDataType.DataBuffer, 0, 0);
     }
 
     private IBuffer Serialize(StreamElement element)
     {
-        var serializationDelegate =
-            new SerializationDelegate<StreamElement>(new StreamElementSerializer<T>(_serializer))
-            {
-                Instance = element,
-            };
+        var serializationDelegate = new SerializationDelegate<StreamElement>(_serializer)
+        {
+            Instance = element,
+        };
         using BufferBuilder bufferBuilder = BufferBuilderTestUtils.CreateBufferBuilder(BufferSize);
         BufferConsumer bufferConsumer = bufferBuilder.CreateBufferConsumer();
         bufferBuilder.AppendAndCommit(
@@ -125,3 +137,14 @@ public sealed class StreamTestSingleInputGate<T>
         return BufferBuilderTestUtils.BuildSingleBuffer(bufferConsumer);
     }
 }
+
+/// <summary>A <see cref="StreamTestSingleInputGate"/> for the records of one type.</summary>
+/// <param name="numInputChannels">The number of channels of the gate.</param>
+/// <param name="serializer">Serializes the records.</param>
+/// <param name="gateIndex">The index of the gate.</param>
+/// <typeparam name="T">The type of the records.</typeparam>
+public sealed class StreamTestSingleInputGate<T>(
+    int numInputChannels, TypeSerializer<T> serializer, int gateIndex = 0)
+    : StreamTestSingleInputGate(
+        new StreamElementSerializer<T>(serializer),
+        new SingleInputGateBuilder { NumberOfChannels = numInputChannels, GateIndex = gateIndex }.Build());

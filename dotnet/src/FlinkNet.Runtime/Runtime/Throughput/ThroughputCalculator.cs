@@ -62,7 +62,7 @@ public class ThroughputCalculator(Clock clock)
     }
 
     /// <returns>Calculated throughput based on the collected data for the last period.</returns>
-    public long CalculateThroughput()
+    public virtual long CalculateThroughput()
     {
         if (_measurementStartTime != NotTracked)
         {
