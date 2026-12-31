@@ -449,6 +449,11 @@ internal sealed class ObjectCopier
     /// <summary>What has to be done in order to copy an object of a type.</summary>
     private sealed class CopyPlan
     {
+        /// <summary>How many types are checked at most for a field. The structs in a collection can refer to
+        /// ever new types, such as <c>Node&lt;T&gt;</c> with a list of
+        /// <c>Node&lt;Node&lt;T&gt;&gt;</c>.</summary>
+        private const int MaxCheckedTypes = 100;
+
         private static readonly ConditionalWeakTable<Type, CopyPlan> Plans = [];
 
         /// <summary>Types whose objects never change, or that are made for being shared. The same is true of
@@ -497,7 +502,7 @@ internal sealed class ObjectCopier
 
         private static CopyPlan Create(Type type)
         {
-            if (IsShared(type))
+            if (IsShared(type, []))
             {
                 return new CopyPlan(CopyKind.Shared);
             }
@@ -521,9 +526,7 @@ internal sealed class ObjectCopier
             }
 
             FieldInfo[] fields = [.. GetInstanceFields(type)];
-            FieldInfo[] fieldsToReset = IsFrameworkType(type)
-                ? []
-                : [.. fields.Where(field => field.IsDefined(typeof(NonSerializedAttribute)))];
+            FieldInfo[] fieldsToReset = IsFrameworkType(type) ? [] : [.. fields.Where(IsNotSerialized)];
             FieldInfo[] fieldsToCopy =
                 [.. fields.Except(fieldsToReset).Where(field => HasToBeCopied(field.FieldType))];
             if (IsBoundToResource(type)
@@ -546,19 +549,36 @@ internal sealed class ObjectCopier
 
         /// <summary>Whether a field with the given type could refer to an object that must not be
         /// shared.</summary>
-        private static bool HasToBeCopied(Type type)
+        private static bool HasToBeCopied(Type type) => HasToBeCopied(type, []);
+
+        /// <param name="type">The type of a field.</param>
+        /// <param name="checkedTypes">The types that this search has already checked, or still checks, since
+        /// a struct can contain itself if there is a collection in between. The search ends at the first type
+        /// that has to be copied, so the types in this set don't have to be checked again.</param>
+        private static bool HasToBeCopied(Type type, HashSet<Type> checkedTypes)
         {
-            if (!type.IsValueType)
+            if (!checkedTypes.Add(type))
             {
-                return !IsShared(type);
+                return false;
             }
 
-            CopyPlan plan = Of(type);
-            return type == typeof(nint) || type == typeof(nuint)
-                || plan.HasMembersToCopy || plan.Kind == CopyKind.NotCopyable;
+            return type == typeof(nint) || type == typeof(nuint) || checkedTypes.Count > MaxCheckedTypes
+                || (!IsShared(type, checkedTypes)
+                    && (!type.IsValueType || HasFieldsToCopy(type, checkedTypes)));
         }
 
-        private static bool IsShared(Type type)
+        private static bool HasFieldsToCopy(Type type, HashSet<Type> checkedTypes)
+        {
+            bool isFrameworkType = IsFrameworkType(type);
+            return GetInstanceFields(type).Any(
+                field => (!isFrameworkType && IsNotSerialized(field))
+                    || HasToBeCopied(field.FieldType, checkedTypes));
+        }
+
+        private static bool IsNotSerialized(FieldInfo field) =>
+            field.IsDefined(typeof(NonSerializedAttribute));
+
+        private static bool IsShared(Type type, HashSet<Type> checkedTypes)
         {
             if (type.IsPrimitive || type.IsEnum || Array.Exists(SharedTypes, type.IsAssignableTo))
             {
@@ -567,13 +587,14 @@ internal sealed class ObjectCopier
 
             if (FindGenericType(type, ImmutableCollections) is { } collection)
             {
-                return !Array.Exists(collection.GetGenericArguments(), HasToBeCopied);
+                return !Array.Exists(
+                    collection.GetGenericArguments(), element => HasToBeCopied(element, checkedTypes));
             }
 
             // comparers without settings, such as EqualityComparer<T>.Default, are compared by reference
-            return !type.IsAbstract && IsFrameworkType(type)
+            return !type.IsAbstract && !type.IsValueType && IsFrameworkType(type)
                 && (type.IsAssignableTo(typeof(IEqualityComparer)) || type.IsAssignableTo(typeof(IComparer)))
-                && !GetInstanceFields(type).Any(field => HasToBeCopied(field.FieldType));
+                && !HasFieldsToCopy(type, checkedTypes);
         }
 
         /// <summary>Whether the class is one of .NET, or derives from one, that has to be disposed.

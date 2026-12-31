@@ -172,6 +172,7 @@ public class ObjectCopierTest
             Number = 5,
             Text = "text",
             Struct = new TransientStruct { Kept = [1], Dropped = [2] },
+            Cached = new CachedNumber { Number = 6, Square = 36 },
         };
         original.SetHidden("hidden");
 
@@ -183,6 +184,8 @@ public class ObjectCopierTest
         Assert.Null(copy.GetHidden());
         Assert.Equal(new[] { 1 }, copy.Struct.Kept);
         Assert.Null(copy.Struct.Dropped);
+        Assert.Equal(6, copy.Cached.Number);
+        Assert.Equal(0, copy.Cached.Square);
         Assert.Equal(5, original.Number);
         Assert.Equal(new[] { 2 }, original.Struct.Dropped);
     }
@@ -286,6 +289,39 @@ public class ObjectCopierTest
         }
 
         Assert.Equal(shared[^1], copy[^1]);
+    }
+
+    /// <summary>A struct can contain itself if there is a collection in between.</summary>
+    [Fact]
+    public void TestRecursiveStructs()
+    {
+        // nothing in such a tree can change, so it is shared
+        var tree = new Tree(1, [new Tree(2, []), new Tree(3, [])]);
+        Func<Tree> function = () => tree;
+        Assert.Same(tree.Children, InstantiationUtil.Clone(function)().Children);
+        Assert.Same(tree.Children, InstantiationUtil.Clone<object>(tree.Children));
+
+        var parent = new Parent([new Child([], [1]), new Child([new Parent([])], [2])]);
+        ImmutableArray<Child> children = parent.Children;
+        ImmutableArray<Child> copies = InstantiationUtil.Clone(new Holder<Parent>(parent)).Value.Children;
+        copies[0].Values.Add(3);
+        Assert.Equal([1], children[0].Values);
+        Assert.Equal([1, 3], copies[0].Values);
+        Assert.Equal([2], copies[1].Values);
+        Assert.Empty(copies[1].Parents[0].Children);
+    }
+
+    /// <summary>Each of these structs refers to a type that is even longer.</summary>
+    [Fact]
+    public void TestEndlessTypes()
+    {
+        var endless = new Endless<int>(1, [new Endless<Endless<int>>(new Endless<int>(2, []), [])]);
+
+        Endless<int> copy = InstantiationUtil.Clone(new Holder<Endless<int>>(endless)).Value;
+
+        Assert.Equal(1, copy.Value);
+        Assert.Equal(2, copy.Next[0].Value.Value);
+        Assert.Empty(copy.Next[0].Next);
     }
 
     [Fact]
@@ -938,6 +974,21 @@ public class ObjectCopierTest
         public int[] Values { get; } = values;
     }
 
+    private sealed record Holder<T>(T Value);
+
+    private readonly record struct Tree(int Value, ImmutableList<Tree> Children);
+
+    private readonly struct Endless<T>(T value, ImmutableList<Endless<Endless<T>>> next)
+    {
+        public T Value { get; } = value;
+
+        public ImmutableList<Endless<Endless<T>>> Next { get; } = next;
+    }
+
+    private readonly record struct Parent(ImmutableArray<Child> Children);
+
+    private readonly record struct Child(ImmutableList<Parent> Parents, List<int> Values);
+
     private sealed class CountingFunction(string name) : IMapFunction<int, int>
     {
         public string Name { get; } = name;
@@ -968,6 +1019,14 @@ public class ObjectCopierTest
         public nint Pointer;
     }
 
+    private struct CachedNumber
+    {
+        public int Number;
+
+        [NonSerialized]
+        public int Square;
+    }
+
     private abstract class WithHiddenField
     {
         [NonSerialized]
@@ -986,6 +1045,8 @@ public class ObjectCopierTest
         public int Number;
 
         public TransientStruct Struct;
+
+        public CachedNumber Cached;
 
         [field: NonSerialized]
         public string? Text { get; set; }
