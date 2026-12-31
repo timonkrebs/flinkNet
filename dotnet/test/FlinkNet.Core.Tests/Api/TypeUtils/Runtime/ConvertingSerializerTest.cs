@@ -164,7 +164,10 @@ public class ConvertingListSerializerTest() : ConvertingCollectionSerializerTest
 
 /// <inheritdoc/>
 public class ConvertingEnumerableSerializerTest() : ConvertingCollectionSerializerTestBase<IEnumerable<int>>(
-    new List<int>(), new[] { 1, 2 }, new HashSet<int> { 3 }, Enumerable.Range(4, 5));
+    new List<int>(), new[] { 1, 2 }, new HashSet<int> { 3 }, Enumerable.Range(4, 5))
+{
+    protected override bool CanBeKey(IEnumerable<int> datum) => datum is not ISet<int>;
+}
 
 /// <inheritdoc/>
 public class ConvertingDictionarySerializerTest()

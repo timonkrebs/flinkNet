@@ -44,6 +44,8 @@ public class RowSerializerTest : SerializerTestBase<Row>
 
     protected override int ExpectedLength => -1;
 
+    protected override bool CanBeKey(Row datum) => datum.GetFieldNames(false) is null;
+
     protected override Row[] GetTestData()
     {
         Row positionedRow = Row.WithPositions(RowKind.UpdateBefore, 4);

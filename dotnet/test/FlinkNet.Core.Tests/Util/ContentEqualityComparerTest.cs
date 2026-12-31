@@ -25,12 +25,16 @@ using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
 using FlinkNet.Api.Tuples;
+using FlinkNet.Api.TypeUtils;
 using FlinkNet.Core.Memory;
 using FlinkNet.Types;
 using FlinkNet.Util;
 using Xunit;
+using InvalidProgramException = FlinkNet.Api.Common.InvalidProgramException;
 
 namespace FlinkNet.Tests.Util;
+
+using Types = FlinkNet.Api.Common.TypeInfo.Types;
 
 /// <summary>
 /// Tests for the <see cref="ContentEqualityComparer{T}"/>.
@@ -84,12 +88,8 @@ public class ContentEqualityComparerTest
         AssertHashCode(898798087, Row.Of("customer 1", 7, null));
         AssertHashCode(-1772121738, Row.OfKind(RowKind.Delete, "customer 1", 7));
         AssertHashCode(
-            1970273,
-            Row.Of(new List<int> { 1, 2 }, new[] { 1, 2 }, new Dictionary<string, int> { ["a"] = 1 }));
-        Row namedRow = Row.WithNames();
-        namedRow.SetField("name", "Ada");
-        namedRow.SetField("age", 36);
-        AssertHashCode(3404693, namedRow);
+            2095296,
+            Row.Of(new List<int> { 1, 2 }, new[] { "a", "b" }, new Dictionary<string, int> { ["a"] = 1 }));
 
         AssertHashCode(-1581185937, Either.Left<string, long>("customer 1"));
         AssertHashCode(7, Either.Right<string, long>(7L));
@@ -114,6 +114,9 @@ public class ContentEqualityComparerTest
 
         // like a list with these elements
         AssertHashCode(994, new[] { 1, 2 });
+        AssertHashCode(
+            2000064,
+            Row.Of(new List<int> { 1, 2 }, new[] { 1, 2 }, new Dictionary<string, int> { ["a"] = 1 }));
 
         // (31 * (31 * Id + Name)) + Customer, by the length of the names and then in alphabetical order
         const int idAndName = (31 * 5) + 97;
@@ -276,6 +279,167 @@ public class ContentEqualityComparerTest
         AssertNotEqual<object>(new Dictionary<int, int>(), new HashSet<int>());
     }
 
+    /// <summary>A dictionary or a set can compare its elements in another way, but only their content
+    /// matters.</summary>
+    [Fact]
+    public void TestCollectionsWithOtherComparers()
+    {
+        // never equal in the dictionary
+        Check(WithKeys(NewKey("a")), WithKeys(NewKey("a")), WithKeys(NewKey("b")));
+        Check(WithKeys([1, 2]), WithKeys([1, 2]), WithKeys([2, 1]));
+        Check(
+            new HashSet<object> { NewKey("a") },
+            new HashSet<object> { NewKey("a") },
+            new HashSet<object> { NewKey("b") });
+
+        // equal in the dictionary
+        Check(
+            WithKeys(new CaseInsensitive("a")),
+            WithKeys(new CaseInsensitive("a")),
+            WithKeys(new CaseInsensitive("A")));
+        Check(
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["a"] = 0 },
+            new Dictionary<string, int> { ["a"] = 0 },
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["A"] = 0 });
+
+        // the same content more than once
+        Check(
+            WithKeys(NewKey("a"), NewKey("a"), NewKey("b")),
+            new Dictionary<object, int> { [NewKey("b")] = 2, [NewKey("a")] = 1, [NewKey("a")] = 0 },
+            WithKeys(NewKey("a"), NewKey("b"), NewKey("a")));
+        Check(
+            new HashSet<object?> { NewKey("a"), NewKey("a"), null },
+            new HashSet<object?> { null, NewKey("a"), NewKey("a") },
+            new HashSet<object?> { NewKey("a"), null });
+
+        static ClassWithoutEquals NewKey(string name) => new() { Name = name };
+
+        // the values are the positions of the keys
+        static Dictionary<T, int> WithKeys<T>(params T[] keys)
+            where T : notnull =>
+            keys.Select(KeyValuePair.Create).ToDictionary();
+
+        static void Check(object collection, object sameContent, object otherContent)
+        {
+            AssertEqual(collection, sameContent);
+            AssertNotEqual(collection, otherContent);
+            AssertEqual(Row.Of(collection), Row.Of(sameContent));
+            AssertNotEqual(Row.Of(collection), Row.Of(otherContent));
+        }
+    }
+
+    /// <summary>The value of a field that is declared as a list can be an array, but is restored as a
+    /// list.</summary>
+    [Fact]
+    public void TestCollectionsInRows()
+    {
+        Check(new[] { 1, 2 }, new List<int> { 1, 2 });
+        Check(new byte[] { 1, 200 }, new List<byte> { 1, 200 });
+        Check(new sbyte[] { 1, -2 }, ImmutableList.Create<sbyte>(1, -2));
+        Check(new[] { 0.5, -0.0 }, new List<double> { 0.5, -0.0 });
+        Check(new[] { "a", null }, new List<string?> { "a", null });
+        Check(new int[][] { [1], [2, 3] }, new List<IList<int>> { new List<int> { 1 }, new[] { 2, 3 } });
+        Check(new SavingsAccount[] { new(1, "x", 0.5) }, new Account[] { new SavingsAccount(1, "x", 0.5) });
+        Check(ImmutableSortedSet.Create("b", "a", "c"), new HashSet<string> { "b", "a", "c" });
+
+        AssertNotEqual(Row.Of(new[] { 1, 2 }), Row.Of(new List<int> { 2, 1 }));
+        AssertNotEqual(Row.Of(new[] { 1, 2 }), Row.Of(new HashSet<int> { 1, 2 }));
+        AssertNotEqual(Row.Of(new List<int> { 1, 2 }), Row.Of(ImmutableSortedSet.Create(1, 2)));
+
+        static void Check(object value, object restored)
+        {
+            AssertEqual(Row.Of(value), Row.Of(restored));
+            AssertEqual(Row.Of("a", Row.Of(value)), Row.Of("a", Row.Of(restored)));
+            AssertEqual(
+                Row.Of(new Dictionary<string, object> { ["a"] = value }),
+                Row.Of(new Dictionary<string, object> { ["a"] = restored }));
+        }
+    }
+
+    /// <summary>After it has been restored, the row also has positions.</summary>
+    [Fact]
+    public void TestRowWithoutPositions()
+    {
+        Row row = Row.WithNames();
+        row.SetField("name", "Ada");
+        row.SetField("age", 36);
+        Assert.Equal(
+            "A row that was created with Row.WithNames() cannot be used in a key, since it would have "
+                + "another hash code after it has been restored. Use Row.Of() or Row.WithPositions() "
+                + "instead.",
+            Assert.Throws<InvalidProgramException>(
+                () => ContentEqualityComparer<Row>.Default.GetHashCode(row)).Message);
+        Assert.Throws<InvalidProgramException>(
+            () => ContentEqualityComparer<Tuple1<Row>>.Default.GetHashCode(Tuple1.Of(Row.Of(row))));
+
+        Row restored = RowUtils.CreateRowWithNamedPositions(
+            RowKind.Insert, ["Ada", 36], new() { ["name"] = 0, ["age"] = 1 });
+        AssertEqual(restored, Row.Of("Ada", 36));
+    }
+
+    /// <summary>A serializer creates a collection of another class, whose elements can be compared in
+    /// another way.</summary>
+    [Fact]
+    public void TestRestoredCollections()
+    {
+        StringComparer ignoreCase = StringComparer.OrdinalIgnoreCase;
+        Check<IList<int>>(
+            new[] { 2, 1 }, ImmutableSortedSet.Create(2, 1), new ArraySegment<int>([1, 2, 3], 1, 2));
+        Check<IEnumerable<int>>(
+            new[] { 2, 1 }, ImmutableSortedSet.Create(2, 1), new Queue<int>([2, 1]), Enumerable.Range(4, 2));
+        Check<IReadOnlyCollection<Account>>(new SavingsAccount[] { new(1, "x", 0.5) });
+        Check<ISet<string>>(
+            new SortedSet<string>(ignoreCase) { "B", "a" }, ImmutableSortedSet.Create(ignoreCase, "B", "a"));
+        Check<IDictionary<string, int[]>>(
+            new SortedDictionary<string, int[]>(ignoreCase) { ["B"] = [1], ["a"] = [2, 3] },
+            ImmutableDictionary.CreateRange(ignoreCase, [KeyValuePair.Create("B", new[] { 1 })]));
+        Check<Dictionary<ClassWithoutEquals, IEnumerable<int>>>(
+            new Dictionary<ClassWithoutEquals, IEnumerable<int>>
+            {
+                [new() { Id = 1 }] = Enumerable.Range(4, 2),
+                [new() { Id = 1 }] = new[] { 2, 1 },
+            });
+
+        static void Check<T>(params T[] values)
+            where T : notnull
+        {
+            TypeSerializer<T> serializer =
+                TypeInformation.Of<T>().CreateSerializer(new SerializerConfigImpl());
+            foreach (T value in values)
+            {
+                var output = new DataOutputSerializer(64);
+                serializer.Serialize(value, output);
+                T restored = serializer.Deserialize(new DataInputDeserializer(output.GetCopyOfBuffer()));
+                Assert.True(ContentEqualityComparer<T>.Default.Equals(value, restored));
+                Assert.Equal(
+                    ContentEqualityComparer<T>.Default.GetHashCode(value),
+                    ContentEqualityComparer<T>.Default.GetHashCode(restored));
+            }
+        }
+    }
+
+    /// <summary>These types are serialized as a list, so a set would be restored as one.</summary>
+    [Fact]
+    public void TestInterfacesOfListsAndSets()
+    {
+        AssertEqual(new Tags(["a", "b"]), new Tags(new List<string> { "a", "b" }));
+        AssertNotEqual(new Tags(["a", "b"]), new Tags(["b", "a"]));
+        AssertNotEqual(new Tags(["a", "b"]), new Tags(null));
+
+        Assert.Equal(
+            $"A set cannot be used in a key as '{typeof(IReadOnlyCollection<string>)}', since it would be a "
+                + $"list after it has been restored. Declare it as '{typeof(IReadOnlySet<string>)}' instead.",
+            Assert.Throws<InvalidProgramException>(
+                () => ContentEqualityComparer<Tags>.Default.GetHashCode(
+                    new Tags(new HashSet<string> { "a", "b" }))).Message);
+        Assert.Throws<InvalidProgramException>(
+            () => ContentEqualityComparer<IEnumerable<int>>.Default.GetHashCode(new SortedSet<int>()));
+        Assert.Throws<InvalidProgramException>(
+            () => ContentEqualityComparer<ICollection<int>>.Default.GetHashCode(new HashSet<int>()));
+        Assert.Throws<InvalidProgramException>(
+            () => ContentEqualityComparer<List<IEnumerable<int>>>.Default.GetHashCode([new HashSet<int>()]));
+    }
+
     /// <summary>A value has the same hash code no matter as which type it is declared.</summary>
     [Fact]
     public void TestSubclasses()
@@ -330,6 +494,16 @@ public class ContentEqualityComparerTest
         AssertNotEqual<Celsius>(new Celsius(20), new RoundedCelsius(20.6));
         AssertEqual(new RoundedCelsius(20.6), new RoundedCelsius(21.4));
         AssertNotEqual<object>(new RoundedCelsius(20.6), 21);
+
+        // by a factory that is registered for a collection
+        TypeExtractor.RegisterFactory(typeof(IList<Reading>), typeof(ReadingsFactory));
+        ContentEqualityComparer<IList<Reading>> comparer = ContentEqualityComparer<IList<Reading>>.Default;
+        Reading[] readings = [new(1, "warm")];
+        List<Reading> sameId = [new(1, "cold")];
+        Assert.True(comparer.Equals(readings, sameId));
+        Assert.Equal(comparer.GetHashCode(readings), comparer.GetHashCode(sameId));
+        Assert.False(comparer.Equals(readings, [new(2, "warm")]));
+        AssertNotEqual<IEnumerable<Reading>>(readings, sameId);
     }
 
     [Fact]
@@ -396,11 +570,13 @@ public class ContentEqualityComparerTest
 
     private sealed record Basket(int[] Amounts, List<string> Articles);
 
+    private sealed record Tags(IReadOnlyCollection<string>? Names);
+
     private sealed record Node(int Value, Node? Next);
 
     private sealed record FirstUse(int Id);
 
-    private sealed class ClassWithoutEquals
+    public sealed class ClassWithoutEquals
     {
         public int Id;
 
@@ -411,9 +587,9 @@ public class ContentEqualityComparerTest
     {
     }
 
-    private record Account(int Id, string Owner) : IAccount;
+    public record Account(int Id, string Owner) : IAccount;
 
-    private sealed record SavingsAccount(int Id, string Owner, double Rate) : Account(Id, Owner);
+    public sealed record SavingsAccount(int Id, string Owner, double Rate) : Account(Id, Owner);
 
     private sealed class CaseInsensitive(string name)
     {
@@ -456,6 +632,16 @@ public class ContentEqualityComparerTest
         public void Write(IDataOutputView output) => output.WriteInt(Degrees);
 
         public void Read(IDataInputView input) => Degrees = input.ReadInt();
+    }
+
+    public record Reading(int Id, string Comment);
+
+    /// <summary>Its serializer leaves out the comments.</summary>
+    private sealed class ReadingsFactory : TypeInfoFactory<IList<Reading>>
+    {
+        public override TypeInformation<IList<Reading>> CreateTypeInfo(
+            Type t, IReadOnlyDictionary<string, TypeInformation?> genericParameters) =>
+            Types.List(Types.Pojo<Reading>(new Dictionary<string, TypeInformation> { ["Id"] = Types.Int }));
     }
 
     [TypeInfo(typeof(CelsiusFactory))]

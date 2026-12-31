@@ -26,8 +26,8 @@ namespace FlinkNet.Runtime.State;
 ///
 /// <para>PORT NOTE: Java uses the <c>hashCode</c> of a key. In .NET, this would differ from process to
 /// process, so the port computes the hash code from the content of the key, see
-/// <see cref="ContentEqualityComparer"/>. A key that Java has as well is in the same key group as
-/// there.</para>
+/// <see cref="ContentEqualityComparer"/>. A key that Java has as well is in the same key group as there,
+/// except for rows with arrays of a primitive type.</para>
 /// </summary>
 public static class KeyGroupRangeAssignment
 {
@@ -56,6 +56,9 @@ public static class KeyGroupRangeAssignment
     /// <returns>the key-group to which the given key is assigned</returns>
     /// <exception cref="Api.Common.Functions.InvalidTypesException">If the type of the key has private
     /// fields, so that its content is not known.</exception>
+    /// <exception cref="Api.Common.InvalidProgramException">If the key would have another hash code after it
+    /// has been restored: a row that only has names, or a set that is declared as an
+    /// <see cref="IEnumerable{T}"/> or a similar type.</exception>
     public static int AssignToKeyGroup<TKey>(TKey key, int maxParallelism)
     {
         ArgumentNullException.ThrowIfNull(key);

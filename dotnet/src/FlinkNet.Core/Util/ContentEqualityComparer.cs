@@ -21,6 +21,7 @@ using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using FlinkNet.Api.Common.Functions;
 using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeInfo;
@@ -29,6 +30,7 @@ using FlinkNet.Api.TypeUtils;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
 using FlinkNet.Types;
+using InvalidProgramException = FlinkNet.Api.Common.InvalidProgramException;
 
 namespace FlinkNet.Util;
 
@@ -42,13 +44,17 @@ namespace FlinkNet.Util;
 ///
 /// <list type="bullet">
 /// <item><description>For all types that Java has as well, such as strings, numbers, dates and tuples, the
-/// hash codes are those of Java.</description></item>
+/// hash codes are those of Java. The only exception are rows with arrays of a primitive type, see
+/// <see cref="RowUtils.DeepHashCode"/>.</description></item>
 /// <item><description>The content of a class or struct are its fields, except for those with
 /// <c>[NonSerialized]</c>. If the class has its own <c>Equals</c>, that one is not used: it could ignore the
 /// case of a string, for example, which its hash code would not. In Java, state in RocksDB does not use
 /// <c>equals</c> either.</description></item>
 /// <item><description>For a class that has its own serializer, from a <see cref="TypeInfoFactory{T}"/> or as
 /// an <see cref="IValue"/>, the content is what this serializer writes.</description></item>
+/// <item><description>The type that a collection is declared as decides how it is compared, since its
+/// serializer depends on it, too: an <see cref="IEnumerable{T}"/> is a list, for example. The declared types
+/// of the fields of a row are not known, so the class of the value decides there.</description></item>
 /// <item><description>The hash code of an enum constant is that of its name, since saved state knows it by
 /// this name. In Java, enums cannot be keys.</description></item>
 /// </list>
@@ -88,12 +94,36 @@ internal abstract class ContentEqualityComparer
 
     private protected abstract int GetObjectHashCode(object value);
 
-    /// <summary>Creates the comparer of a type.</summary>
+    /// <summary>Creates the comparer for values that are declared as the given type.</summary>
     private protected static ContentEqualityComparer Create(Type type) =>
-        // an object can belong to a subclass
-        type.IsValueType || type.IsSealed
-            ? GetExactComparer(type)
-            : Instantiate(typeof(SubclassComparer<>), [type]);
+        CreateCollectionComparer(type)
+            // an object can belong to a subclass
+            ?? (type.IsValueType || type.IsSealed
+                ? GetExactComparer(type)
+                : Instantiate(typeof(SubclassComparer<>), [type]));
+
+    /// <summary>Creates the comparer for a type that is serialized as a list, a set or a dictionary. Returns
+    /// null for other types.</summary>
+    private static ContentEqualityComparer? CreateCollectionComparer(Type type)
+    {
+        Type serializedType = type.IsSZArray
+            ? typeof(IList<>).MakeGenericType(type.GetElementType()!)
+            : TypeConversion.GetSerializedType(type);
+        Type? definition = serializedType.IsGenericType ? serializedType.GetGenericTypeDefinition() : null;
+        Type? comparer =
+            definition == typeof(IList<>) ? typeof(ListComparer<,>)
+            : definition == typeof(ISet<>) ? typeof(SetComparer<,>)
+            : definition == typeof(IDictionary<,>) ? typeof(DictionaryComparer<,,>)
+            : null;
+        if (comparer is null)
+        {
+            return null;
+        }
+        // a factory can also be registered for a type of .NET
+        return TypeExtractor.GetTypeWithFactory(type) is { } typeWithFactory
+            ? Instantiate(typeof(SerializedContentComparer<,>), [type, typeWithFactory])
+            : Instantiate(comparer, [type, .. serializedType.GetGenericArguments()]);
+    }
 
     private static ContentEqualityComparer GetExactComparer(Type type) =>
         BasicComparers.GetValueOrDefault(type) ?? ExactComparers.GetOrAdd(type, CreateExactComparer);
@@ -128,11 +158,18 @@ internal abstract class ContentEqualityComparer
         {
             return new RowComparer();
         }
-        if (typeof(IList).IsAssignableFrom(type)
-            || typeof(IDictionary).IsAssignableFrom(type)
-            || JavaPrimitives.IsSetType(type))
+        // the type that the elements are declared as is not known here
+        if (typeof(IDictionary).IsAssignableFrom(type))
         {
-            return Instantiate(typeof(CollectionComparer<>), [type]);
+            return Instantiate(typeof(DictionaryComparer<,,>), [type, typeof(object), typeof(object)]);
+        }
+        if (JavaPrimitives.IsSetType(type))
+        {
+            return Instantiate(typeof(SetComparer<,>), [type, typeof(object)]);
+        }
+        if (typeof(IList).IsAssignableFrom(type))
+        {
+            return Instantiate(typeof(ListComparer<,>), [type, typeof(object)]);
         }
         return Instantiate(typeof(FieldsComparer<>), [type]);
     }
@@ -300,8 +337,22 @@ internal abstract class ContentEqualityComparer
         public override bool Equals(Row? x, Row? y) =>
             x is null ? y is null : x.EqualsWith(y, ContentEqualityComparer<object?>.Default);
 
-        public override int GetHashCode(Row? value) =>
-            value?.GetHashCodeWith(ContentEqualityComparer<object?>.Default) ?? 0;
+        /// <inheritdoc/>
+        /// <remarks>PORT NOTE: in Java, the state of a row that only has names is not found any more after it
+        /// has been restored.</remarks>
+        /// <exception cref="InvalidProgramException">If the row only has names. After it has been restored,
+        /// it also has positions, and therefore another hash code.</exception>
+        public override int GetHashCode(Row? value)
+        {
+            if (value?.GetFieldNames(includeNamedPositions: false) is not null)
+            {
+                throw new InvalidProgramException(
+                    "A row that was created with Row.WithNames() cannot be used in a key, since it would "
+                        + "have another hash code after it has been restored. Use Row.Of() or "
+                        + "Row.WithPositions() instead.");
+            }
+            return value?.GetHashCodeWith(ContentEqualityComparer<object?>.Default) ?? 0;
+        }
     }
 
     /// <summary>For a left or a right value.</summary>
@@ -325,70 +376,130 @@ internal abstract class ContentEqualityComparer
                 : ContentEqualityComparer<TRight>.Default.GetHashCode(value.GetRight());
     }
 
-    /// <summary>For arrays, lists, dictionaries and sets. Two collections of different classes can be equal,
-    /// since a serializer does not keep the class.</summary>
-    private sealed class CollectionComparer<T> : ContentEqualityComparer<T>
+    /// <summary>For arrays, lists, sets and dictionaries. Two collections of different classes can be equal,
+    /// since a serializer does not keep the class. The hash codes are computed like in Java.</summary>
+    private abstract class CollectionComparer<T> : ContentEqualityComparer<T>
     {
-        private static readonly ContentEqualityComparer<object?> ElementComparer =
-            ContentEqualityComparer<object?>.Default;
-
-        public override bool Equals(T? x, T? y) => x is null || y is null
-            ? x is null && y is null
-            : ObjectEquals(x, y);
+        public override bool Equals(T? x, T? y) =>
+            ReferenceEquals(x, y) || (x is not null && y is not null && ContentEquals(x, y));
 
         private protected override bool ObjectEquals(object first, object second) =>
-            (first, second) switch
-            {
-                (IDictionary x, IDictionary y) =>
-                    x.Count == y.Count && ToDictionary(x) is var entries && ToDictionary(y).All(entry =>
-                        entries.TryGetValue(entry.Key, out object? value)
-                            && ElementComparer.Equals(value, entry.Value)),
-                (IList x, IList y) => x.Cast<object?>().SequenceEqual(y.Cast<object?>(), ElementComparer),
-                _ => JavaPrimitives.IsSet(first)
-                    && JavaPrimitives.IsSet(second)
-                    && ((IEnumerable)first).Cast<object?>().ToHashSet(ElementComparer).SetEquals(
-                        ((IEnumerable)second).Cast<object?>()),
-            };
+            IsSameKind(second) && ContentEquals(first, second);
 
-        private static Dictionary<object, object?> ToDictionary(IDictionary dictionary)
+        /// <summary>Whether an object of another class is a list, a set or a dictionary, too.</summary>
+        private protected abstract bool IsSameKind(object other);
+
+        private protected abstract bool ContentEquals(object first, object second);
+
+        private protected static IEnumerable<TElement> GetElements<TElement>(object collection) =>
+            collection as IEnumerable<TElement> ?? ((IEnumerable)collection).Cast<TElement>();
+
+        /// <summary>Compares elements that have no order. The collections cannot look them up themselves,
+        /// since they can compare them in another way. For the same reason, they can contain the same content
+        /// more than once.</summary>
+        private protected static bool HaveSameElements<TElement>(
+            IEnumerable<TElement> first, IEnumerable<TElement> second)
         {
-            var result = new Dictionary<object, object?>(ElementComparer!);
-            foreach (DictionaryEntry entry in dictionary)
+            // an element can be null, a tuple cannot
+            var counts = new Dictionary<ValueTuple<TElement>, int>(
+                ContentEqualityComparer<ValueTuple<TElement>>.Default);
+            foreach (TElement element in first)
             {
-                result.Add(entry.Key, entry.Value);
+                CollectionsMarshal.GetValueRefOrAddDefault(counts, new(element), out _)++;
             }
-            return result;
+            foreach (TElement element in second)
+            {
+                CollectionsMarshal.GetValueRefOrAddDefault(counts, new(element), out _)--;
+            }
+            return counts.Values.All(count => count == 0);
         }
+    }
 
-        // the formulas are those of Java
+    /// <summary>For arrays and lists, and for interfaces such as <see cref="IEnumerable{T}"/>, which are
+    /// serialized as a list, too.</summary>
+    private sealed class ListComparer<T, TElement> : CollectionComparer<T>
+    {
+        private protected override bool IsSameKind(object other) =>
+            other is IList && !JavaPrimitives.IsSet(other);
+
+        private protected override bool ContentEquals(object first, object second) =>
+            GetElements<TElement>(first).SequenceEqual(
+                GetElements<TElement>(second), ContentEqualityComparer<TElement>.Default);
+
+        /// <inheritdoc/>
+        /// <exception cref="InvalidProgramException">If it is a set. After it has been restored, it is a
+        /// list, for which the order of the elements matters.</exception>
         public override int GetHashCode(T? value)
         {
-            int hash = value is IList ? 1 : 0;
-            switch (value)
+            if (value is null)
             {
-                case null:
-                    break;
-                case IDictionary dictionary:
-                    foreach (DictionaryEntry entry in dictionary)
-                    {
-                        hash += ElementComparer.GetHashCode(entry.Key)
-                            ^ ElementComparer.GetHashCode(entry.Value);
-                    }
-                    break;
-                case IList list:
-                    foreach (object? element in list)
-                    {
-                        hash = (31 * hash) + ElementComparer.GetHashCode(element);
-                    }
-                    break;
-                default:
-                    foreach (object? element in (IEnumerable)value)
-                    {
-                        hash += ElementComparer.GetHashCode(element);
-                    }
-                    break;
+                return 0;
+            }
+            if (value is not IList && JavaPrimitives.IsSet(value))
+            {
+                throw new InvalidProgramException(
+                    $"A set cannot be used in a key as '{typeof(T)}', since it would be a list after it has "
+                        + $"been restored. Declare it as '{typeof(IReadOnlySet<TElement>)}' instead.");
+            }
+            int hash = 1;
+            foreach (TElement element in GetElements<TElement>(value))
+            {
+                hash = (31 * hash) + ContentEqualityComparer<TElement>.Default.GetHashCode(element);
             }
             return hash;
+        }
+    }
+
+    private sealed class SetComparer<T, TElement> : CollectionComparer<T>
+    {
+        private protected override bool IsSameKind(object other) => JavaPrimitives.IsSet(other);
+
+        private protected override bool ContentEquals(object first, object second) =>
+            HaveSameElements(GetElements<TElement>(first), GetElements<TElement>(second));
+
+        public override int GetHashCode(T? value)
+        {
+            int hash = 0;
+            foreach (TElement element in value is null ? [] : GetElements<TElement>(value))
+            {
+                hash += ContentEqualityComparer<TElement>.Default.GetHashCode(element);
+            }
+            return hash;
+        }
+    }
+
+    private sealed class DictionaryComparer<T, TKey, TValue> : CollectionComparer<T>
+    {
+        private protected override bool IsSameKind(object other) => other is IDictionary;
+
+        private protected override bool ContentEquals(object first, object second) =>
+            HaveSameElements(GetEntries(first), GetEntries(second));
+
+        public override int GetHashCode(T? value)
+        {
+            int hash = 0;
+            foreach ((TKey key, TValue entryValue) in value is null ? [] : GetEntries(value))
+            {
+                hash += ContentEqualityComparer<TKey>.Default.GetHashCode(key)
+                    ^ ContentEqualityComparer<TValue>.Default.GetHashCode(entryValue);
+            }
+            return hash;
+        }
+
+        private static IEnumerable<(TKey, TValue)> GetEntries(object dictionary)
+        {
+            if (dictionary is IEnumerable<KeyValuePair<TKey, TValue>> entries)
+            {
+                foreach ((TKey key, TValue value) in entries)
+                {
+                    yield return (key, value);
+                }
+                yield break;
+            }
+            foreach (DictionaryEntry entry in (IDictionary)dictionary)
+            {
+                yield return ((TKey)entry.Key, (TValue)entry.Value!);
+            }
         }
     }
 

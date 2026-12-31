@@ -740,8 +740,11 @@ has a native C# equivalent:
      changes. Java uses the `hashCode` of a key for this. In .NET, it would
      differ from process to process, so the port computes it from the content of
      the key (PORT NOTE on `ContentEqualityComparer`). The result is that of
-     Java for all types that Java has as well. A class needs no `Equals` to be a
-     key, and its own one is not used.
+     Java for all types that Java has as well, except for rows with arrays of a
+     primitive type. A class needs no `Equals` to be a key, and its own one is
+     not used. Keys that would have another hash code after they have been
+     restored are refused: rows that only have names (`Row.WithNames()`), and
+     sets that are declared as an `IEnumerable<T>` or a similar type.
    - ✅ state that expires (`StateTtlConfig`): it is removed when it is read,
      when a snapshot is taken, or bit by bit while other state is accessed. State
      that is restored can start or stop to expire, and change from `int` to

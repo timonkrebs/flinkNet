@@ -21,7 +21,9 @@ using System.Diagnostics;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.TypeUtils.Runtime;
 using FlinkNet.Core.Memory;
+using FlinkNet.Util;
 using Xunit;
+using InvalidProgramException = FlinkNet.Api.Common.InvalidProgramException;
 
 namespace FlinkNet.Tests.Api.Common.TypeUtils;
 
@@ -49,6 +51,9 @@ public abstract class SerializerTestBase<T>
 
     /// <summary>Whether <see cref="TypeSerializer{T}.CreateInstance"/> can return null.</summary>
     protected virtual bool AllowNullInstances => false;
+
+    /// <summary>Whether a value can be the key of a state.</summary>
+    protected virtual bool CanBeKey(T datum) => true;
 
     // --------------------------------------------------------------------------------------------
 
@@ -153,6 +158,29 @@ public abstract class SerializerTestBase<T>
             T deserialized = serializer.Deserialize(input);
             AssertDeepEquals(datum, deserialized, "The deserialized value");
             Assert.Equal(0, input.Available);
+        }
+    }
+
+    /// <summary>Not in Java: the key of a state has to be equal to itself after it has been
+    /// restored.</summary>
+    [Fact]
+    public void TestRestoredKey()
+    {
+        TypeSerializer<T> serializer = CreateSerializer();
+        ContentEqualityComparer<T> comparer = ContentEqualityComparer<T>.Default;
+        foreach (T datum in GetTestData())
+        {
+            if (!CanBeKey(datum))
+            {
+                Assert.Throws<InvalidProgramException>(() => comparer.GetHashCode(datum));
+                continue;
+            }
+            var output = new DataOutputSerializer(64);
+            serializer.Serialize(datum, output);
+            T restored = serializer.Deserialize(new DataInputDeserializer(output.GetCopyOfBuffer()));
+            Assert.True(comparer.Equals(datum, restored));
+            Assert.True(comparer.Equals(restored, datum));
+            Assert.Equal(comparer.GetHashCode(datum), comparer.GetHashCode(restored));
         }
     }
 

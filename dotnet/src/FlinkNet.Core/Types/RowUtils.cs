@@ -79,12 +79,19 @@ public static class RowUtils
     /// <summary>
     /// Compares two objects with proper (nested) equality semantics: arrays, lists and dictionaries are
     /// equal if their elements are. All other values are compared with the given comparer.
+    ///
+    /// <para>As in Java, a dictionary looks up its keys itself. A <see cref="ContentEqualityComparer"/> also
+    /// compares these keys, and collections of different classes.</para>
     /// </summary>
     internal static bool DeepEquals(object? o1, object? o2, IEqualityComparer<object?> comparer)
     {
         if (ReferenceEquals(o1, o2))
         {
             return true;
+        }
+        if (comparer is ContentEqualityComparer)
+        {
+            return comparer.Equals(o1, o2);
         }
         if (o1 is Array { Rank: 1 } a1 && o2 is Array { Rank: 1 } a2)
         {
@@ -136,17 +143,22 @@ public static class RowUtils
         return true;
     }
 
-    /// <summary>Hashes an object with proper (nested) equality semantics, see
-    /// <see cref="DeepEquals"/>. The result is that of Java, and the same in every process if that is true
-    /// for the comparer.</summary>
+    /// <summary>
+    /// Hashes an object with proper (nested) equality semantics, see <see cref="DeepEquals"/>. The result is
+    /// that of Java, and the same in every process if that is true for the comparer.
+    ///
+    /// <para>PORT NOTE: for a <see cref="ContentEqualityComparer"/>, an array of a primitive type has the
+    /// hash code of a list, like an <c>Integer[]</c> in Java. In .NET, it can be the value of a field that
+    /// is declared as a list, and is restored as one.</para>
+    /// </summary>
     internal static int DeepHashCode(object? o, IEqualityComparer<object?> comparer) =>
         o switch
         {
             null => 0,
             IDictionary map => MapHashCode(map, comparer),
             // in Java, the elements of these arrays are not objects
-            Array { Rank: 1 } array when array.GetType().GetElementType()!.IsPrimitive =>
-                unchecked(31 + PrimitiveArrayHashCode(array)),
+            Array { Rank: 1 } array when array.GetType().GetElementType()!.IsPrimitive
+                && comparer is not ContentEqualityComparer => unchecked(31 + PrimitiveArrayHashCode(array)),
             _ when o is Array { Rank: 1 } || IsList(o) => ElementsHashCode((IList)o, comparer),
             _ => unchecked(31 + comparer.GetHashCode(o)),
         };
