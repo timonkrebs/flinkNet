@@ -19,6 +19,7 @@
 using System.Collections;
 using FlinkNet.Api.Connector.Source.Lib.Util;
 using FlinkNet.Core.Io;
+using FlinkNet.Tests.TestUtils;
 using Xunit;
 
 namespace FlinkNet.Tests.Api.Connector.Source.Lib.Util;
@@ -76,6 +77,20 @@ public class IteratorSourceReaderTest
         Assert.True(available.IsCompletedSuccessfully);
         Assert.Equal(InputStatus.EndOfInput, _reader.PollNext(_output));
         Assert.Equal(["a"], _output.EmittedRecords);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TestInterruptionDoesNotReachThreadThatChangesAvailability(bool noMoreSplits)
+    {
+        Task available = _reader.IsAvailable();
+
+        TestInterruption.WhileItWaitsForContinuations(
+            available,
+            noMoreSplits ? _reader.NotifyNoMoreSplits : () => _reader.AddSplits([new ListSplit("a")]));
+
+        Assert.True(available.IsCompletedSuccessfully);
     }
 
     [Fact]

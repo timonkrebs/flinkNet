@@ -16,7 +16,6 @@
  * limitations under the License.
  */
 
-using System.Reflection;
 using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Tests.TestUtils;
 using Xunit;
@@ -57,7 +56,7 @@ public class FutureUtilsTest
         var futureWithResult = new TaskCompletionSource<int>();
         Task task = kind == 0 ? future.Task : futureWithResult.Task;
 
-        InterruptWhileItWaitsForContinuations(task, () =>
+        TestInterruption.WhileItWaitsForContinuations(task, () =>
         {
             switch (kind)
             {
@@ -83,7 +82,7 @@ public class FutureUtilsTest
         var future = new TaskCompletionSource();
         int runs = 0;
 
-        InterruptWhileItWaitsForContinuations(
+        TestInterruption.WhileItWaitsForContinuations(
             future.Task, () => FutureUtils.ThenRun(future.Task, () => runs++));
         Assert.Equal(0, runs);
 
@@ -101,41 +100,5 @@ public class FutureUtilsTest
 
         Assert.True(result.IsCompletedSuccessfully);
         Assert.Equal(Environment.CurrentManagedThreadId, threadId);
-    }
-
-    /// <summary>
-    /// Runs an action that needs the lock with which <see cref="Task"/> protects its continuations, and
-    /// interrupts it while it waits for this lock.
-    /// </summary>
-    private static void InterruptWhileItWaitsForContinuations(Task future, Action action)
-    {
-        // there is a list, and so a lock, as soon as there are several continuations
-        for (int i = 0; i < 2; i++)
-        {
-            future.ContinueWith(_ => { }, TaskScheduler.Default);
-        }
-        object continuations = Assert.IsType<List<object>>(
-            typeof(Task).GetField("m_continuationObject", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(future));
-
-        bool isInterruptedAfterwards = false;
-        TestThread thread;
-        lock (continuations)
-        {
-            thread = TestThread.Start(() =>
-            {
-                action();
-
-                // the interruption takes effect as soon as the thread waits for something else
-                isInterruptedAfterwards =
-                    Record.Exception(() => Thread.Sleep(60_000)) is ThreadInterruptedException;
-            });
-            thread.WaitUntilWaiting();
-            thread.Interrupt();
-            Thread.Sleep(5);
-        }
-
-        thread.Sync();
-        Assert.True(isInterruptedAfterwards);
     }
 }

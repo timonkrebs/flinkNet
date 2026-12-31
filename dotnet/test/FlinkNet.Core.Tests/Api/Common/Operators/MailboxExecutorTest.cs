@@ -18,6 +18,7 @@
 
 using System.Globalization;
 using FlinkNet.Api.Common.Operators;
+using FlinkNet.Tests.TestUtils;
 using Xunit;
 
 namespace FlinkNet.Tests.Api.Common.Operators;
@@ -71,6 +72,20 @@ public class MailboxExecutorTest
         Assert.Equal(["a 1", "b"], _executor.Descriptions);
         await Assert.ThrowsAsync<ArgumentNullException>(() => Executor.Submit((Action)null!, "c"));
         await Assert.ThrowsAsync<ArgumentNullException>(() => Executor.Submit((Func<int>)null!, "c"));
+    }
+
+    /// <summary>Otherwise, those that wait for the result could wait forever.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TestInterruptionDoesNotReachThreadThatCompletesTask(bool isFailing)
+    {
+        Task<int> task = Executor.Submit(() => isFailing ? throw new IOException() : 42, "a");
+
+        TestInterruption.WhileItWaitsForContinuations(task, Executor.Yield);
+
+        Assert.Equal(isFailing, task.IsFaulted);
+        Assert.Equal(!isFailing, task.IsCompletedSuccessfully);
     }
 
     [Fact]

@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Util.Concurrent;
 
 namespace FlinkNet.Api.Common.Operators;
 
@@ -210,13 +211,26 @@ public interface IMailboxExecutor
         Execute(
             () =>
             {
+                T? result = default;
+                Exception? exception = null;
                 try
                 {
-                    completion.SetResult(command());
+                    result = command();
                 }
                 catch (Exception e)
                 {
-                    completion.SetException(e);
+                    exception = e;
+                }
+                using (Interruption.Delay())
+                {
+                    if (exception is null)
+                    {
+                        completion.SetResult(result!);
+                    }
+                    else
+                    {
+                        completion.SetException(exception);
+                    }
                 }
             },
             descriptionFormat,
