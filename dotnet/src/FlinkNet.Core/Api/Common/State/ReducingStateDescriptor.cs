@@ -96,4 +96,7 @@ public class ReducingStateDescriptor<T> : StateDescriptor<IReducingState<T>, T>
     public IReduceFunction<T> ReduceFunction { get; }
 
     public override StateType Type => StateType.Reducing;
+
+    internal override TResult Accept<TResult>(IStateDescriptorVisitor<TResult> visitor) =>
+        visitor.VisitReducing(this);
 }

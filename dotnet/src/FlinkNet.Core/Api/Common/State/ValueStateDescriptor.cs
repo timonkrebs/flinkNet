@@ -62,4 +62,7 @@ public class ValueStateDescriptor<T> : StateDescriptor<IValueState<T>, T>
     }
 
     public override StateType Type => StateType.Value;
+
+    internal override TResult Accept<TResult>(IStateDescriptorVisitor<TResult> visitor) =>
+        visitor.VisitValue(this);
 }

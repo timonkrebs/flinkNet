@@ -378,27 +378,32 @@ public sealed class Row
     /// <para>If both rows have positions, their names do not matter. A row that only has positions never
     /// equals one that only has names.</para>
     /// </summary>
-    public override bool Equals(object? obj)
+    public override bool Equals(object? obj) =>
+        EqualsWith(obj as Row, JavaEqualityComparer<object?>.Default);
+
+    /// <summary>Does the same as <see cref="Equals(object?)"/>, but compares the values in the fields with
+    /// the given comparer.</summary>
+    internal bool EqualsWith(Row? other, IEqualityComparer<object?> comparer)
     {
-        if (ReferenceEquals(this, obj))
+        if (ReferenceEquals(this, other))
         {
             return true;
         }
-        if (obj is not Row other || _kind != other._kind)
+        if (other is null || _kind != other._kind)
         {
             return false;
         }
         if (_fieldByPosition is not null && other._fieldByPosition is not null)
         {
-            return RowUtils.DeepEquals(_fieldByPosition, other._fieldByPosition);
+            return RowUtils.DeepEquals(_fieldByPosition, other._fieldByPosition, comparer);
         }
         if (_fieldByName is not null && other._fieldByName is not null)
         {
-            return RowUtils.DeepEquals(_fieldByName, other._fieldByName);
+            return RowUtils.DeepEquals(_fieldByName, other._fieldByName, comparer);
         }
         return _fieldByName is null
-            ? EqualsNamedFields(_fieldByPosition!, _positionByName, other._fieldByName!)
-            : EqualsNamedFields(other._fieldByPosition!, other._positionByName, _fieldByName);
+            ? EqualsNamedFields(_fieldByPosition!, _positionByName, other._fieldByName!, comparer)
+            : EqualsNamedFields(other._fieldByPosition!, other._positionByName, _fieldByName, comparer);
     }
 
     /// <summary>
@@ -411,7 +416,8 @@ public sealed class Row
     private static bool EqualsNamedFields(
         object?[] fieldByPosition,
         Dictionary<string, int>? positionByName,
-        Dictionary<string, object?> fieldByName)
+        Dictionary<string, object?> fieldByName,
+        IEqualityComparer<object?> comparer)
     {
         if (positionByName is null)
         {
@@ -425,7 +431,7 @@ public sealed class Row
             {
                 numKnownNames++;
             }
-            if (!RowUtils.DeepEquals(fieldByPosition[pos], value))
+            if (!RowUtils.DeepEquals(fieldByPosition[pos], value, comparer))
             {
                 return false;
             }
@@ -433,10 +439,15 @@ public sealed class Row
         return numKnownNames == fieldByName.Count;
     }
 
-    /// <summary>Hashes the kind and the fields of the row, with the same result in every process.</summary>
-    public override int GetHashCode() =>
+    /// <summary>Hashes the kind and the fields of the row. The result is the same in every process, unless a
+    /// field holds an object whose own hash code is not, such as a record with a string.</summary>
+    public override int GetHashCode() => GetHashCodeWith(JavaEqualityComparer<object?>.Default);
+
+    /// <summary>Does the same as <see cref="GetHashCode"/>, but hashes the values in the fields with the
+    /// given comparer.</summary>
+    internal int GetHashCodeWith(IEqualityComparer<object?> comparer) =>
         unchecked((31 * _kind.ToByteValue())
-            + RowUtils.DeepHashCode((object?)_fieldByPosition ?? _fieldByName));
+            + RowUtils.DeepHashCode((object?)_fieldByPosition ?? _fieldByName, comparer));
 
     // --------------------------------------------------------------------------------------------
     // Utility methods

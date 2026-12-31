@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Collections.Immutable;
 using FlinkNet.Util;
 using Xunit;
 
@@ -66,6 +67,22 @@ public class JavaEqualityComparerTest
             new Dictionary<int[], int>(JavaEqualityComparer<int[]>.Default),
             new[] { 1 },
             new[] { 1 }));
+    }
+
+    /// <summary>An <see cref="ImmutableSortedSet{T}"/> also implements the interface of a list.</summary>
+    [Fact]
+    public void TestSortedSetIsNoList()
+    {
+        IEqualityComparer<object> comparer = JavaEqualityComparer<object>.Default;
+        ImmutableSortedSet<int> sortedSet = [1, 2];
+        HashSet<int> set = [2, 1];
+        List<int> list = [1, 2];
+
+        Assert.True(comparer.Equals(sortedSet, set));
+        Assert.True(comparer.Equals(set, sortedSet));
+        Assert.Equal(comparer.GetHashCode(set), comparer.GetHashCode(sortedSet));
+        Assert.False(comparer.Equals(sortedSet, list));
+        Assert.False(comparer.Equals(list, sortedSet));
     }
 
     [Fact]

@@ -106,6 +106,15 @@ public abstract class StateDescriptor
     [Internal]
     public abstract void InitializeSerializerUnlessSet(ISerializerFactory serializerFactory);
 
+    /// <summary>
+    /// Calls the method of a visitor for this kind of state.
+    ///
+    /// <para>PORT NOTE: not in Java, where the state backends decide by the <see cref="Type"/>, and cast the
+    /// descriptor. In .NET, they need the types of the state to do so.</para>
+    /// </summary>
+    internal virtual TResult Accept<TResult>(IStateDescriptorVisitor<TResult> visitor) =>
+        visitor.VisitOther(this);
+
     // ------------------------------------------------------------------------
     //  Standard Utils
     // ------------------------------------------------------------------------

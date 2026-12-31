@@ -77,4 +77,7 @@ public class ListStateDescriptor<T> : StateDescriptor<IListState<T>, IList<T>>
             : throw new InvalidOperationException("Unexpected serializer type.");
 
     public override StateType Type => StateType.List;
+
+    internal override TResult Accept<TResult>(IStateDescriptorVisitor<TResult> visitor) =>
+        visitor.VisitList(this);
 }

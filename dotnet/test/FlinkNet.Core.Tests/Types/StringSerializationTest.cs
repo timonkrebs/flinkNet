@@ -145,6 +145,56 @@ public class StringSerializationTest
         Assert.Equal(value.ToString(), StringValue.ReadString(Input(output)));
     }
 
+    /// <summary>The bytes do not depend on the size of the blocks in which strings are read and
+    /// written, wherever a character ends.</summary>
+    [Fact]
+    public void TestBlocks()
+    {
+        int[] blocks = [681, 1362, 2048, 4096];
+        int[] lengths = [0, 1, 7, .. blocks.SelectMany(n => Enumerable.Range(n - 3, 7))];
+        foreach (int length in lengths)
+        {
+            foreach (int percentOfOtherCharacters in new[] { 0, 1, 50, 100 })
+            {
+                var chars = new char[length];
+                for (int i = 0; i < length; i++)
+                {
+                    chars[i] = _rnd.Next(100) >= percentOfOtherCharacters
+                        ? (char)_rnd.Next(128)
+                        : (char)_rnd.Next(128, _rnd.Next(2) == 0 ? 1 << 14 : 1 << 16);
+                }
+
+                string value = new(chars);
+                byte[] expected = [.. Encode(length + 1), .. chars.SelectMany(c => Encode(c))];
+                DataOutputSerializer output = Serialize(value, "next");
+                Assert.Equal(expected, output.GetCopyOfBuffer()[..expected.Length]);
+                DataInputDeserializer input = Input(output);
+                Assert.Equal(value, StringValue.ReadString(input));
+                Assert.Equal(expected.Length, input.Position);
+                Assert.Equal("next", StringValue.ReadString(input));
+
+                var stream = new MemoryStream(expected);
+                Assert.Equal(value, StringValue.ReadString(new DataInputViewStreamWrapper(stream)));
+                Assert.Equal(expected.Length, stream.Position);
+                if (length > 0)
+                {
+                    Assert.Throws<EndOfStreamException>(() => StringValue.ReadString(
+                        new DataInputDeserializer(expected, 0, expected.Length - 1)));
+                }
+            }
+        }
+
+        static IEnumerable<byte> Encode(int number)
+        {
+            for (; number >= 128; number >>= 7)
+            {
+                yield return (byte)(number | 128);
+            }
+
+            yield return (byte)number;
+        }
+    }
+
     // --------------------------------------------------------------------------------------------
 
     private string LongString() => StringUtils.GetRandomString(_rnd, 10000, 1024 * 128);

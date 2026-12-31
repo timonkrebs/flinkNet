@@ -555,6 +555,11 @@ public static class TypeExtractor
     //  Create type information with a factory
     // --------------------------------------------------------------------------------------------
 
+    /// <summary>Returns the type itself or its closest base class that has its own type information, from a
+    /// factory that is registered or specified with an attribute. Returns null if there is none.</summary>
+    internal static Type? GetTypeWithFactory(Type type) =>
+        GetTypeHierarchy(type).FirstOrDefault(definingType => GetTypeInfoFactory(definingType) is not null);
+
     /// <summary>Creates the type information with the closest factory in the hierarchy of the type.
     /// Returns null if there is none.</summary>
     private static TypeInformation? CreateTypeInfoFromFactory(Position position)

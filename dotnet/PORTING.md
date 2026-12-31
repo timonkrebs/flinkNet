@@ -198,7 +198,8 @@ has a native C# equivalent:
     `Util.JavaPrimitives` rather than the .NET built-ins: .NET string hashes
     are randomized per process, `string.CompareTo` is culture-sensitive,
     several primitive hashes differ, and `double.CompareTo` orders NaN and
-    -0.0 differently from `Double.compare`.
+    -0.0 differently from `Double.compare`. Keys, which can have any type, are
+    hashed and compared with `ContentEqualityComparer<T>`.
 13. **Locale-sensitive formatting** (`String.format(Locale.ROOT, …)`) uses
     `CultureInfo.InvariantCulture`.
 14. **Generated code stays generated**: the tuple classes are produced by
@@ -732,20 +733,57 @@ has a native C# equivalent:
      that is still in use (PORT NOTEs on `ChannelStatePersister`,
      `BufferManager`, `LocalInputChannel`, `UnionResultSubpartitionView` and
      `PipelinedResultPartition`).
+   - ✅ state per key, in memory: an operator keeps a value, a list, a map or a
+     reduced or aggregated value for each key in the `HashMapStateBackend`, and
+     its timers in priority queues. The keys are divided into key groups, so
+     that the state can move to other instances of the operator if their number
+     changes. Java uses the `hashCode` of a key for this. In .NET, it would
+     differ from process to process, so the port computes it from the content of
+     the key (PORT NOTE on `ContentEqualityComparer`). The result is that of
+     Java for all types that Java has as well, except for rows with arrays of a
+     primitive type. A class needs no `Equals` to be a key, and its own one is
+     not used. Keys that would have another hash code after they have been
+     restored are refused: rows that only have names (`Row.WithNames()`), and
+     sets that are declared as an `IEnumerable<T>` or a similar type.
+   - ✅ state that expires (`StateTtlConfig`): it is removed when it is read,
+     when a snapshot is taken, or bit by bit while other state is accessed. State
+     that is restored can start or stop to expire, and change from `int` to
+     `int?` (PORT NOTE on `RestoredStateConverter`).
+   - ✅ checkpoints and savepoints of state: the operator continues while a
+     snapshot is written, since the `CopyOnWriteStateMap` keeps the old values
+     until then. A snapshot is stored in files (`FileSystemCheckpointStorage`)
+     or, if it is small, in memory (`JobManagerCheckpointStorage`). The formats
+     are Java's, except for the names of the classes. The types of restored state
+     come from the snapshots of its serializers, since .NET knows generic types
+     at runtime (PORT NOTE on `RegisteredStateMetaInfoBase`).
+   - ✅ state of an operator: lists, which are divided among its instances or
+     go to each of them, and broadcast state (`DefaultOperatorStateBackend`).
+     `RoundRobinOperatorStateRepartitioner` distributes them if the number of
+     instances changes. The elements keep their order (PORT NOTE).
+   - The port fixes cases in which Java loses state, finds it twice or cannot
+     take the next checkpoint (PORT NOTEs on `CopyOnWriteStateMap`,
+     `SavepointValueFormat`, `StateTable`, `DefaultOperatorStateBackend`,
+     `TtlReduceFunction` and `TtlReducingState`).
+   - ⬜ still missing for state: the state backends that keep state on disk
+     (RocksDB, ForSt), with incremental checkpoints and shared files; the
+     changelog; the asynchronous access to state (`State.V2`); compressed
+     checkpoints (Snappy); local recovery; the merging of files; queryable
+     state; metrics about the latency and size of state; and what operators
+     need, such as `CheckpointedFunction` and raw state.
    - ⬜ still missing in the exchange of records: partitions in files, as batch
      jobs use them, with compression and tiered storage; channels to other
      machines (Netty → System.IO.Pipelines/Kestrel transport), including those
      whose partition is not known yet (`UnknownInputChannel`); and
      `NettyShuffleEnvironment` with its configuration, which creates all this
      when a task is deployed.
-   - Notes for the next parts: state should stay readable if its type changes
-     from `int` to `int?`: the format is the same, but the class of the snapshot
-     is not. The executors of the runtime have to suppress the flow of the
-     execution context (`ExecutionContext.SuppressFlow`). Otherwise, the
-     `FileSystemSafetyNet` of a task would also close files of the runtime. A
+   - Notes for the next parts: the executors of the runtime have to suppress the
+     flow of the execution context (`ExecutionContext.SuppressFlow`). Otherwise,
+     the `FileSystemSafetyNet` of a task would also close files of the runtime. A
      task should only be interrupted while it runs or waits in the code of the
      user: if a thread is interrupted in the moment in which it completes a
-     future, .NET can miss to wake up those that wait for it.
+     future, .NET can miss to wake up those that wait for it. The process of a
+     TaskManager should use the server garbage collector: restoring a million
+     strings as keys takes half as long with it.
 6. ⬜ `flink-streaming-java`, `flink-clients`, `flink-table/*`.
 
 Non-goals for now: Scala APIs, YARN/Mesos deployments, the web UI, and

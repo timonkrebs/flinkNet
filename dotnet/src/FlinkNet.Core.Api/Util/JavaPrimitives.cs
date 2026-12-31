@@ -189,7 +189,8 @@ public static partial class JavaPrimitives
             TimeSpan v => HashCode(v),
             Guid v => HashCode(v),
             Array => value.GetHashCode(),
-            System.Collections.IList list => ListHashCode(list),
+            // an ImmutableSortedSet<T> also implements IList
+            System.Collections.IList list when !IsSet(list) => ListHashCode(list),
             System.Collections.IDictionary map => MapHashCode(map),
             _ when IsSet(value) => SetHashCode((System.Collections.IEnumerable)value),
             _ => value.GetHashCode(),
@@ -210,8 +211,11 @@ public static partial class JavaPrimitives
             double d => second is double e && DoubleToLongBits(d) == DoubleToLongBits(e),
             float f => second is float g && FloatToIntBits(f) == FloatToIntBits(g),
             Array => ReferenceEquals(first, second),
-            System.Collections.IList list =>
-                second is System.Collections.IList other && second is not Array && ListEquals(list, other),
+            System.Collections.IList list when !IsSet(list) =>
+                second is System.Collections.IList other
+                    && second is not Array
+                    && !IsSet(second)
+                    && ListEquals(list, other),
             System.Collections.IDictionary map =>
                 second is System.Collections.IDictionary other && MapEquals(map, other),
             _ when IsSet(first) =>
@@ -309,10 +313,14 @@ public static partial class JavaPrimitives
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> SetTypes = new();
 
-    // whether the value is a set (ISet<T> or IReadOnlySet<T>); cached per runtime type
-    private static bool IsSet(object value) =>
+    /// <summary>Whether the value is a set, see <see cref="IsSetType"/>.</summary>
+    public static bool IsSet(object value) => IsSetType(value.GetType());
+
+    /// <summary>Whether a class implements <see cref="ISet{T}"/> or
+    /// <see cref="IReadOnlySet{T}"/>.</summary>
+    public static bool IsSetType(Type setType) =>
         SetTypes.GetOrAdd(
-            value.GetType(),
+            setType,
             static type => Array.Exists(
                 type.GetInterfaces(),
                 i => i.IsGenericType

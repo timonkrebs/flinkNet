@@ -21,3 +21,8 @@ using System.Runtime.CompilerServices;
 // Java's package-private types become "internal" in the port; make them visible to the test
 // assembly, mirroring how the Java tests live in the same package as the classes under test.
 [assembly: InternalsVisibleTo("FlinkNet.Core.Tests")]
+
+// The state backends need the exact types of serializers and state descriptors, where Java's generics are
+// erased, and the hash codes of keys. This is not for users, so it is internal as well.
+[assembly: InternalsVisibleTo("FlinkNet.Runtime")]
+[assembly: InternalsVisibleTo("FlinkNet.Runtime.Tests")]
