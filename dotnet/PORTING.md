@@ -883,17 +883,30 @@ has a native C# equivalent:
      addition of the port (PORT NOTE on `IRuntimeContext`). If a function fails
      and its `Close` method fails as well, Java ends the process with all its
      other tasks. In the port, only this task fails (PORT NOTE on `RuntimeTask`).
+   - ✅ sources in a job: a `SourceOperator<TOut, TSplit>` reads the records of
+     an `ISourceReader<T, TSplit>`, creates their timestamps and watermarks, also
+     per split, and keeps the splits in its state. It waits, or pauses single
+     splits, while it is too far ahead of the other sources in event time. The
+     `SourceOperatorStreamTask<T>` runs it as the first operator of a chain.
+     Readers can also start checkpoints themselves
+     (`IExternallyInducedSourceReader<T, TSplit>`). There are three differences
+     from Java, each with a PORT NOTE: a source that is drained while it waits
+     for its first checkpoint ends its data only once. If the future of a reader
+     fails, only its task fails, and not the whole process. And if a reader gets
+     to a checkpoint that has already been aborted, the source goes on. In Java,
+     it is never read again.
    - ⬜ still missing for tasks: unaligned checkpoints, because the records that
      a barrier overtakes cannot be saved yet. A task refuses to start with them.
      The files of the distributed cache (`FileCache`), managed memory, and the
      service that starts the tasks of a TaskManager in its slots
      (`TaskExecutor`). Inputs that are sorted, input splits and broadcast
      variables, as batch jobs use them.
-   - ⬜ still missing for operators: windows; the operators of sources and
-     sinks, of asynchronous calls and of whole partitions; operators with more
-     than two inputs (`AbstractStreamOperatorV2`), and sources that are chained
-     to them; and the coordinators, which control the parallel instances of an
-     operator.
+   - ⬜ still missing for operators: windows; the operators of sinks, of
+     asynchronous calls and of whole partitions; operators with more than two
+     inputs (`AbstractStreamOperatorV2`), and sources that are chained to them;
+     watermarks that a program declares itself; and the coordinators, which
+     control the parallel instances of an operator, and assign the splits of a
+     source.
    - ⬜ still missing for state: the state backends that keep state on disk
      (RocksDB, ForSt), with incremental checkpoints and shared files; the
      changelog; the asynchronous access to state (`State.V2`); compressed
