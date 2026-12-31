@@ -22,6 +22,22 @@ using FlinkNet.Api.Common.State;
 namespace FlinkNet.Runtime.State.Internal;
 
 /// <summary>
+/// An <see cref="IValueState{T}"/> that tells whether it has a value.
+///
+/// <para>PORT NOTE: not in Java, where the value is null if there is none. In .NET, the default of its type
+/// is returned then, which can also be a value, such as 0. The state of every state backend implements this
+/// interface.</para>
+/// </summary>
+/// <typeparam name="T">The type of the value</typeparam>
+public interface IInternalValueState<T> : IValueState<T>
+{
+    /// <summary>Gets the value, unlike <see cref="IValueState{T}.Value"/> also if it is the default of its
+    /// type.</summary>
+    /// <returns>whether there is a value.</returns>
+    bool TryGetValue([MaybeNullWhen(false)] out T value);
+}
+
+/// <summary>
 /// The peer to the <see cref="IValueState{T}"/> in the internal state type hierarchy.
 ///
 /// <para>See <see cref="IInternalKvState{TKey, TNamespace, TValue}"/> for a description of the internal state
@@ -31,13 +47,6 @@ namespace FlinkNet.Runtime.State.Internal;
 /// <typeparam name="TNamespace">The type of the namespace</typeparam>
 /// <typeparam name="T">The type of the value</typeparam>
 public interface IInternalValueState<TKey, TNamespace, T>
-    : IInternalKvState<TKey, TNamespace, T>, IValueState<T>
+    : IInternalKvState<TKey, TNamespace, T>, IInternalValueState<T>
 {
-    /// <summary>
-    /// Gets the value, unlike <see cref="IValueState{T}.Value"/> also if it is the default of its type.
-    ///
-    /// <para>PORT NOTE: not in Java, where the value is null if there is none.</para>
-    /// </summary>
-    /// <returns>whether there is a value.</returns>
-    bool TryGetValue([MaybeNullWhen(false)] out T value);
 }
