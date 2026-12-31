@@ -17,12 +17,11 @@
  */
 
 using FlinkNet.Api.Common.EventTime;
-using FlinkNet.Metrics;
 using FlinkNet.Streaming.Api.Operators;
+using FlinkNet.Streaming.Api.Operators.Source;
 using FlinkNet.Streaming.Api.Operators.Util;
 using FlinkNet.Streaming.Runtime.StreamRecords;
 using FlinkNet.Streaming.Runtime.WatermarkStatuses;
-using FlinkNet.Util.Clocks;
 using IProcessingTimeCallback = FlinkNet.Api.Common.Operators.IProcessingTimeService.IProcessingTimeCallback;
 using StreamWatermark = FlinkNet.Streaming.Api.Watermarks.Watermark;
 using Watermark = FlinkNet.Api.Common.EventTime.Watermark;
@@ -87,7 +86,7 @@ public class TimestampsAndWatermarksOperator<T>
         ContainingTask.Environment.MetricGroup.IOMetricGroup
             .RegisterBackPressureListener(_inputActivityClock);
 
-        var context = new Context(MetricGroup, _inputActivityClock);
+        var context = new TimestampsAndWatermarksContext(MetricGroup, _inputActivityClock);
         _timestampAssigner = _watermarkStrategy.CreateTimestampAssigner(context);
         _watermarkGenerator = _emitProgressiveWatermarks
             ? _watermarkStrategy.CreateWatermarkGenerator(context)
@@ -156,17 +155,6 @@ public class TimestampsAndWatermarksOperator<T>
     {
         base.Finish();
         _watermarkGenerator.OnPeriodicEmit(_wmOutput);
-    }
-
-    // ------------------------------------------------------------------------
-
-    /// <summary>What the watermark strategy gets to create its parts.</summary>
-    private sealed class Context(IMetricGroup metricGroup, IRelativeClock inputActivityClock)
-        : TimestampAssignerSupplier.IContext, WatermarkGeneratorSupplier.IContext
-    {
-        public IMetricGroup GetMetricGroup() => metricGroup;
-
-        public IRelativeClock GetInputActivityClock() => inputActivityClock;
     }
 }
 
