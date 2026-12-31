@@ -60,11 +60,30 @@ internal static class FutureUtils
 
     /// <summary>Completes a future with an exception. See
     /// <see cref="Complete(TaskCompletionSource?)"/>.</summary>
+    public static void CompleteExceptionally(TaskCompletionSource future, Exception exception)
+    {
+        using (Interruption.Delay())
+        {
+            future.TrySetException(exception);
+        }
+    }
+
+    /// <summary>Completes a future with an exception. See
+    /// <see cref="Complete(TaskCompletionSource?)"/>.</summary>
     public static void CompleteExceptionally<T>(TaskCompletionSource<T> future, Exception exception)
     {
         using (Interruption.Delay())
         {
             future.TrySetException(exception);
+        }
+    }
+
+    /// <summary>Cancels a future. See <see cref="Complete(TaskCompletionSource?)"/>.</summary>
+    public static void Cancel(TaskCompletionSource future)
+    {
+        using (Interruption.Delay())
+        {
+            future.TrySetCanceled();
         }
     }
 

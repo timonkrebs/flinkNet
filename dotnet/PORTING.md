@@ -847,6 +847,13 @@ has a native C# equivalent:
      (`RecordWriterOutput<TOut>`). Mistakes in the configuration, such as an
      operator that can't read the records of the previous one, are found when
      the chain is created.
+   - ✅ alignment of checkpoints: a task saves its state when it has received
+     the barrier of a checkpoint from all channels. The
+     `SingleCheckpointBarrierHandler` does not read the channels that have
+     already sent it until then (aligned), lets the barriers overtake the
+     records (unaligned), or switches from the first to the second if it takes
+     too long. With `CheckpointingMode.AtLeastOnce`, the
+     `CheckpointBarrierTracker` only counts the barriers.
    - ⬜ still missing for operators: windows; the operators of sources and
      sinks, of asynchronous calls and of whole partitions; operators with more
      than two inputs (`AbstractStreamOperatorV2`), and sources that are chained
