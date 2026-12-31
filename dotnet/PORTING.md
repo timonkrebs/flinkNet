@@ -867,9 +867,10 @@ has a native C# equivalent:
      their checkpoints, all in its mailbox. At its end, it waits until its last
      records are part of a checkpoint. It also closes everything if it fails or
      is cancelled. The `OneInputStreamTask<TIn, TOut>` is for operators with one
-     input. A background part of a checkpoint that is stuck does not hold up the
-     next checkpoint, and a task that is cancelled early closes all its
-     operators (PORT NOTEs on `StreamTask`).
+     input, the `TwoInputStreamTask<TIn1, TIn2, TOut>` for those with two. A
+     background part of a checkpoint that is stuck does not hold up the next
+     checkpoint, and a task that is cancelled early closes all its operators
+     (PORT NOTEs on `StreamTask`).
    - ⬜ still missing for tasks: unaligned checkpoints, because the records that
      a barrier overtakes cannot be saved yet. A task refuses to start with them.
      Inputs that are sorted, as batch jobs use them.
