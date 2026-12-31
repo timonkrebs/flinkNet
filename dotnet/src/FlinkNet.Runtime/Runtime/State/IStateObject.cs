@@ -16,6 +16,8 @@
  * limitations under the License.
  */
 
+using System.Runtime.Serialization;
+
 namespace FlinkNet.Runtime.State;
 
 /// <summary>
@@ -66,9 +68,16 @@ public interface IStateObject
 /// <summary>Enum for state locations.</summary>
 public enum StateObjectLocation
 {
+    [EnumMember(Value = "LOCAL_MEMORY")]
     LocalMemory,
+
+    [EnumMember(Value = "LOCAL_DISK")]
     LocalDisk,
+
+    [EnumMember(Value = "REMOTE")]
     Remote,
+
+    [EnumMember(Value = "UNKNOWN")]
     Unknown,
 }
 

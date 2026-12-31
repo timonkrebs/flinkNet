@@ -23,10 +23,4 @@ namespace FlinkNet.Runtime.State;
 /// <summary>Interface that combines both, the user facing <see cref="IOperatorStateStore"/> interface and the
 /// system interface <see cref="ISnapshotable{T}"/>.</summary>
 public interface IOperatorStateBackend
-    : IOperatorStateStore, ISnapshotable<SnapshotResult<IOperatorStateHandle>>, IDisposable
-{
-    /// <summary>Closes the open streams of all snapshots that are still running. Another thread can call this
-    /// method.
-    /// </summary>
-    void Close();
-}
+    : IOperatorStateStore, ISnapshotable<SnapshotResult<IOperatorStateHandle>>, ICloseableBackend;

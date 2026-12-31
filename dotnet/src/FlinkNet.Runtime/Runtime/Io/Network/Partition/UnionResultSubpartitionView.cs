@@ -18,6 +18,7 @@
 
 using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Runtime.Io.Network.Buffers;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Runtime.Io.Network.Partition;

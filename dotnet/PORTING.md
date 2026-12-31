@@ -106,6 +106,10 @@ dotnet test
 | `org.apache.flink.runtime.rpc`            | `FlinkNet.Runtime.Rpc`            |
 | `org.apache.flink.runtime.rpc.exceptions` | `FlinkNet.Runtime.Rpc.Exceptions` |
 | `org.apache.flink.runtime.rpc.pekko`      | `FlinkNet.Runtime.Rpc.Local`      |
+| `org.apache.flink.streaming.<package>`    | `FlinkNet.Streaming.<Package>`, except: |
+| `org.apache.flink.streaming.api.watermark` | `FlinkNet.Streaming.Api.Watermarks` |
+| `org.apache.flink.streaming.runtime.streamrecord` | `FlinkNet.Streaming.Runtime.StreamRecords` |
+| `org.apache.flink.streaming.runtime.watermarkstatus` | `FlinkNet.Streaming.Runtime.WatermarkStatuses` |
 | `org.apache.flink.types`                  | `FlinkNet.Types`                  |
 | `org.apache.flink.util`                   | `FlinkNet.Util`                   |
 | `org.apache.flink.util.clock`             | `FlinkNet.Util.Clocks`            |
@@ -153,9 +157,13 @@ has a native C# equivalent:
    There are no suppressed exceptions in .NET. If closing several objects
    fails more than once, all exceptions are in an `AggregateException`; a
    single one is thrown as it is (`IOUtils.CloseAll`).
-6. **`java.io.Serializable`** is dropped. Flink serializes user functions and
-   data through its own `TypeSerializer` stack, which the port will provide;
-   CLR binary serialization is obsolete and is not used.
+6. **`java.io.Serializable`** is dropped. Java serializes a function in order to
+   give each parallel instance of an operator its own copy. .NET can't
+   serialize lambdas, so the port copies functions in memory, field by field
+   (`InstantiationUtil.Clone`). A `transient` field becomes a field with
+   `[NonSerialized]`, which the copy leaves out. Data is serialized by Flink's
+   own `TypeSerializer` stack; CLR binary serialization is obsolete and is not
+   used.
 7. **Java functional interfaces** map to delegates: `Function<T,R>` →
    `Func<T,R>`, `Supplier<T>` → `Func<T>`, `Consumer<T>` → `Action<T>`,
    `BiFunction<T,U,R>` → `Func<T,U,R>`. The whole
@@ -326,10 +334,10 @@ has a native C# equivalent:
      DelegatingConfiguration now implement the binary `Read`/`Write`
      wire format (type tags 0–6, StringValue-encoded strings);
      UnmodifiableConfiguration blocks `Read` (documented deviation).
-     `VersionedIOReadableWritable` added with the snapshot machinery.
-     Deferred: `PostVersionedIOReadableWritable`,
-     `SimpleVersionedSerializerTypeSerializerProxy`, split assigners
-     (runtime).
+     `VersionedIOReadableWritable` added with the snapshot machinery, and
+     `PostVersionedIOReadableWritable` with the timers of operators.
+     Deferred: `SimpleVersionedSerializerTypeSerializerProxy`, split
+     assigners (runtime).
    - ✅ serializer snapshots: `TypeSerializerSnapshot` (abstract class
      pair — the non-generic base replaces Java's wildcard plumbing and
      carries internal untyped bridges; `TypeSerializer` gained the
@@ -349,8 +357,9 @@ has a native C# equivalent:
      version/culture/key token, recursive over generic arguments), so snapshots survive assembly and runtime
      upgrades and rollbacks; streams are structurally identical to
      Java's but not byte-portable across the runtimes (PORT NOTE).
-     `FlinkSerializedDataTest` checks this with the files that Flink 1.7
-     to 2.2 have saved for Java's upgrade tests.
+     `FlinkSerializedDataTest`, in the tests of the core and of the
+     runtime, checks this with the files that Flink 1.7 to 2.2 have saved
+     for Java's upgrade tests.
    - ✅ `GenericArraySerializer` + `GenericArraySerializerSnapshot`
      (component class persisted in the outer snapshot for format
      parity and validated against `typeof(C)` on read; the ctor drops
@@ -707,8 +716,10 @@ has a native C# equivalent:
      has no use for, such as the class loader for Pekko and
      `ScheduledFutureAdapter`.
    - ⬜ calls between machines: the messages need a format of their own, since
-     Java uses its own serialization for them. Candidates for sending them are
-     sockets with System.Threading.Channels, and gRPC. The other options of
+     Java uses its own serialization for them. This includes the functions of a
+     job, which can only be copied within a process so far. Candidates for
+     sending the messages are sockets with System.Threading.Channels, and gRPC.
+     The other options of
      `RpcOptions`, `RpcSystem.remoteServiceBuilder`, `RpcSystem.getRpcUrl` and
      the annotation `@Local` follow then as well.
 5. 🟨 `flink-runtime` — scheduler, checkpointing, network stack, state
@@ -755,7 +766,10 @@ has a native C# equivalent:
      or, if it is small, in memory (`JobManagerCheckpointStorage`). The formats
      are Java's, except for the names of the classes. The types of restored state
      come from the snapshots of its serializers, since .NET knows generic types
-     at runtime (PORT NOTE on `RegisteredStateMetaInfoBase`).
+     at runtime (PORT NOTE on `RegisteredStateMetaInfoBase`). If a snapshot is
+     cancelled, the port deletes all of its files, whereas Java leaves some of
+     them behind (PORT NOTEs on `AsyncSnapshotCallable` and
+     `StateSnapshotContextSynchronousImpl`).
    - ✅ state of an operator: lists, which are divided among its instances or
      go to each of them, and broadcast state (`DefaultOperatorStateBackend`).
      `RoundRobinOperatorStateRepartitioner` distributes them if the number of
@@ -764,12 +778,66 @@ has a native C# equivalent:
      take the next checkpoint (PORT NOTEs on `CopyOnWriteStateMap`,
      `SavepointValueFormat`, `StateTable`, `DefaultOperatorStateBackend`,
      `TtlReduceFunction` and `TtlReducingState`).
+   - ✅ elements of a stream, as operators exchange them: records with a
+     timestamp (`StreamRecord<T>`), watermarks, latency markers and so on, with
+     the `StreamElementSerializer<T>`. The `StatusWatermarkValve` combines the
+     watermarks of several inputs.
+   - ✅ timers: an operator registers timers for the current key, in event time
+     or in processing time, with an `IInternalTimerService<TNamespace>`. The
+     `InternalTimeServiceManagerImpl<TKey>` keeps them in the priority queues of
+     the state backend, whose snapshots contain them. For other backends, they
+     can be saved as raw keyed state. The timers in processing time fire in a
+     `TimerThread` like that of the RPC layer (`SystemProcessingTimeService`).
+     Restored timers whose operator has not asked for them yet are part of the
+     next snapshot (PORT NOTE on `InternalTimerServiceImpl`). The heap stores the
+     times next to the timers, which makes it faster (PORT NOTE on
+     `INumericPriorityComparator<T>`).
+   - ✅ how operators get and save their state: a
+     `StreamTaskStateInitializerImpl` creates the state backends and timers of an
+     operator, and restores them from its part of a checkpoint
+     (`OperatorSubtaskState`), or from a local copy if there is one. The
+     `StreamOperatorStateHandler` takes the snapshots and cleans up if one fails.
+     An operator can also write bytes itself (raw state), as key groups or as
+     partitions that are divided among its instances.
+   - ✅ operators: an operator calls the function of a step for each record, and
+     connects it with its state, timers, side outputs and metrics. There are
+     operators for the simple functions, such as `IMapFunction<TIn, TOut>` and
+     `IReduceFunction<T>`, and for the process functions, such as
+     `KeyedProcessFunction<TKey, TIn, TOut>`. With two inputs, a function can
+     share state between them (`CoProcessFunction<TIn1, TIn2, TOut>`), get the
+     records of one input in all parallel instances
+     (`BroadcastProcessFunction<TIn1, TIn2, TOut>`), or join the records whose
+     timestamps are close to each other
+     (`ProcessJoinFunction<TIn1, TIn2, TOut>`). The
+     `TimestampsAndWatermarksOperator<T>` runs a watermark strategy. Other
+     operators derive from `AbstractStreamOperator<TOut>` or
+     `AbstractUdfStreamOperator<TOut, TFunction>`. A function that is an
+     `ICheckpointedFunction` saves and restores the state of its operator itself.
+   - The `StreamConfig` has the settings of an operator. Each parallel instance
+     gets its own copy of the operator and its function from it (PORT NOTE on
+     `StreamConfig`).
+   - The port fixes cases in which Java's operators give a record without a
+     timestamp the smallest possible one, do not close a function, or do not give
+     it its runtime context (PORT NOTEs on `ProcessedElement`,
+     `AbstractUdfStreamOperator<TOut, TFunction>` and
+     `AbstractStreamOperator<TOut>`).
+   - ✅ metrics of tasks and operators: the groups of a TaskManager with its
+     jobs, tasks and operators, with configurable scopes (`metrics.scope.*`),
+     and statistics about latency (`LatencyStats`). ⬜ still missing: the
+     registry that passes metrics to reporters, the groups of the JobManager,
+     and the service that the web UI asks for metrics.
+   - ⬜ still missing for operators: windows; the operators of sources and
+     sinks, of asynchronous calls and of whole partitions; operators with more
+     than two inputs (`AbstractStreamOperatorV2`); the coordinators, which
+     control the parallel instances of an operator; and the execution of a
+     `StreamTask`, which runs a chain of operators in its mailbox. So far, this
+     class only has what operators need from it.
    - ⬜ still missing for state: the state backends that keep state on disk
      (RocksDB, ForSt), with incremental checkpoints and shared files; the
      changelog; the asynchronous access to state (`State.V2`); compressed
      checkpoints (Snappy); local recovery; the merging of files; queryable
-     state; metrics about the latency and size of state; and what operators
-     need, such as `CheckpointedFunction` and raw state.
+     state; metrics about the latency and size of state; and how tasks report
+     their part of a checkpoint to the JobManager.
    - ⬜ still missing in the exchange of records: partitions in files, as batch
      jobs use them, with compression and tiered storage; channels to other
      machines (Netty → System.IO.Pipelines/Kestrel transport), including those

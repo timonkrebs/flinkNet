@@ -41,6 +41,10 @@ public abstract class TypeSerializer
     /// (see the class PORT NOTE).</summary>
     public abstract TypeSerializerSnapshot UntypedSnapshotConfiguration();
 
+    /// <summary>Untyped variant of <see cref="TypeSerializer{T}.Duplicate"/> (see the class PORT
+    /// NOTE).</summary>
+    internal abstract TypeSerializer UntypedDuplicate();
+
     /// <summary>The serializer of the other type, if this one serializes the values of a type as another
     /// type (see <see cref="ConvertingSerializer{T, TSerialized}"/>); otherwise itself.</summary>
     internal virtual TypeSerializer WithoutConversion => this;
@@ -67,6 +71,9 @@ public abstract class TypeSerializer
     /// <summary>Creates a field of a row serializer, which serializes the field at the given position with
     /// this serializer.</summary>
     internal abstract RowFieldSerializer CreateRowField(int position);
+
+    /// <summary>Calls a visitor with the type of the values, which the caller does not know.</summary>
+    internal abstract TResult Accept<TResult>(ITypeSerializerVisitor<TResult> visitor);
 }
 
 /// <summary>
@@ -198,6 +205,8 @@ public abstract class TypeSerializer<T> : TypeSerializer
     public sealed override TypeSerializerSnapshot UntypedSnapshotConfiguration() =>
         SnapshotConfiguration();
 
+    internal sealed override TypeSerializer UntypedDuplicate() => Duplicate();
+
     internal sealed override TupleFieldSerializer<TTuple> CreateTupleField<TTuple>(int position) =>
         new TupleFieldSerializer<TTuple, T>(position, this);
 
@@ -212,4 +221,7 @@ public abstract class TypeSerializer<T> : TypeSerializer
 
     internal sealed override RowFieldSerializer CreateRowField(int position) =>
         new RowFieldSerializer<T>(position, this);
+
+    internal sealed override TResult Accept<TResult>(ITypeSerializerVisitor<TResult> visitor) =>
+        visitor.Visit(this);
 }

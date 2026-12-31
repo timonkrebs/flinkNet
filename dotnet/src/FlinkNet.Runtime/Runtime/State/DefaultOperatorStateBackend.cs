@@ -31,6 +31,9 @@ namespace FlinkNet.Runtime.State;
 [Internal]
 public sealed class DefaultOperatorStateBackend : IOperatorStateBackend
 {
+    /// <summary>The default namespace for state in cases where no state name is provided</summary>
+    public const string DefaultOperatorStateName = "_default_";
+
     /// <summary>Map for all registered operator states. Maps state name -> state</summary>
     private readonly IDictionary<string, PartitionableListState> _registeredOperatorStates;
 

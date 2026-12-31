@@ -25,13 +25,52 @@ namespace FlinkNet.Configuration;
 /// <summary>
 /// The set of configuration options relating to TaskManager and Task settings.
 ///
-/// <para>PORT NOTE: only the options of <see cref="ExecutionConfig"/>, of the network memory and of the
-/// automatic size of its buffers are ported so far; the others follow with the code that reads
-/// them.</para>
+/// <para>PORT NOTE: only the options of <see cref="ExecutionConfig"/>, of the network memory, of the
+/// automatic size of its buffers and of the use of managed memory are ported so far; the others follow with
+/// the code that reads them.</para>
 /// </summary>
 [PublicEvolving]
 public static class TaskManagerOptions
 {
+    public const string ManagedMemoryConsumerNameOperator = "OPERATOR";
+    public const string ManagedMemoryConsumerNameStateBackend = "STATE_BACKEND";
+    public const string ManagedMemoryConsumerNamePython = "PYTHON";
+
+    /// <summary>The local address of the network interface that the task manager binds to.</summary>
+    [Documentation.Section(Documentation.Sections.CommonHostPort, Documentation.Sections.AllTaskManager)]
+    public static readonly ConfigOption<string> BindHost =
+        ConfigOptions.Key("taskmanager.bind-host")
+            .StringType()
+            .NoDefaultValue()
+            .WithDescription(
+                "The local address of the network interface that the task manager binds to. If not"
+                    + " configured, '0.0.0.0' will be used.");
+
+    /// <summary>Weights of managed memory consumers.</summary>
+    [Documentation.Section(Documentation.Sections.CommonMemory)]
+    public static readonly ConfigOption<IDictionary<string, string>> ManagedMemoryConsumerWeights =
+        ConfigOptions.Key("taskmanager.memory.managed.consumer-weights")
+            .MapType()
+            .DefaultValue(
+                new Dictionary<string, string>
+                {
+                    [ManagedMemoryConsumerNameOperator] = "70",
+                    [ManagedMemoryConsumerNameStateBackend] = "70",
+                    [ManagedMemoryConsumerNamePython] = "30",
+                })
+            .WithDescription(
+                "Managed memory weights for different kinds of consumers. A slot’s"
+                    + " managed memory is shared by all kinds of consumers it"
+                    + " contains, proportionally to the kinds’ weights and"
+                    + " regardless of the number of consumers from each kind."
+                    + " Currently supported kinds of consumers are "
+                    + ManagedMemoryConsumerNameOperator
+                    + " (for built-in algorithms), "
+                    + ManagedMemoryConsumerNameStateBackend
+                    + " (for RocksDB state backend) and "
+                    + ManagedMemoryConsumerNamePython
+                    + " (for Python processes).");
+
     /// <summary>Time interval in milliseconds between two successive task cancellation attempts.</summary>
     [Documentation.Section(Documentation.Sections.AllTaskManager)]
     public static readonly ConfigOption<TimeSpan> TaskCancellationInterval =

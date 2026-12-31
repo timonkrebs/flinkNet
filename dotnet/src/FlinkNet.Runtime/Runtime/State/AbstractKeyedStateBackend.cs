@@ -130,6 +130,9 @@ public abstract class AbstractKeyedStateBackend<TKey>
     /// <inheritdoc/>
     public TKey? CurrentKey => KeyContext.CurrentKey;
 
+    /// <inheritdoc/>
+    public bool HasCurrentKey => KeyContext.CurrentKeyGroupIndex >= 0;
+
     /// <summary>The key-group to which the current key belongs.</summary>
     public int CurrentKeyGroupIndex => KeyContext.CurrentKeyGroupIndex;
 
@@ -312,6 +315,6 @@ public abstract class AbstractKeyedStateBackend<TKey>
     /// <inheritdoc/>
     public abstract int NumKeyValueStateEntries();
 
-    // TODO remove this once heap-based timers are working with RocksDB incremental snapshots!
+    /// <inheritdoc/>
     public virtual bool RequiresLegacySynchronousTimerSnapshots(ISnapshotType checkpointType) => false;
 }

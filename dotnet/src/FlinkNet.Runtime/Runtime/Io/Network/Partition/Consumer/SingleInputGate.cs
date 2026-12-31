@@ -27,6 +27,7 @@ using FlinkNet.Runtime.Io.Network.Api.Serialization;
 using FlinkNet.Runtime.Io.Network.Buffers;
 using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Runtime.Throughput;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Runtime.Io.Network.Partition.Consumer;

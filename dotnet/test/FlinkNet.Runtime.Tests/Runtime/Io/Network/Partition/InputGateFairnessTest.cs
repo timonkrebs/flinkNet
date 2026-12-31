@@ -25,6 +25,7 @@ using FlinkNet.Runtime.Throughput;
 using FlinkNet.Tests.Runtime.Io.Network.Buffers;
 using FlinkNet.Tests.Runtime.Io.Network.Partition.Consumer;
 using FlinkNet.Util.Clocks;
+using FlinkNet.Util.Concurrent;
 using Xunit;
 using static FlinkNet.Tests.Runtime.Io.Network.Buffers.BufferBuilderTestUtils;
 

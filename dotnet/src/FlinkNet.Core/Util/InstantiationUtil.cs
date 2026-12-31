@@ -16,17 +16,21 @@
  * limitations under the License.
  */
 
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using FlinkNet.Annotations;
 using FlinkNet.Core.Memory;
+using InvalidProgramException = FlinkNet.Api.Common.InvalidProgramException;
 
 namespace FlinkNet.Util;
 
 /// <summary>
-/// Utility methods for persisting and resolving type names, and for creating instances of the types.
+/// Utility methods for persisting and resolving type names, for creating instances of the types, and for
+/// copying objects.
 ///
-/// <para>PORT NOTE: covers the class-name parts of Java's <c>InstantiationUtil</c>
-/// (<c>resolveClassByName</c>, <c>instantiate</c>). Java persists bare class names; the CLR equivalent is a
+/// <para>PORT NOTE: covers the parts of Java's <c>InstantiationUtil</c> that don't depend on Java
+/// serialization (<c>resolveClassByName</c>, <c>instantiate</c>), and <c>clone</c>, which works without it
+/// here. Java persists bare class names; the CLR equivalent is a
 /// namespace-qualified name plus a <em>simple</em> assembly name, applied recursively to generic
 /// arguments. Assembly version, culture and public key token are deliberately omitted: the
 /// runtime refuses to bind an assembly older than a requested version, so persisting versions
@@ -138,6 +142,22 @@ public static class InstantiationUtil
             throw new InvalidOperationException($"The class '{type}' is not instantiable: {e.Message}", e);
         }
     }
+
+    /// <summary>
+    /// Copies the given object together with everything that it refers to. Fields with
+    /// <see cref="NonSerializedAttribute"/> have their default value in the copy.
+    ///
+    /// <para>PORT NOTE: Java serializes and deserializes the object. Since .NET can't serialize lambdas, the
+    /// port copies it in memory instead. What can't be copied, such as an open file or a connection, is
+    /// reported with the field that holds it.</para>
+    /// </summary>
+    /// <typeparam name="T">Type of the object to copy.</typeparam>
+    /// <param name="obj">Object to copy.</param>
+    /// <returns>The copy, or null if the object is null.</returns>
+    /// <exception cref="InvalidProgramException">If the object, or an object that it refers to, can't be
+    /// copied.</exception>
+    [return: NotNullIfNotNull(nameof(obj))]
+    public static T Clone<T>(T obj) => obj is null ? obj : (T)ObjectCopier.Copy(obj);
 
     /// <summary>
     /// Whether the exception is one of those that <see cref="Type.GetType(string, bool)"/> throws

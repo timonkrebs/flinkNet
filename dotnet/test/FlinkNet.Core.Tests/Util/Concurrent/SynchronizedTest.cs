@@ -16,11 +16,11 @@
  * limitations under the License.
  */
 
-using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Tests.TestUtils;
+using FlinkNet.Util.Concurrent;
 using Xunit;
 
-namespace FlinkNet.Tests.Runtime.Concurrent;
+namespace FlinkNet.Tests.Util.Concurrent;
 
 /// <summary>Tests for <see cref="Synchronized"/>.</summary>
 public class SynchronizedTest

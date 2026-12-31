@@ -60,6 +60,10 @@ public class FutureTask<T>(Func<T> callable) : IRunnableFuture<T>
             FutureUtils.Complete(_result, result);
             Done();
         }
+        else
+        {
+            DiscardResult(result);
+        }
     }
 
     /// <inheritdoc/>
@@ -76,6 +80,13 @@ public class FutureTask<T>(Func<T> callable) : IRunnableFuture<T>
 
     /// <summary>Called once the future is complete, or cancelled.</summary>
     protected virtual void Done()
+    {
+    }
+
+    /// <summary>Called with the result if the calculation has completed although it was cancelled. Nobody
+    /// else gets this result.</summary>
+    /// <param name="result">The result of the calculation.</param>
+    private protected virtual void DiscardResult(T result)
     {
     }
 

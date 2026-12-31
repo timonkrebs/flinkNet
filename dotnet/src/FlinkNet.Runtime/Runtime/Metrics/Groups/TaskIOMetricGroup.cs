@@ -28,10 +28,10 @@ namespace FlinkNet.Runtime.Metrics.Groups;
 /// Metric group that contains shareable pre-defined IO-related metrics. The metrics registration is forwarded
 /// to the parent task metric group.
 ///
-/// <para>PORT NOTE: the metrics of the mailbox and <c>createSnapshot</c> follow with the classes that use
-/// them. Until <c>TaskMetricGroup</c> is ported, the parent can be any group.</para>
+/// <para>PORT NOTE: <c>createSnapshot</c> follows with the class <c>IOMetrics</c>, which the JobManager
+/// gets.</para>
 /// </summary>
-public class TaskIOMetricGroup : ProxyMetricGroup<IMetricGroup>
+public class TaskIOMetricGroup : ProxyMetricGroup<TaskMetricGroup>
 {
     private const long InvalidTimestamp = -1L;
 
@@ -54,9 +54,11 @@ public class TaskIOMetricGroup : ProxyMetricGroup<IMetricGroup>
 
     private long _taskInitializeTime = InvalidTimestamp;
 
+    private Func<int>? _mailboxSizeSupplier;
+
     /// <param name="parent">the group to register the metrics with</param>
     /// <param name="clock">the clock to measure with, or null for the clock of the system</param>
-    public TaskIOMetricGroup(IMetricGroup parent, Clock? clock = null)
+    public TaskIOMetricGroup(TaskMetricGroup parent, Clock? clock = null)
         : base(parent)
     {
         _clock = clock ?? SystemClock.Instance;
@@ -96,6 +98,12 @@ public class TaskIOMetricGroup : ProxyMetricGroup<IMetricGroup>
         NumFiredTimers = Counter(MetricNames.NumFiredTimers, new SimpleCounter());
         Meter(MetricNames.NumFiredTimersRate, new MeterView(NumFiredTimers));
 
+        NumMailsProcessedCounter = new SimpleCounter();
+        MailboxThroughput = Meter(MetricNames.MailboxThroughput, new MeterView(NumMailsProcessedCounter));
+        MailboxLatency = Histogram(MetricNames.MailboxLatency, new DescriptiveStatisticsHistogram(60));
+        MailboxSize = Gauge(
+            MetricNames.MailboxSize, new FuncGauge<int>(() => _mailboxSizeSupplier?.Invoke() ?? 0));
+
         Counter(MetricNames.InitializationTime, new InitializationTimeCounter(this));
     }
 
@@ -114,6 +122,15 @@ public class TaskIOMetricGroup : ProxyMetricGroup<IMetricGroup>
     public ICounter NumBuffersOutCounter { get; }
 
     public ICounter NumFiredTimers { get; }
+
+    public ICounter NumMailsProcessedCounter { get; }
+
+    public IMeter MailboxThroughput { get; }
+
+    public IHistogram MailboxLatency { get; }
+
+    /// <summary>The number of mails that wait, or 0 as long as there is no mailbox.</summary>
+    public IGauge<int> MailboxSize { get; }
 
     public TimerGauge IdleTimeMsPerSecond { get; }
 
@@ -220,6 +237,8 @@ public class TaskIOMetricGroup : ProxyMetricGroup<IMetricGroup>
         IntermediateResultPartitionID resultPartitionId,
         ResultPartitionBytesCounter resultPartitionBytesCounter) =>
         _resultPartitionBytes[resultPartitionId] = resultPartitionBytesCounter;
+
+    public void RegisterMailboxSizeSupplier(Func<int> supplier) => _mailboxSizeSupplier = supplier;
 
     private TimerGauge Timer(string name)
     {

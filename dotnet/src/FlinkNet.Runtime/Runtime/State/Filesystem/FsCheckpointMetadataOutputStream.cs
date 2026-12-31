@@ -75,7 +75,7 @@ public sealed class FsCheckpointMetadataOutputStream : CheckpointMetadataOutputS
     /// <inheritdoc/>
     public override FsCompletedCheckpointStorageLocation CloseAndFinalizeCheckpoint()
     {
-        using (Concurrent.Synchronized.On(_lock))
+        using (FlinkNet.Util.Concurrent.Synchronized.On(_lock))
         {
             if (_closed)
             {

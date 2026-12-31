@@ -29,14 +29,20 @@ limitations under the License.
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\FlinkNet.Core.Tests\Api\Common\TypeUtils\FlinkSerializedData.cs"
+             Link="Api\Common\TypeUtils\FlinkSerializedData.cs" />
     <Compile Include="..\FlinkNet.Core.Tests\Api\Common\TypeUtils\SerializerTestBase.cs"
              Link="Api\Common\TypeUtils\SerializerTestBase.cs" />
+    <Compile Include="..\FlinkNet.Core.Tests\Api\Common\TypeUtils\SerializerTestUtils.cs"
+             Link="Api\Common\TypeUtils\SerializerTestUtils.cs" />
     <Compile Include="..\FlinkNet.Core.Tests\Api\Common\TypeUtils\TypeInformationTestBase.cs"
              Link="Api\Common\TypeUtils\TypeInformationTestBase.cs" />
     <Compile Include="..\FlinkNet.Core.Tests\TestUtils\Logging\LoggerAuditing.cs"
              Link="TestUtils\Logging\LoggerAuditing.cs" />
     <Compile Include="..\FlinkNet.Core.Tests\TestUtils\Serialization\Types\SerializationTestTypes.cs"
              Link="TestUtils\Serialization\Types\SerializationTestTypes.cs" />
+    <Compile Include="..\FlinkNet.Core.Tests\TestUtils\TestThread.cs"
+             Link="TestUtils\TestThread.cs" />
     <Compile Include="..\FlinkNet.Rpc.Tests\TestUtils\TaskExtensions.cs"
              Link="TestUtils\TaskExtensions.cs" />
   </ItemGroup>

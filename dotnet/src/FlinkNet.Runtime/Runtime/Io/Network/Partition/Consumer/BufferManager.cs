@@ -22,6 +22,7 @@ using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Runtime.Execution;
 using FlinkNet.Runtime.Io.Network.Buffers;
 using FlinkNet.Util;
+using FlinkNet.Util.Concurrent;
 
 namespace FlinkNet.Runtime.Io.Network.Partition.Consumer;
 

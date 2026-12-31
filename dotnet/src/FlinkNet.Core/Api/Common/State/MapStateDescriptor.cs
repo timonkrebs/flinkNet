@@ -45,7 +45,7 @@ namespace FlinkNet.Api.Common.State;
 /// <typeparam name="TValue">The type of the values that can be added to the map state.</typeparam>
 [PublicEvolving]
 public class MapStateDescriptor<TKey, TValue>
-    : StateDescriptor<IMapState<TKey, TValue>, IDictionary<TKey, TValue>>
+    : StateDescriptor<IMapState<TKey, TValue>, IDictionary<TKey, TValue>>, IMapStateDescriptor
     where TKey : notnull
 {
     /// <summary>Create a new <c>MapStateDescriptor</c> with the given name.</summary>
@@ -97,4 +97,6 @@ public class MapStateDescriptor<TKey, TValue>
 
     internal override TResult Accept<TResult>(IStateDescriptorVisitor<TResult> visitor) =>
         visitor.VisitMap(this);
+
+    TResult IMapStateDescriptor.Accept<TResult>(IStateDescriptorVisitor<TResult> visitor) => Accept(visitor);
 }

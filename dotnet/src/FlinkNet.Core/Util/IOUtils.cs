@@ -70,6 +70,33 @@ public static class IOUtils
         }
     }
 
+    /// <summary>
+    /// Runs all actions that clean up after something has failed.
+    ///
+    /// <para>PORT NOTE: Java adds the failures of the clean-up as suppressed exceptions, which .NET does not
+    /// have.</para>
+    /// </summary>
+    /// <param name="failure">What has failed before.</param>
+    /// <param name="actions">The clean-up. All actions run, also if one of them fails.</param>
+    /// <returns>The given failure. If the clean-up fails, too, it is the first one of an
+    /// <see cref="AggregateException"/>.</returns>
+    internal static Exception RunAfterFailure(Exception failure, params Action[] actions)
+    {
+        try
+        {
+            RunAll(actions);
+            return failure;
+        }
+        catch (AggregateException e)
+        {
+            return new AggregateException([failure, .. e.InnerExceptions]);
+        }
+        catch (Exception e)
+        {
+            return new AggregateException(failure, e);
+        }
+    }
+
     /// <summary>Closes all objects with <see cref="CloseQuietly"/>.</summary>
     public static void CloseAllQuietly(IEnumerable<IDisposable?> closeables)
     {

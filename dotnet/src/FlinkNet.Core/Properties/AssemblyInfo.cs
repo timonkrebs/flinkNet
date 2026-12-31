@@ -23,6 +23,8 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("FlinkNet.Core.Tests")]
 
 // The state backends need the exact types of serializers and state descriptors, where Java's generics are
-// erased, and the hash codes of keys. This is not for users, so it is internal as well.
+// erased, and the hash codes of keys. This is not for users, so it is internal as well. The same is true for
+// some helpers for threads.
+[assembly: InternalsVisibleTo("FlinkNet.Rpc")]
 [assembly: InternalsVisibleTo("FlinkNet.Runtime")]
 [assembly: InternalsVisibleTo("FlinkNet.Runtime.Tests")]

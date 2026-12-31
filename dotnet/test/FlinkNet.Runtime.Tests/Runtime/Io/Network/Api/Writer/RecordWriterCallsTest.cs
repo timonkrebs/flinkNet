@@ -16,7 +16,6 @@
  * limitations under the License.
  */
 
-using FlinkNet.Metrics.Groups;
 using FlinkNet.Runtime.Checkpoint;
 using FlinkNet.Runtime.Io.Network.Api;
 using FlinkNet.Runtime.Io.Network.Api.Writer;
@@ -83,7 +82,7 @@ public class RecordWriterCallsTest
 
         writer.AlignedBarrierTimeout(5);
         writer.AbortCheckpoint(6, new CheckpointException(CheckpointFailureReason.CheckpointExpired));
-        writer.SetMetricGroup(new TaskIOMetricGroup(new UnregisteredMetricsGroup()));
+        writer.SetMetricGroup(UnregisteredMetricGroups.CreateUnregisteredTaskMetricGroup().IOMetricGroup);
         writer.SetMaxOverdraftBuffersPerGate(7);
         writer.FlushAll();
 

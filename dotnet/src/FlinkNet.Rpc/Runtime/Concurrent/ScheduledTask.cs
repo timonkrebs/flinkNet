@@ -107,9 +107,14 @@ internal sealed class PeriodicTask(
 
     public PeriodicTask Start(TimeSpan initialDelay)
     {
-        Schedule(TimerThread.GetDueTime(initialDelay));
+        TryStart(initialDelay);
         return this;
     }
+
+    /// <summary>Waits for the first execution.</summary>
+    /// <returns>false if the <see cref="TimerThread"/> has been closed. The action is cancelled
+    /// then.</returns>
+    public bool TryStart(TimeSpan initialDelay) => Schedule(TimerThread.GetDueTime(initialDelay));
 
     protected override bool TrySetCanceled() => _completion.TrySetCanceled();
 
@@ -131,12 +136,14 @@ internal sealed class PeriodicTask(
         Schedule(isFixedRate ? TimerThread.Add(_dueTime, period) : TimerThread.GetDueTime(period));
     }
 
-    private void Schedule(long dueTime)
+    private bool Schedule(long dueTime)
     {
         _dueTime = dueTime;
-        if (!Completion.IsCompleted && !timer.TryAdd(this, dueTime))
+        if (Completion.IsCompleted || timer.TryAdd(this, dueTime))
         {
-            Cancel();
+            return true;
         }
+        Cancel();
+        return false;
     }
 }

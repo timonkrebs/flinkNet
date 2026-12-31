@@ -86,6 +86,23 @@ public class HeapPriorityQueueTest : InternalPriorityQueueTestBase
         }
     }
 
+    /// <summary>Not in Java.</summary>
+    [Fact]
+    public void TestAdjustElementOfAnotherQueue()
+    {
+        HeapPriorityQueue<TestElement> priorityQueue = NewPriorityQueue(1);
+        HeapPriorityQueue<TestElement> otherQueue = NewPriorityQueue(1);
+        var element = new TestElement(1, 5);
+        var otherElement = new TestElement(2, 6);
+        priorityQueue.Add(element);
+        otherQueue.Add(otherElement);
+
+        priorityQueue.AdjustModifiedElement(otherElement);
+
+        Assert.Same(element, Assert.Single(priorityQueue.ToArray()));
+        Assert.Same(otherElement, Assert.Single(otherQueue.ToArray()));
+    }
+
     protected override HeapPriorityQueue<TestElement> NewPriorityQueue(int initialCapacity) =>
         new(TestElementPriorityComparator, initialCapacity);
 

@@ -133,6 +133,24 @@ public sealed class AsyncSnapshotCallableTest : IDisposable
         Assert.Equal([MethodCall, MethodLog, MethodCleanup], _testAsyncSnapshotCallable.InvocationOrder);
     }
 
+    /// <summary>Not in Java: nobody gets the state of a snapshot that was cancelled when it was almost
+    /// complete, so it is discarded.</summary>
+    [Fact]
+    public void TestCancelTooLate()
+    {
+        _task.Cancel();
+
+        var state = new TestStateObject();
+        var callable = new AlmostCompleteCallable(state);
+        AsyncSnapshotCallable<TestStateObject>.AsyncSnapshotTask task =
+            callable.ToAsyncSnapshotFutureTask(new CloseableRegistry());
+        callable.OnComplete = () => Assert.True(task.Cancel());
+        task.Run();
+
+        Assert.True(task.Task.IsCanceled);
+        Assert.Equal(1, state.NumDiscards);
+    }
+
     /// <summary>Not in Java: a snapshot is cancelled, if the task is already closed when it starts.</summary>
     [Fact]
     public void TestStartAfterClose()
@@ -174,6 +192,25 @@ public sealed class AsyncSnapshotCallableTest : IDisposable
         protected override void CleanupProvidedResources()
         {
         }
+    }
+
+    private sealed class AlmostCompleteCallable(TestStateObject state)
+        : AsyncSnapshotCallable<TestStateObject>
+    {
+        public Action? OnComplete { get; set; }
+
+        protected override TestStateObject CallInternal() => state;
+
+        protected override void CleanupProvidedResources() => OnComplete?.Invoke();
+    }
+
+    private sealed class TestStateObject : IStateObject
+    {
+        public int NumDiscards { get; private set; }
+
+        public long StateSize => 1;
+
+        public void DiscardState() => NumDiscards++;
     }
 
     private TestThread StartTask() => TestThread.Start(_task.Run);

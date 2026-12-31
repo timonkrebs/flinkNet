@@ -217,7 +217,7 @@ public class FsCheckpointStreamFactory : ICheckpointStreamFactory
             {
                 // acquire lock only when we manipulate the file to avoid the additional overhead for the hot
                 // path write method
-                using (Concurrent.Synchronized.On(_lock))
+                using (FlinkNet.Util.Concurrent.Synchronized.On(_lock))
                 {
                     // flushToFile the current buffer
                     FlushToFile();
@@ -233,7 +233,7 @@ public class FsCheckpointStreamFactory : ICheckpointStreamFactory
         /// <summary>Writes the buffer into the file.</summary>
         public void FlushToFile()
         {
-            using (Concurrent.Synchronized.On(_lock))
+            using (FlinkNet.Util.Concurrent.Synchronized.On(_lock))
             {
                 CheckNotClosed();
 
@@ -267,7 +267,7 @@ public class FsCheckpointStreamFactory : ICheckpointStreamFactory
         /// <inheritdoc/>
         public override IStreamStateHandle? CloseAndGetHandle()
         {
-            using (Concurrent.Synchronized.On(_lock))
+            using (FlinkNet.Util.Concurrent.Synchronized.On(_lock))
             {
                 if (_closed)
                 {
@@ -322,7 +322,7 @@ public class FsCheckpointStreamFactory : ICheckpointStreamFactory
         {
             if (disposing)
             {
-                using (Concurrent.Synchronized.On(_lock))
+                using (FlinkNet.Util.Concurrent.Synchronized.On(_lock))
                 {
                     if (!_closed)
                     {

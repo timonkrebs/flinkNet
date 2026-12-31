@@ -45,12 +45,17 @@ public class HeapPriorityQueue<T>(IPriorityComparator<T> elementPriorityComparat
     /// <summary>The index of the head element in the array that represents the heap.</summary>
     private const int QueueHeadIndex = 1;
 
+    /// <summary>Returns the priorities that are stored in the heap, or null if they aren't numbers.</summary>
+    private readonly INumericPriorityComparator<T>? _numericPriorityComparator =
+        elementPriorityComparator as INumericPriorityComparator<T>;
+
     /// <summary>Puts an element to its new place after its priority has changed.</summary>
     public void AdjustModifiedElement(T element)
     {
         int elementIndex = element.InternalIndex;
-        if (element == _queue[elementIndex])
+        if (element == _queue[elementIndex].Element)
         {
+            _queue[elementIndex] = NewEntry(element);
             AdjustElementAtIndex(element, elementIndex);
         }
     }
@@ -60,34 +65,37 @@ public class HeapPriorityQueue<T>(IPriorityComparator<T> elementPriorityComparat
     protected override void AddInternal(T toAdd)
     {
         int newSize = IncreaseSizeByOne();
-        MoveElementToIdx(toAdd, newSize);
+        MoveElementToIdx(NewEntry(toAdd), newSize);
         SiftUp(newSize);
     }
 
     protected override T RemoveInternal(int elementIndex)
     {
-        T?[] heap = _queue;
-        T removedValue = heap[elementIndex]!;
+        HeapEntry[] heap = _queue;
+        T removedValue = heap[elementIndex].Element!;
         Debug.Assert(removedValue.InternalIndex == elementIndex, "The element is at another index.");
 
         int oldSize = _size;
         if (elementIndex != oldSize)
         {
-            T element = heap[oldSize]!;
-            MoveElementToIdx(element, elementIndex);
-            AdjustElementAtIndex(element, elementIndex);
+            HeapEntry entry = heap[oldSize];
+            MoveElementToIdx(entry, elementIndex);
+            AdjustElementAtIndex(entry.Element!, elementIndex);
         }
 
-        heap[oldSize] = null;
+        heap[oldSize] = default;
 
         --_size;
         return removedValue;
     }
 
+    private HeapEntry NewEntry(T element) =>
+        new(element, _numericPriorityComparator?.GetPriority(element) ?? 0);
+
     private void AdjustElementAtIndex(T element, int index)
     {
         SiftDown(index);
-        if (_queue[index] == element)
+        if (_queue[index].Element == element)
         {
             SiftUp(index);
         }
@@ -95,13 +103,13 @@ public class HeapPriorityQueue<T>(IPriorityComparator<T> elementPriorityComparat
 
     private void SiftUp(int idx)
     {
-        T?[] heap = _queue;
-        T currentElement = heap[idx]!;
+        HeapEntry[] heap = _queue;
+        HeapEntry currentElement = heap[idx];
         int parentIdx = idx >>> 1;
 
-        while (parentIdx > 0 && IsElementPriorityLessThen(currentElement, heap[parentIdx]!))
+        while (parentIdx > 0 && IsElementPriorityLessThen(currentElement, heap[parentIdx]))
         {
-            MoveElementToIdx(heap[parentIdx]!, idx);
+            MoveElementToIdx(heap[parentIdx], idx);
             idx = parentIdx;
             parentIdx >>>= 1;
         }
@@ -111,15 +119,15 @@ public class HeapPriorityQueue<T>(IPriorityComparator<T> elementPriorityComparat
 
     private void SiftDown(int idx)
     {
-        T?[] heap = _queue;
+        HeapEntry[] heap = _queue;
         int heapSize = _size;
 
-        T currentElement = heap[idx]!;
+        HeapEntry currentElement = heap[idx];
         int firstChildIdx = GetSmallerChild(heap, idx, heapSize);
 
-        while (firstChildIdx <= heapSize && IsElementPriorityLessThen(heap[firstChildIdx]!, currentElement))
+        while (firstChildIdx <= heapSize && IsElementPriorityLessThen(heap[firstChildIdx], currentElement))
         {
-            MoveElementToIdx(heap[firstChildIdx]!, idx);
+            MoveElementToIdx(heap[firstChildIdx], idx);
             idx = firstChildIdx;
             firstChildIdx = GetSmallerChild(heap, idx, heapSize);
         }
@@ -129,17 +137,20 @@ public class HeapPriorityQueue<T>(IPriorityComparator<T> elementPriorityComparat
 
     /// <summary>Returns the index of the child that comes first, which is larger than the heap if there is
     /// none.</summary>
-    private int GetSmallerChild(T?[] heap, int idx, int heapSize)
+    private int GetSmallerChild(HeapEntry[] heap, int idx, int heapSize)
     {
         int firstChildIdx = idx << 1;
         int secondChildIdx = firstChildIdx + 1;
         return secondChildIdx <= heapSize && IsElementPriorityLessThen(
-            heap[secondChildIdx]!, heap[firstChildIdx]!)
+            heap[secondChildIdx], heap[firstChildIdx])
             ? secondChildIdx
             : firstChildIdx;
     }
 
-    private bool IsElementPriorityLessThen(T a, T b) => elementPriorityComparator.ComparePriority(a, b) < 0;
+    private bool IsElementPriorityLessThen(in HeapEntry a, in HeapEntry b) =>
+        _numericPriorityComparator is not null
+            ? a.Priority < b.Priority
+            : elementPriorityComparator.ComparePriority(a.Element!, b.Element!) < 0;
 
     private int IncreaseSizeByOne()
     {
