@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Util;
+using FlinkNet.Util.Concurrent;
 
 namespace FlinkNet.Runtime.State;
 
@@ -134,7 +135,7 @@ public abstract class NonClosingCheckpointOutputStream<T> : Stream
         catch (ThreadInterruptedException e)
         {
             Discard();
-            Thread.CurrentThread.Interrupt();
+            Interruption.Restore();
             throw new IOException("Interrupted while awaiting handle.", e);
         }
     }

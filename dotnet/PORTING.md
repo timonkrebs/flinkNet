@@ -230,8 +230,10 @@ has a native C# equivalent:
     the completion of a future. In .NET, `Thread.Interrupt` also breaks `lock`
     and the locks inside of .NET's own classes. The code of the runtime
     therefore takes its locks with `using (Synchronized.On(_lock))`, and
-    completes its futures with `FutureUtils.Complete`. Both throw the exception
-    later, when the thread waits for something else.
+    completes its futures with `FutureUtils.Complete`. It interrupts threads
+    with `Interruption.Interrupt`, so that they can put this off, and
+    `Interruption.Restore` takes the place of
+    `Thread.currentThread().interrupt()`.
 
 ## Porting order (dependency-driven roadmap)
 
@@ -846,12 +848,9 @@ has a native C# equivalent:
      when a task is deployed.
    - Notes for the next parts: the executors of the runtime have to suppress the
      flow of the execution context (`ExecutionContext.SuppressFlow`). Otherwise,
-     the `FileSystemSafetyNet` of a task would also close files of the runtime. A
-     task should only be interrupted while it runs or waits in the code of the
-     user: if a thread is interrupted in the moment in which it completes a
-     future, .NET can miss to wake up those that wait for it. The process of a
-     TaskManager should use the server garbage collector: restoring a million
-     strings as keys takes half as long with it.
+     the `FileSystemSafetyNet` of a task would also close files of the runtime. The
+     process of a TaskManager should use the server garbage collector: restoring a
+     million strings as keys takes half as long with it.
 6. ⬜ `flink-streaming-java`, `flink-clients`, `flink-table/*`.
 
 Non-goals for now: Scala APIs, YARN/Mesos deployments, the web UI, and

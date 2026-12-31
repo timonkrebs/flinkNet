@@ -17,6 +17,7 @@
  */
 
 using System.Runtime.ExceptionServices;
+using FlinkNet.Util.Concurrent;
 
 namespace FlinkNet.Tests.TestUtils;
 
@@ -56,7 +57,8 @@ public sealed class TestThread
     /// <summary>Whether the thread waits for something, for example for a buffer.</summary>
     public bool IsWaiting => (_thread.ThreadState & ThreadState.WaitSleepJoin) != 0;
 
-    public void Interrupt() => _thread.Interrupt();
+    /// <summary>Interrupts the thread like the runtime does.</summary>
+    public void Interrupt() => Interruption.Interrupt(_thread);
 
     /// <summary>Waits until the thread waits for something, for example for a buffer.</summary>
     public void WaitUntilWaiting() =>

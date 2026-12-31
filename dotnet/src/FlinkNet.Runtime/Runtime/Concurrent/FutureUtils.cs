@@ -32,20 +32,19 @@ internal static class FutureUtils
     /// Completes a future, so that its continuations run and the threads that wait for it go on.
     ///
     /// <para>In Java, this cannot be interrupted. In .NET, <see cref="Thread.Interrupt"/> also breaks the
-    /// locks inside of <see cref="Task"/>. As with <see cref="Synchronized"/>, the exception is thrown as
-    /// soon as the thread waits for something else. Otherwise, it could keep the thread from returning the
-    /// rest of its buffers, for example.</para>
+    /// locks inside of <see cref="Task"/>. Some of those that wait for the future would never learn about it,
+    /// and could wait forever. The interruption is therefore put off until the future is complete. The
+    /// exception is thrown as soon as the thread waits for something else.</para>
     /// </summary>
     /// <param name="future">the future, or null if there is nothing to complete</param>
     public static void Complete(TaskCompletionSource? future)
     {
-        try
+        if (future is not null)
         {
-            future?.TrySetResult();
-        }
-        catch (ThreadInterruptedException)
-        {
-            Thread.CurrentThread.Interrupt();
+            using (Interruption.Delay())
+            {
+                future.TrySetResult();
+            }
         }
     }
 
@@ -53,13 +52,9 @@ internal static class FutureUtils
     /// <see cref="Complete(TaskCompletionSource?)"/>.</summary>
     public static void Complete<T>(TaskCompletionSource<T> future, T result)
     {
-        try
+        using (Interruption.Delay())
         {
             future.TrySetResult(result);
-        }
-        catch (ThreadInterruptedException)
-        {
-            Thread.CurrentThread.Interrupt();
         }
     }
 
@@ -67,26 +62,18 @@ internal static class FutureUtils
     /// <see cref="Complete(TaskCompletionSource?)"/>.</summary>
     public static void CompleteExceptionally<T>(TaskCompletionSource<T> future, Exception exception)
     {
-        try
+        using (Interruption.Delay())
         {
             future.TrySetException(exception);
-        }
-        catch (ThreadInterruptedException)
-        {
-            Thread.CurrentThread.Interrupt();
         }
     }
 
     /// <summary>Cancels a future. See <see cref="Complete(TaskCompletionSource?)"/>.</summary>
     public static void Cancel<T>(TaskCompletionSource<T> future)
     {
-        try
+        using (Interruption.Delay())
         {
             future.TrySetCanceled();
-        }
-        catch (ThreadInterruptedException)
-        {
-            Thread.CurrentThread.Interrupt();
         }
     }
 
@@ -132,7 +119,7 @@ internal static class FutureUtils
                     TaskScheduler.Default);
                 if (isInterrupted)
                 {
-                    Thread.CurrentThread.Interrupt();
+                    Interruption.Restore();
                 }
                 return result;
             }

@@ -76,13 +76,22 @@ internal sealed class ScheduledTask<T>(Func<T> function, Action<Action> executor
         {
             return;
         }
+        T result;
         try
         {
-            _completion.TrySetResult(function());
+            result = function();
         }
         catch (Exception e)
         {
-            _completion.TrySetException(e);
+            using (Interruption.Delay())
+            {
+                _completion.TrySetException(e);
+            }
+            return;
+        }
+        using (Interruption.Delay())
+        {
+            _completion.TrySetResult(result);
         }
     }
 }
@@ -130,7 +139,10 @@ internal sealed class PeriodicTask(
         }
         catch (Exception e)
         {
-            _completion.TrySetException(e);
+            using (Interruption.Delay())
+            {
+                _completion.TrySetException(e);
+            }
             return;
         }
         Schedule(isFixedRate ? TimerThread.Add(_dueTime, period) : TimerThread.GetDueTime(period));
