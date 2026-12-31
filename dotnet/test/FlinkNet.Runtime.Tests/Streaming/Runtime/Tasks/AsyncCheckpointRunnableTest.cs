@@ -123,7 +123,7 @@ public class AsyncCheckpointRunnableTest
         _isTaskRunning = isTaskRunning;
         var reportFailure = new TimeoutException("simulated ACK response timeout");
         var environment = new TestEnvironment { TaskStateManager = new FailingStateManager(reportFailure) };
-        var state = new TestKeyedState(3);
+        var state = new TestKeyedStateHandle(3);
         AddSnapshot(new DoneFuture<SnapshotResult<IKeyedStateHandle>>(
             SnapshotResult.Of<IKeyedStateHandle>(state)));
 
@@ -165,8 +165,8 @@ public class AsyncCheckpointRunnableTest
     [InlineData(false)]
     public void TestReportsStateOfAllOperators(bool isTaskFinished)
     {
-        var state = new TestKeyedState(3);
-        var localState = new TestKeyedState(5);
+        var state = new TestKeyedStateHandle(3);
+        var localState = new TestKeyedStateHandle(5);
         OperatorID operatorWithLocalState = AddSnapshot(
             new FutureTask<SnapshotResult<IKeyedStateHandle>>(
                 () => SnapshotResult.WithLocalState<IKeyedStateHandle>(state, localState)));
@@ -215,7 +215,7 @@ public class AsyncCheckpointRunnableTest
     [Fact]
     public void TestDisposeBeforeRun()
     {
-        var state = new TestKeyedState(3);
+        var state = new TestKeyedStateHandle(3);
         AddSnapshot(new DoneFuture<SnapshotResult<IKeyedStateHandle>>(
             SnapshotResult.Of<IKeyedStateHandle>(state)));
         bool wasCalculated = false;
@@ -250,7 +250,7 @@ public class AsyncCheckpointRunnableTest
     public void TestDisposeWhileLastSnapshotIsTaken()
     {
         AsyncCheckpointRunnable? runnable = null;
-        var state = new TestKeyedState(3);
+        var state = new TestKeyedStateHandle(3);
         AddSnapshot(new FakeFuture(SnapshotResult.Of<IKeyedStateHandle>(state)) { OnRun = Dispose });
         runnable = CreateAsyncRunnable();
 
@@ -268,7 +268,7 @@ public class AsyncCheckpointRunnableTest
     [Fact]
     public void TestDisposeAfterCompletion()
     {
-        var state = new TestKeyedState(3);
+        var state = new TestKeyedStateHandle(3);
         AddSnapshot(new DoneFuture<SnapshotResult<IKeyedStateHandle>>(
             SnapshotResult.Of<IKeyedStateHandle>(state)));
         AsyncCheckpointRunnable runnable = CreateAsyncRunnable();
@@ -283,7 +283,7 @@ public class AsyncCheckpointRunnableTest
     [Fact]
     public void TestFailureDiscardsStateOfOtherOperators()
     {
-        var state = new TestKeyedState(3);
+        var state = new TestKeyedStateHandle(3);
         AddSnapshot(new DoneFuture<SnapshotResult<IKeyedStateHandle>>(
             SnapshotResult.Of<IKeyedStateHandle>(state)));
         AddSnapshot(new FutureTask<SnapshotResult<IKeyedStateHandle>>(() => throw new IOException("first")));
@@ -429,26 +429,5 @@ public class AsyncCheckpointRunnableTest
         }
 
         public bool Cancel() => OnCancel?.Invoke() ?? _future.TrySetCanceled();
-    }
-
-    private sealed class TestKeyedState(long size) : IKeyedStateHandle
-    {
-        public bool IsDiscarded { get; private set; }
-
-        public long StateSize => size;
-
-        public long CheckpointedSize => size;
-
-        public KeyGroupRange KeyGroupRange => new(0, 0);
-
-        public StateHandleID StateHandleId { get; } = StateHandleID.RandomStateHandleId();
-
-        public IKeyedStateHandle? GetIntersection(KeyGroupRange keyGroupRange) => this;
-
-        public void DiscardState() => IsDiscarded = true;
-
-        public void CollectSizeStats(StateObjectSizeStatsCollector collector)
-        {
-        }
     }
 }

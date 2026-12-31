@@ -16,13 +16,10 @@
  * limitations under the License.
  */
 
-using FlinkNet.Api.Common;
 using FlinkNet.Configuration;
 using FlinkNet.Core.Execution;
-using FlinkNet.Metrics;
 using FlinkNet.Runtime.Checkpoint;
 using FlinkNet.Runtime.Checkpoint.Channel;
-using FlinkNet.Runtime.ExecutionGraphs;
 using FlinkNet.Runtime.Io.Network.Api;
 using FlinkNet.Runtime.Io.Network.Partition.Consumer;
 using FlinkNet.Runtime.Metrics;
@@ -31,7 +28,6 @@ using FlinkNet.Runtime.State;
 using FlinkNet.Streaming.Api.Graph;
 using FlinkNet.Streaming.Runtime.Io.Checkpointing;
 using FlinkNet.Tests.Runtime.Io.Network.Partition.Consumer;
-using FlinkNet.Tests.Runtime.Metrics.Util;
 using FlinkNet.Tests.Streaming.Runtime.Tasks;
 using FlinkNet.Tests.TestUtils;
 using Xunit;
@@ -94,38 +90,26 @@ public class InputProcessorUtilTest
     [Fact]
     public void TestRegistersMetricsOfAlignment()
     {
-        var metrics = new Dictionary<string, IMetric>();
-        var registry = new TestingMetricRegistry
-        {
-            RegisterConsumer = (metric, name, _) => metrics[name] = metric,
-        };
-        TaskMetricGroup metricGroup = new TaskManagerJobMetricGroup(
-                registry,
-                UnregisteredMetricGroups.CreateUnregisteredTaskManagerMetricGroup(),
-                new JobID(),
-                "job")
-            .AddTask(ExecutionAttemptID.RandomId(), "task")!;
+        var metrics = new TestTaskMetrics();
         using CheckpointBarrierHandler barrierHandler = CreateHandler(
             CreateConfiguration(CheckpointingMode.ExactlyOnce, unaligned: false),
             new ValidatingCheckpointHandler());
         InputProcessorUtil.CreateCheckpointedMultipleInputGate(
             new SyncMailboxExecutor(),
             _inputGates,
-            metricGroup.IOMetricGroup,
+            metrics.Group.IOMetricGroup,
             barrierHandler,
             new StreamConfig(new Configuration()));
 
-        Assert.Equal(0L, GetValue(MetricNames.CheckpointAlignmentTime));
-        Assert.Equal(0L, GetValue(MetricNames.CheckpointStartDelayTime));
+        Assert.Equal(0L, metrics.GetGauge(MetricNames.CheckpointAlignmentTime));
+        Assert.Equal(0L, metrics.GetGauge(MetricNames.CheckpointStartDelayTime));
 
         barrierHandler.ProcessBarrier(
             new CheckpointBarrier(1, 42, CheckpointOptions.ForCheckpointWithDefaultLocation()),
             new InputChannelInfo(1, 0),
             isRpcTriggered: false);
-        Assert.True(GetValue(MetricNames.CheckpointAlignmentTime) > 0);
-        Assert.True(GetValue(MetricNames.CheckpointStartDelayTime) > 0);
-
-        long GetValue(string name) => Assert.IsAssignableFrom<IGauge<long>>(metrics[name]).GetValue();
+        Assert.True(metrics.GetGauge(MetricNames.CheckpointAlignmentTime) > 0);
+        Assert.True(metrics.GetGauge(MetricNames.CheckpointStartDelayTime) > 0);
     }
 
     private CheckpointBarrierHandler CreateHandler(

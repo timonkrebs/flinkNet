@@ -26,19 +26,16 @@ using FlinkNet.Runtime.Event;
 using FlinkNet.Runtime.Io.Network.Api;
 using FlinkNet.Runtime.Io.Network.Api.Writer;
 using FlinkNet.Runtime.Io.Network.Buffers;
-using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Runtime.Plugable;
 using FlinkNet.Runtime.State;
 using FlinkNet.Runtime.State.Memory;
 using FlinkNet.Runtime.TaskManager;
 using FlinkNet.Streaming.Api.Operators;
-using FlinkNet.Streaming.Runtime.Io.Checkpointing;
 using FlinkNet.Streaming.Runtime.StreamRecords;
 using FlinkNet.Streaming.Runtime.Tasks;
 using FlinkNet.Tests.Runtime.Io.Network.Partition;
 using FlinkNet.Tests.Streaming.Util;
 using FlinkNet.Tests.TestUtils;
-using FlinkNet.Util.Clocks;
 using Xunit;
 using CheckpointType = FlinkNet.Runtime.Checkpoint.CheckpointType;
 
@@ -781,7 +778,8 @@ public class SubtaskCheckpointCoordinatorTest
         description.WriteTo(configuration);
         return new RegularOperatorChain<string, CheckpointOperator>(
             new MockStreamTask(
-                new TestEnvironment { TaskConfiguration = configuration }, new TestProcessingTimeService()),
+                new TestEnvironment { TaskConfiguration = configuration, AllWriters = [_output] },
+                new TestProcessingTimeService()),
             new SingleRecordWriter<SerializationDelegate<StreamElement>>(
                 new RecordWriterBuilder<SerializationDelegate<StreamElement>>().Build(_output)));
     }

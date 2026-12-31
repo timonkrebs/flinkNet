@@ -23,6 +23,7 @@ using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Streaming.Api.Graph;
 using FlinkNet.Streaming.Api.Operators;
 using FlinkNet.Streaming.Runtime.Partitioner;
+using FlinkNet.Streaming.Runtime.StreamRecords;
 using FlinkNet.Util;
 
 namespace FlinkNet.Tests.Streaming.Util;
@@ -40,11 +41,15 @@ public sealed class TestChain
     private readonly List<IOperatorNode> _operators = [];
 
     private readonly List<NonChainedOutput> _outputs = [];
+    private readonly List<TypeSerializer<StreamElement>?> _outputSerializers = [];
 
     private interface IOperatorNode
     {
         StreamConfig CreateConfig(Configuration configuration);
     }
+
+    /// <summary>The serializers of what is sent to other tasks, one for each output.</summary>
+    public IReadOnlyList<TypeSerializer<StreamElement>?> OutputSerializers => _outputSerializers;
 
     /// <summary>Adds the main operator.</summary>
     /// <param name="factory">The factory of the operator, or null if the task has no operator.</param>
@@ -54,7 +59,19 @@ public sealed class TestChain
         IStreamOperatorFactory<TOut>? factory,
         TypeSerializer<TOut>? outputSerializer,
         params TypeSerializer[] inputSerializers) =>
-        new(this, factory, outputSerializer, inputSerializers, chainIndex: 0);
+        Main(factory, outputSerializer, new OperatorID(), inputSerializers);
+
+    /// <summary>Adds the main operator.</summary>
+    /// <param name="factory">The factory of the operator, or null if the task has no operator.</param>
+    /// <param name="outputSerializer">Serializes what the operator sends to its main output.</param>
+    /// <param name="operatorId">The id of the operator.</param>
+    /// <param name="inputSerializers">Serialize what the operator reads.</param>
+    public Operator<TOut> Main<TOut>(
+        IStreamOperatorFactory<TOut>? factory,
+        TypeSerializer<TOut>? outputSerializer,
+        OperatorID operatorId,
+        params TypeSerializer[] inputSerializers) =>
+        new(this, factory, outputSerializer, inputSerializers, chainIndex: 0) { Id = operatorId };
 
     /// <summary>Adds the main operator.</summary>
     /// <param name="operator">The operator, which is copied.</param>
@@ -128,13 +145,17 @@ public sealed class TestChain
 
         /// <summary>Adds an operator that reads the main output of this one.</summary>
         public Operator<TNext> Chain<TNext>(
-            IStreamOperatorFactory<TNext> factory, TypeSerializer<TNext> outputSerializer) =>
-            Chain(null, _outputSerializer!, factory, outputSerializer);
+            IStreamOperatorFactory<TNext> factory,
+            TypeSerializer<TNext> outputSerializer,
+            OperatorID? operatorId = null) =>
+            Chain(null, _outputSerializer!, factory, outputSerializer, operatorId);
 
         /// <summary>Adds an operator that reads the main output of this one.</summary>
         public Operator<TNext> Chain<TNext>(
-            IStreamOperator<TNext> @operator, TypeSerializer<TNext> outputSerializer) =>
-            Chain(SimpleOperatorFactory.Of(@operator), outputSerializer);
+            IStreamOperator<TNext> @operator,
+            TypeSerializer<TNext> outputSerializer,
+            OperatorID? operatorId = null) =>
+            Chain(SimpleOperatorFactory.Of(@operator), outputSerializer, operatorId);
 
         /// <summary>Adds an operator that reads a side output of this one.</summary>
         public Operator<TNext> ChainSideOutput<TSide, TNext>(
@@ -151,10 +172,14 @@ public sealed class TestChain
             OutputTag? outputTag,
             TypeSerializer inputSerializer,
             IStreamOperatorFactory<TNext> factory,
-            TypeSerializer<TNext> outputSerializer)
+            TypeSerializer<TNext> outputSerializer,
+            OperatorID? operatorId = null)
         {
             var next = new Operator<TNext>(
-                _chain, factory, outputSerializer, [inputSerializer], _chainIndex + 1);
+                _chain, factory, outputSerializer, [inputSerializer], _chainIndex + 1)
+            {
+                Id = operatorId ?? new OperatorID(),
+            };
             _chainedOutputs.Add(
                 new StreamEdge(
                     new StreamNode(_nodeId, Name),
@@ -166,29 +191,43 @@ public sealed class TestChain
         }
 
         /// <summary>Sends the main output of the operator to another task.</summary>
-        public Operator<TOut> Send(bool supportsUnalignedCheckpoints = true) =>
-            Send(null, supportsUnalignedCheckpoints);
+        /// <param name="supportsUnalignedCheckpoints">Whether barriers may overtake the records.</param>
+        /// <param name="partitioner">Chooses who gets a record. By default, everyone does.</param>
+        /// <param name="bufferTimeout">After how many milliseconds a buffer is sent that isn't full. By
+        /// default, there is no thread that does this.</param>
+        public Operator<TOut> Send(
+            bool supportsUnalignedCheckpoints = true,
+            StreamPartitioner? partitioner = null,
+            long bufferTimeout = -1) =>
+            Send(null, _outputSerializer, supportsUnalignedCheckpoints, partitioner, bufferTimeout);
 
         /// <summary>Sends a side output of the operator to another task.</summary>
         public Operator<TOut> SendSideOutput<TSide>(OutputTag<TSide> outputTag) =>
             With(config => config.SetTypeSerializerSideOut(outputTag, CreateSerializer(outputTag)))
-                .Send(outputTag, true);
+                .Send(outputTag, CreateSerializer(outputTag), true, null, -1);
 
-        private Operator<TOut> Send(OutputTag? outputTag, bool supportsUnalignedCheckpoints)
+        private Operator<TOut> Send<T>(
+            OutputTag? outputTag,
+            TypeSerializer<T>? serializer,
+            bool supportsUnalignedCheckpoints,
+            StreamPartitioner? partitioner,
+            long bufferTimeout)
         {
             var output = new NonChainedOutput(
                 supportsUnalignedCheckpoints,
                 _nodeId,
                 1,
                 1,
-                100,
+                bufferTimeout,
                 false,
                 new IntermediateDataSetID(),
                 outputTag,
-                new BroadcastPartitioner(),
+                partitioner ?? new BroadcastPartitioner(),
                 ResultPartitionType.PipelinedBounded);
             _nonChainedOutputs.Add(output);
             _chain._outputs.Add(output);
+            _chain._outputSerializers.Add(
+                serializer is null ? null : new StreamElementSerializer<T>(serializer));
             return this;
         }
 

@@ -16,7 +16,6 @@
  * limitations under the License.
  */
 
-using FlinkNet.Api.Common;
 using FlinkNet.Api.Common.Functions;
 using FlinkNet.Api.Common.State;
 using FlinkNet.Api.Common.TypeUtils.Base;
@@ -24,7 +23,6 @@ using FlinkNet.Api.Common.Watermarks;
 using FlinkNet.Metrics;
 using FlinkNet.Runtime.Checkpoint;
 using FlinkNet.Runtime.Event;
-using FlinkNet.Runtime.ExecutionGraphs;
 using FlinkNet.Runtime.Io.Network.Api;
 using FlinkNet.Runtime.Io.Network.Api.Writer;
 using FlinkNet.Runtime.Io.Network.Partition;
@@ -43,7 +41,6 @@ using FlinkNet.Streaming.Runtime.StreamRecords;
 using FlinkNet.Streaming.Runtime.Tasks;
 using FlinkNet.Streaming.Runtime.WatermarkStatuses;
 using FlinkNet.Tests.Runtime.Io.Network.Partition;
-using FlinkNet.Tests.Runtime.Metrics.Util;
 using FlinkNet.Tests.Streaming.Util;
 using FlinkNet.Tests.TestUtils;
 using FlinkNet.Util;
@@ -68,30 +65,10 @@ public class OperatorChainTest
 
     private readonly RecordingTaskOperatorEventGateway _events = new();
 
-    private readonly Dictionary<(string Operator, string Metric), IMetric> _metrics = [];
-
-    private readonly TaskMetricGroup _metricGroup;
+    private readonly TestTaskMetrics _metrics = new();
 
     /// <summary>What the tasks receive that follow on the chain, one list for each output.</summary>
     private readonly List<List<object>> _received = [];
-
-    public OperatorChainTest()
-    {
-        var registry = new TestingMetricRegistry
-        {
-            RegisterConsumer = (metric, name, group) =>
-            {
-                group.GetAllVariables().TryGetValue("<operator_name>", out string? @operator);
-                _metrics[(@operator ?? "", name)] = metric;
-            },
-        };
-        _metricGroup = new TaskManagerJobMetricGroup(
-                registry,
-                UnregisteredMetricGroups.CreateUnregisteredTaskManagerMetricGroup(),
-                new JobID(),
-                "job")
-            .AddTask(ExecutionAttemptID.RandomId(), "task")!;
-    }
 
     [Fact]
     public void TestPrepareCheckpointPreBarrier()
@@ -176,7 +153,7 @@ public class OperatorChainTest
 
         chain.MainOperatorOutput.Collect(new StreamRecord<string>("a"));
         Assert.Equal([new StreamRecord<string>("a")], _received[0]);
-        Assert.Equal(1, _metricGroup.IOMetricGroup.NumRecordsOutCounter.Count);
+        Assert.Equal(1, _metrics.Group.IOMetricGroup.NumRecordsOutCounter.Count);
 
         chain.InitializeStateAndOpenOperators(CreateStateInitializer());
         chain.EndInput(1);
@@ -378,7 +355,7 @@ public class OperatorChainTest
         Assert.Equal(2 + 2, CountOf("operator 1", MetricNames.IoNumRecordsOut));
         Assert.Equal(4, CountOf("operator 2", MetricNames.IoNumRecordsIn));
         Assert.Equal(4, CountOf("operator 2", MetricNames.IoNumRecordsOut));
-        Assert.Equal(4 + 2 + 4, _metricGroup.IOMetricGroup.NumRecordsOutCounter.Count);
+        Assert.Equal(4 + 2 + 4, _metrics.Group.IOMetricGroup.NumRecordsOutCounter.Count);
 
         static IEnumerable<string> ValuesOf(IEnumerable<object> elements) =>
             elements.Select(element => Assert.IsType<StreamRecord<string>>(element).Value);
@@ -400,7 +377,7 @@ public class OperatorChainTest
         Assert.Equal(2, CountOf("operator 0", MetricNames.IoNumRecordsOut));
         Assert.Equal(1, CountOf("operator 1", MetricNames.IoNumRecordsIn));
         Assert.Equal(1, CountOf("operator 2", MetricNames.IoNumRecordsIn));
-        Assert.Equal(0, _metricGroup.IOMetricGroup.NumRecordsOutCounter.Count);
+        Assert.Equal(0, _metrics.Group.IOMetricGroup.NumRecordsOutCounter.Count);
     }
 
     /// <summary>Each output gets all elements that are not records, regardless of the number of
@@ -848,8 +825,9 @@ public class OperatorChainTest
             new TestEnvironment
             {
                 TaskConfiguration = configuration,
-                MetricGroup = _metricGroup,
+                MetricGroup = _metrics.Group,
                 OperatorCoordinatorEventGateway = _events,
+                AllWriters = [.. description.OutputSerializers.Select(_ => new MockResultPartitionWriter())],
             },
             new TestProcessingTimeService());
     }
@@ -906,11 +884,9 @@ public class OperatorChainTest
         _calls.Value.Clear();
     }
 
-    private long CountOf(string operatorName, string metric) =>
-        Assert.IsAssignableFrom<ICounter>(_metrics[(operatorName, metric)]).Count;
+    private long CountOf(string operatorName, string metric) => _metrics.GetCounter(metric, operatorName);
 
-    private long GaugeOf(string operatorName, string metric) =>
-        Assert.IsAssignableFrom<IGauge<long>>(_metrics[(operatorName, metric)]).GetValue();
+    private long GaugeOf(string operatorName, string metric) => _metrics.GetGauge(metric, operatorName);
 
     // ------------------------------------------------------------------------
     //  Test Operator Implementations
