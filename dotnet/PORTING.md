@@ -840,12 +840,20 @@ has a native C# equivalent:
      (`NonChainedOutput`) and to the operators of the same chain (`StreamEdge`).
    - ✅ events of operators: an operator that is created with a factory can
      exchange events with its coordinator (`IOperatorEventDispatcher`).
+   - ✅ chain of operators: the `RegularOperatorChain<TOut, TOperator>` of a
+     task creates its operators from the `StreamConfig` and calls them directly
+     one after the other. It opens and closes them, tells them about
+     checkpoints, and sends their results to other tasks
+     (`RecordWriterOutput<TOut>`). Mistakes in the configuration, such as an
+     operator that can't read the records of the previous one, are found when
+     the chain is created.
    - ⬜ still missing for operators: windows; the operators of sources and
      sinks, of asynchronous calls and of whole partitions; operators with more
-     than two inputs (`AbstractStreamOperatorV2`); the coordinators, which
-     control the parallel instances of an operator; and the execution of a
-     `StreamTask`, which runs a chain of operators in its mailbox. So far, this
-     class only has what operators need from it.
+     than two inputs (`AbstractStreamOperatorV2`), and sources that are chained
+     to them; the coordinators, which control the parallel instances of an
+     operator; and the execution of a `StreamTask`, which runs a chain of
+     operators in its mailbox. So far, this class only has what operators need
+     from it.
    - ⬜ still missing for state: the state backends that keep state on disk
      (RocksDB, ForSt), with incremental checkpoints and shared files; the
      changelog; the asynchronous access to state (`State.V2`); compressed

@@ -548,7 +548,12 @@ public class StreamConfig(Configuration configuration)
         PassThrough,
     }
 
-    /// <summary>Interface representing chained inputs.</summary>
+    /// <summary>
+    /// Interface representing chained inputs.
+    ///
+    /// <para>PORT NOTE: <c>SourceInputConfig</c>, for sources in the same chain, follows with the operators
+    /// that have more than two inputs.</para>
+    /// </summary>
     public interface IInputConfig
     {
     }
@@ -564,20 +569,6 @@ public class StreamConfig(Configuration configuration)
         public int InputGateIndex { get; } = inputGateIndex;
 
         public InputRequirement InputRequirement { get; } = inputRequirement;
-    }
-
-    /// <summary>The input of an operator that comes from a source in the same chain.</summary>
-    /// <param name="inputEdge">The edge from the source to the operator.</param>
-    public class SourceInputConfig(StreamEdge inputEdge) : IInputConfig
-    {
-        public StreamEdge InputEdge { get; } = inputEdge;
-
-        public override string ToString() => InputEdge.ToString();
-
-        public override bool Equals(object? obj) =>
-            obj is SourceInputConfig other && InputEdge.Equals(other.InputEdge);
-
-        public override int GetHashCode() => InputEdge.GetHashCode();
     }
 
     public static bool RequiresSorting(IInputConfig inputConfig) =>

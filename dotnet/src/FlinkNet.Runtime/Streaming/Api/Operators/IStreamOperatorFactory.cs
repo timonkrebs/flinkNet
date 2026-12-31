@@ -62,6 +62,10 @@ public interface IStreamOperatorFactory
     /// the job performance.</summary>
     [Experimental]
     OperatorAttributes OperatorAttributes => new OperatorAttributesBuilder().Build();
+
+    /// <summary>Calls a visitor with the output type of the operator, which the caller does not
+    /// know.</summary>
+    internal TResult Accept<TResult>(IStreamOperatorFactoryVisitor<TResult> visitor);
 }
 
 /// <summary>A factory to create an <see cref="IStreamOperator{TOut}"/>.</summary>
@@ -80,4 +84,16 @@ public interface IStreamOperatorFactory<TOut> : IStreamOperatorFactory
     void SetOutputType(TypeInformation<TOut> type, ExecutionConfig executionConfig)
     {
     }
+
+    TResult IStreamOperatorFactory.Accept<TResult>(IStreamOperatorFactoryVisitor<TResult> visitor) =>
+        visitor.Visit(this);
+}
+
+/// <summary>Does something that depends on the output type of an operator, which is only known at run time,
+/// see <see cref="IStreamOperatorFactory.Accept{TResult}"/>.</summary>
+/// <typeparam name="TResult">The type of the result.</typeparam>
+internal interface IStreamOperatorFactoryVisitor<out TResult>
+{
+    /// <typeparam name="TOut">The output type of the operator.</typeparam>
+    TResult Visit<TOut>(IStreamOperatorFactory<TOut> factory);
 }

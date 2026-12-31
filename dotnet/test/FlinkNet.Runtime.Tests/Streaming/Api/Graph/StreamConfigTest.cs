@@ -121,13 +121,11 @@ public class StreamConfigTest
         _streamConfig.SetInPhysicalEdges([incoming]);
         _streamConfig.SetOperatorNonChainedOutputs([output]);
         _streamConfig.SetVertexNonChainedOutputs([output]);
-        _streamConfig.SetInputs(new StreamConfig.SourceInputConfig(incoming));
 
         Assert.Equal([chained], _streamConfig.GetChainedOutputs());
         Assert.Equal([incoming], _streamConfig.GetInPhysicalEdges());
         Assert.Equal([output], _streamConfig.GetOperatorNonChainedOutputs());
         Assert.Equal([output], _streamConfig.GetVertexNonChainedOutputs());
-        Assert.Equal(new StreamConfig.SourceInputConfig(incoming), Assert.Single(_streamConfig.GetInputs()));
 
         // everyone gets another partitioner, since it can have state such as the next channel
         StreamPartitioner partitioner = Assert.Single(_streamConfig.GetVertexNonChainedOutputs()).Partitioner;

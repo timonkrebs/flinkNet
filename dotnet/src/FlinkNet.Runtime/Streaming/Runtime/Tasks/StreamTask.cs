@@ -20,6 +20,7 @@ using FlinkNet.Annotations;
 using FlinkNet.Api.Common;
 using FlinkNet.Core.Fs;
 using FlinkNet.Runtime.Execution;
+using FlinkNet.Streaming.Api.Graph;
 using FlinkNet.Streaming.Runtime.Tasks.Mailbox;
 
 namespace FlinkNet.Streaming.Runtime.Tasks;
@@ -38,6 +39,9 @@ using Configuration = FlinkNet.Configuration.Configuration;
 public abstract class StreamTask(IEnvironment environment) : IContainingTaskDetails
 {
     public IEnvironment Environment { get; } = environment;
+
+    /// <summary>The configuration of this streaming task.</summary>
+    public StreamConfig Configuration { get; } = new(environment.TaskConfiguration);
 
     public ExecutionConfig ExecutionConfig => Environment.ExecutionConfig;
 
