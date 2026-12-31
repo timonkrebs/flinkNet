@@ -22,6 +22,7 @@ using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using FlinkNet.Api.Common.Functions;
@@ -847,6 +848,59 @@ public class ObjectCopierTest
         Assert.NotNull(InstantiationUtil.Clone(new DisposableFunction()));
     }
 
+    /// <summary>A weak reference releases its native handle as soon as it is garbage. If there was a second
+    /// object with the same handle, even for a moment, .NET would use the handle for something else while the
+    /// original object still needs it.</summary>
+    [Fact]
+    public void TestFailedCopyDoesNotReleaseResourcesOfOriginal()
+    {
+        object target = new();
+        var reference = new WeakReference(target);
+        var genericReference = new WeakReference<object>(target);
+        var derivedReference = new DerivedReference(target);
+        var table = new ConditionalWeakTable<object, string> { { target, "value" } };
+        var owner = new ResourceOwner(new MemoryStream());
+        Assert.All(
+            new object[] { reference, genericReference, derivedReference, table, owner },
+            resource => Assert.Throws<InvalidProgramException>(() => InstantiationUtil.Clone(resource)));
+
+        CollectGarbage();
+        Assert.Same(target, reference.Target);
+        Assert.True(genericReference.TryGetTarget(out object? genericTarget));
+        Assert.Same(target, genericTarget);
+        Assert.Same(target, derivedReference.Target);
+        Assert.True(table.TryGetValue(target, out string? value));
+        Assert.Equal("value", value);
+        Assert.True(owner.Resource.CanRead);
+    }
+
+    /// <summary>A complete copy is finalized like any other object.</summary>
+    [Fact]
+    public void TestCopyIsFinalized()
+    {
+        var original = new FinalizableFunction();
+        CopyAndForget(original);
+
+        CollectGarbage();
+        Assert.Equal(1, FinalizableFunction.NumFinalized);
+        GC.KeepAlive(original);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void CopyAndForget(FinalizableFunction original) =>
+            Assert.NotSame(original, InstantiationUtil.Clone(original));
+    }
+
+    /// <summary>Collects all objects that nobody needs any more. An object with a finalizer is only
+    /// collected in the second round.</summary>
+    private static void CollectGarbage()
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+    }
+
     // ------------------------------------------------------------------------
     //  Classes for the tests
     // ------------------------------------------------------------------------
@@ -1077,6 +1131,29 @@ public class ObjectCopierTest
 
     private sealed class DerivedStream : MemoryStream
     {
+    }
+
+    private sealed class DerivedReference(object target) : WeakReference(target)
+    {
+    }
+
+    /// <summary>Owns a resource, and releases it at the latest when it is garbage.</summary>
+    private sealed class ResourceOwner(Stream resource)
+    {
+        ~ResourceOwner() => Resource.Dispose();
+
+        public Stream Resource { get; } = resource;
+    }
+
+    private sealed class FinalizableFunction : AbstractRichFunction
+    {
+        private static int _numFinalized;
+
+        ~FinalizableFunction() => Interlocked.Increment(ref _numFinalized);
+
+        public static int NumFinalized => Volatile.Read(ref _numFinalized);
+
+        public List<int> Values { get; } = [];
     }
 
     private sealed class Key(int number)
