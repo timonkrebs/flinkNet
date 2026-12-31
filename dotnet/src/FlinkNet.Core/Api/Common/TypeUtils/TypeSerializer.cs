@@ -71,6 +71,9 @@ public abstract class TypeSerializer
     /// <summary>Creates a field of a row serializer, which serializes the field at the given position with
     /// this serializer.</summary>
     internal abstract RowFieldSerializer CreateRowField(int position);
+
+    /// <summary>Calls a visitor with the type of the values, which the caller does not know.</summary>
+    internal abstract TResult Accept<TResult>(ITypeSerializerVisitor<TResult> visitor);
 }
 
 /// <summary>
@@ -218,4 +221,7 @@ public abstract class TypeSerializer<T> : TypeSerializer
 
     internal sealed override RowFieldSerializer CreateRowField(int position) =>
         new RowFieldSerializer<T>(position, this);
+
+    internal sealed override TResult Accept<TResult>(ITypeSerializerVisitor<TResult> visitor) =>
+        visitor.Visit(this);
 }

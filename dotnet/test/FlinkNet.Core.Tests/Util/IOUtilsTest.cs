@@ -70,6 +70,26 @@ public class IOUtilsTest
     }
 
     [Fact]
+    public void TestRunAfterFailure()
+    {
+        var failure = new IOException("failure");
+        var first = new InvalidOperationException("first");
+        var second = new InvalidOperationException("second");
+        int runs = 0;
+
+        Assert.Same(failure, IOUtils.RunAfterFailure(failure, () => runs++, () => runs++));
+
+        var oneMore = Assert.IsType<AggregateException>(
+            IOUtils.RunAfterFailure(failure, () => throw first, () => runs++));
+        Assert.Equal([failure, first], oneMore.InnerExceptions);
+
+        var twoMore = Assert.IsType<AggregateException>(
+            IOUtils.RunAfterFailure(failure, () => throw first, () => runs++, () => throw second));
+        Assert.Equal([failure, first, second], twoMore.InnerExceptions);
+        Assert.Equal(4, runs);
+    }
+
+    [Fact]
     public void TestCloseQuietly()
     {
         var closed = new List<int>();

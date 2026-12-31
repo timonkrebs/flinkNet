@@ -18,7 +18,6 @@
 
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.Functions;
-using FlinkNet.Api.Common.Serialization;
 using FlinkNet.Api.Common.TypeInfo;
 using FlinkNet.Api.Common.TypeUtils;
 using Microsoft.Extensions.Logging;
@@ -98,10 +97,4 @@ internal sealed class StateSerializerReference<T>
     }
 
     public override string ToString() => Volatile.Read(ref _serializer)?.ToString() ?? "null";
-
-    private sealed class ConfigSerializerFactory(ISerializerConfig config) : ISerializerFactory
-    {
-        public TypeSerializer<TValue> CreateSerializer<TValue>(TypeInformation<TValue> typeInformation) =>
-            typeInformation.CreateSerializer(config);
-    }
 }
