@@ -130,6 +130,9 @@ public abstract class AbstractKeyedStateBackend<TKey>
     /// <inheritdoc/>
     public TKey? CurrentKey => KeyContext.CurrentKey;
 
+    /// <inheritdoc/>
+    public bool HasCurrentKey => KeyContext.CurrentKeyGroupIndex >= 0;
+
     /// <summary>The key-group to which the current key belongs.</summary>
     public int CurrentKeyGroupIndex => KeyContext.CurrentKeyGroupIndex;
 

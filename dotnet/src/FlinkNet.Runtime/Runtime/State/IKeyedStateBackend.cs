@@ -19,6 +19,7 @@
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common.State;
 using FlinkNet.Api.Common.TypeUtils;
+using FlinkNet.Streaming.Api.Operators;
 
 namespace FlinkNet.Runtime.State;
 
@@ -29,6 +30,13 @@ namespace FlinkNet.Runtime.State;
 /// </summary>
 public interface IKeyedStateBackend : IPriorityQueueSetFactory, IDisposable
 {
+    /// <summary>The current key, or null if there is none.</summary>
+    object? UntypedCurrentKey { get; }
+
+    /// <summary>Sets the current key that is used for partitioned state.</summary>
+    /// <param name="newKey">The new current key. It has to be of the type of keys of this backend.</param>
+    void SetUntypedCurrentKey(object newKey);
+
     /// <summary>Creates or retrieves a keyed state backed by this state backend.</summary>
     /// <param name="namespaceSerializer">The serializer used for the namespace type of the state</param>
     /// <param name="stateDescriptor">The identifier for the state. This contains name and the serializer of
@@ -79,16 +87,14 @@ public interface IKeyedStateBackend : IPriorityQueueSetFactory, IDisposable
 
 /// <summary>A keyed state backend provides methods for managing keyed state.</summary>
 /// <typeparam name="TKey">The key by which state is keyed.</typeparam>
-public interface IKeyedStateBackend<TKey> : IKeyedStateBackend, IKeyedStateFactory<TKey>
+public interface IKeyedStateBackend<TKey> : IKeyedStateBackend, IKeyedStateFactory<TKey>, IKeyContext<TKey>
 {
-    /// <summary>Current key. It is the default value if there is none.</summary>
-    TKey? CurrentKey { get; }
+    object? IKeyedStateBackend.UntypedCurrentKey => HasCurrentKey ? CurrentKey : null;
 
-    /// <summary>Sets the current key that is used for partitioned state.</summary>
-    /// <param name="newKey">The new current key.</param>
-    void SetCurrentKey(TKey newKey);
+    void IKeyedStateBackend.SetUntypedCurrentKey(object newKey) => SetCurrentKey((TKey)newKey);
 
-    /// <summary>Act as a fast path for <see cref="SetCurrentKey"/> when the key group is known.</summary>
+    /// <summary>Act as a fast path for <see cref="IKeyContext{TKey}.SetCurrentKey"/> when the key group is
+    /// known.</summary>
     void SetCurrentKeyAndKeyGroup(TKey newKey, int newKeyGroupIndex);
 
     /// <summary>Serializer of the key.</summary>
@@ -140,8 +146,8 @@ public interface IKeyedStateBackend<TKey> : IKeyedStateBackend, IKeyedStateFacto
 }
 
 /// <summary>
-/// Listener is given a callback when <see cref="IKeyedStateBackend{TKey}.SetCurrentKey"/> is called (key
-/// context changes).
+/// Listener is given a callback when <see cref="IKeyContext{TKey}.SetCurrentKey"/> is called on an
+/// <see cref="IKeyedStateBackend{TKey}"/> (key context changes).
 ///
 /// <para>In Java, this is <c>KeyedStateBackend.KeySelectionListener</c>.</para>
 /// </summary>

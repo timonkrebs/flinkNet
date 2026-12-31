@@ -778,6 +778,14 @@ has a native C# equivalent:
      timestamp (`StreamRecord<T>`), watermarks, latency markers and so on, with
      the `StreamElementSerializer<T>`. The `StatusWatermarkValve` combines the
      watermarks of several inputs.
+   - ✅ timers: an operator registers timers for the current key, in event time
+     or in processing time, with an `IInternalTimerService<TNamespace>`. The
+     `InternalTimeServiceManagerImpl<TKey>` keeps them in the priority queues of
+     the state backend, whose snapshots contain them. For other backends, they
+     can be saved as raw keyed state. The timers in processing time fire in a
+     `TimerThread` like that of the RPC layer (`SystemProcessingTimeService`).
+     Restored timers whose operator has not asked for them yet are part of the
+     next snapshot (PORT NOTE on `InternalTimerServiceImpl`).
    - ✅ metrics of tasks and operators: the groups of a TaskManager with its
      jobs, tasks and operators, with configurable scopes (`metrics.scope.*`),
      and statistics about latency (`LatencyStats`). ⬜ still missing: the

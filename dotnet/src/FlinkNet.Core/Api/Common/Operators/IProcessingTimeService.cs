@@ -69,7 +69,8 @@ public interface IProcessingTimeService
         void OnProcessingTime(long time);
     }
 
-    private sealed class ActionCallback(Action<long> target) : IProcessingTimeCallback
+    /// <summary>A callback that invokes a lambda expression.</summary>
+    internal sealed class ActionCallback(Action<long> target) : IProcessingTimeCallback
     {
         public void OnProcessingTime(long time) => target(time);
     }
