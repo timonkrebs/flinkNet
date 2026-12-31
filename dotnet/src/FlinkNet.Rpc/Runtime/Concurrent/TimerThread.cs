@@ -17,6 +17,7 @@
  */
 
 using System.Diagnostics;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Runtime.Concurrent;
@@ -39,16 +40,38 @@ internal sealed class TimerThread(string name) : IDisposable
 
     private readonly object _lock = new();
     private readonly PriorityQueue<Entry, (long DueTime, long Number)> _entries = new();
+    private readonly TaskCompletionSource _completion =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private long _nextNumber;
-    private bool _isStarted;
+    private Thread? _thread;
     private volatile bool _isClosed;
+
+    /// <summary>Whether the thread is calling an entry.</summary>
+    private bool _isCalling;
 
     /// <summary>How many entries have been removed, but are still in the queue. Their number can be a bit off
     /// while other threads are removing some.</summary>
     private int _removed;
 
-    /// <summary>Whether no entry is called any more.</summary>
+    /// <summary>Whether no further entry is called any more.</summary>
     public bool IsClosed => _isClosed;
+
+    /// <summary>Completes after this object has been closed, as soon as the last entry that is being called
+    /// has returned.</summary>
+    public Task Completion => _completion.Task;
+
+    /// <summary>The number of entries that wait for their due time.</summary>
+    public int Count
+    {
+        get
+        {
+            using (Synchronized.On(_lock))
+            {
+                return _isClosed ? 0 : _entries.Count - Volatile.Read(ref _removed);
+            }
+        }
+    }
 
     /// <summary>Returns the time at which an entry with the given delay is due.</summary>
     /// <param name="delay">The time from now. If it is negative, the entry is due immediately.</param>
@@ -69,8 +92,7 @@ internal sealed class TimerThread(string name) : IDisposable
     /// <returns>false if this object has been closed. The entry is not called then.</returns>
     public bool TryAdd(Entry entry, long dueTime)
     {
-        bool startThread;
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
             if (_isClosed)
             {
@@ -82,25 +104,26 @@ internal sealed class TimerThread(string name) : IDisposable
             }
             entry.OnAdded(this);
             _entries.Enqueue(entry, (dueTime, _nextNumber++));
-            startThread = !_isStarted;
-            _isStarted = true;
-            if (_entries.Peek() == entry)
+            if (_thread is null)
+            {
+                _thread = new Thread(Run) { IsBackground = true, Name = name };
+                _thread.UnsafeStart();
+            }
+            else if (_entries.Peek() == entry)
             {
                 Monitor.Pulse(_lock); // the thread has to wait for a shorter time than so far
             }
         }
-        if (startThread)
-        {
-            new Thread(Run) { IsBackground = true, Name = name }.UnsafeStart();
-        }
         return true;
     }
 
-    /// <summary>Stops the thread. The remaining entries are told that they are not called any more.</summary>
+    /// <summary>Stops the thread after the entry that is being called, if any. The remaining entries are told
+    /// that they are not called any more.</summary>
     public void Dispose()
     {
         var remaining = new List<Entry>();
-        lock (_lock)
+        bool isStarted;
+        using (Synchronized.On(_lock))
         {
             if (_isClosed)
             {
@@ -111,12 +134,44 @@ internal sealed class TimerThread(string name) : IDisposable
             {
                 remaining.Add(entry);
             }
+            isStarted = _thread is not null;
             Monitor.Pulse(_lock);
         }
         foreach (Entry entry in remaining.Where(entry => entry.TryTake()))
         {
             Call(entry.OnClosed);
         }
+        if (!isStarted)
+        {
+            _completion.TrySetResult();
+        }
+    }
+
+    /// <summary>Stops the thread like <see cref="Dispose"/>, and interrupts the entry that is being called, if
+    /// any.</summary>
+    public void DisposeAndInterrupt()
+    {
+        Dispose();
+        using (Synchronized.On(_lock))
+        {
+            if (_isCalling)
+            {
+                _thread!.Interrupt();
+            }
+        }
+    }
+
+    /// <summary>Waits until the thread has ended after this object has been closed.</summary>
+    /// <returns>false if it has not ended in time</returns>
+    /// <exception cref="ThreadInterruptedException">If the waiting thread is interrupted</exception>
+    public bool Join(TimeSpan timeout)
+    {
+        Thread? thread;
+        using (Synchronized.On(_lock))
+        {
+            thread = _thread;
+        }
+        return thread is null || thread.Join(timeout);
     }
 
     /// <summary>Releases the memory of the entries that have been removed.</summary>
@@ -142,30 +197,55 @@ internal sealed class TimerThread(string name) : IDisposable
                 Interlocked.Decrement(ref _removed);
             }
         }
+
+        try
+        {
+            // The last entry may have been interrupted too late. That must not keep the task from being
+            // completed.
+            Thread.Sleep(0);
+        }
+        catch (ThreadInterruptedException)
+        {
+        }
+        _completion.TrySetResult();
     }
 
     /// <summary>Waits until an entry is due, and removes it from the queue.</summary>
     /// <returns>null if this object has been closed</returns>
     private Entry? WaitForNext()
     {
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
+            _isCalling = false;
             while (!_isClosed)
             {
                 if (!_entries.TryPeek(out _, out (long DueTime, long Number) next))
                 {
-                    Monitor.Wait(_lock);
+                    Wait(Timeout.Infinite);
                     continue;
                 }
                 long remaining = next.DueTime - Stopwatch.GetTimestamp();
                 if (remaining <= 0)
                 {
+                    _isCalling = true;
                     return _entries.Dequeue();
                 }
                 double milliseconds = Math.Ceiling(remaining * 1000.0 / Stopwatch.Frequency);
-                Monitor.Wait(_lock, (int)Math.Min(milliseconds, int.MaxValue));
+                Wait((int)Math.Min(milliseconds, int.MaxValue));
             }
             return null;
+        }
+    }
+
+    private void Wait(int milliseconds)
+    {
+        try
+        {
+            Monitor.Wait(_lock, milliseconds);
+        }
+        catch (ThreadInterruptedException)
+        {
+            // This was meant for the last entry, which has returned in the meantime.
         }
     }
 

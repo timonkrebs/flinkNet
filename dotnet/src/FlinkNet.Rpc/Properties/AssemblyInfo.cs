@@ -21,3 +21,7 @@ using System.Runtime.CompilerServices;
 // Java's package-private types become "internal" in the port; make them visible to the test
 // assembly, mirroring how the Java tests live in the same package as the classes under test.
 [assembly: InternalsVisibleTo("FlinkNet.Rpc.Tests")]
+
+// The timers of a task use the same thread as those of the RPC service.
+[assembly: InternalsVisibleTo("FlinkNet.Runtime")]
+[assembly: InternalsVisibleTo("FlinkNet.Runtime.Tests")]

@@ -252,6 +252,115 @@ public sealed class TimerThreadTest : IDisposable
         Assert.True(timerThread.Join(TimeSpan.FromSeconds(60)));
     }
 
+    [Fact]
+    public async Task TheNumberOfWaitingEntriesIsKnown()
+    {
+        Assert.Equal(0, _timer.Count);
+        var entries = Enumerable.Range(0, 3).Select(_ => new Entry(() => { })).ToArray();
+        foreach (Entry entry in entries)
+        {
+            _timer.TryAdd(entry, TimeSpan.FromDays(1));
+        }
+        Assert.Equal(3, _timer.Count);
+
+        entries[1].TryRemoveEntry();
+        Assert.Equal(2, _timer.Count);
+        AddLast(0);
+        await _done.Task.OrTimeout();
+        Assert.Equal(2, _timer.Count);
+
+        _timer.Dispose();
+        Assert.Equal(0, _timer.Count);
+    }
+
+    [Fact]
+    public async Task CompletionWaitsForTheEntryThatIsBeingCalled()
+    {
+        var called = new TaskCompletionSource();
+        bool isLeft = false;
+        _timer.TryAdd(
+            new Entry(
+                () =>
+                {
+                    called.SetResult();
+                    _unblock.WaitOrTimeout();
+                    Volatile.Write(ref isLeft, true);
+                }),
+            TimeSpan.Zero);
+        await called.Task.OrTimeout();
+
+        _timer.Dispose();
+        Assert.False(_timer.Completion.IsCompleted);
+        Assert.False(_timer.Join(TimeSpan.FromMilliseconds(10)));
+
+        _unblock.Set();
+        await _timer.Completion.OrTimeout();
+        Assert.True(Volatile.Read(ref isLeft));
+        Assert.True(_timer.Join(TimeSpan.FromSeconds(60)));
+    }
+
+    [Fact]
+    public void ATimerWithoutEntriesHasNoThread()
+    {
+        Assert.True(_timer.Join(TimeSpan.Zero));
+        Assert.False(_timer.Completion.IsCompleted);
+
+        _timer.Dispose();
+
+        Assert.True(_timer.Completion.IsCompletedSuccessfully);
+    }
+
+    [Fact]
+    public async Task DisposeAndInterruptInterruptsTheEntryThatIsBeingCalled()
+    {
+        var called = new TaskCompletionSource();
+        var interrupted = new TaskCompletionSource<ThreadInterruptedException>();
+        _timer.TryAdd(
+            new Entry(
+                () =>
+                {
+                    called.SetResult();
+                    try
+                    {
+                        Thread.Sleep(TimeSpan.FromSeconds(60));
+                    }
+                    catch (ThreadInterruptedException e)
+                    {
+                        interrupted.SetResult(e);
+                    }
+                }),
+            TimeSpan.Zero);
+        await called.Task.OrTimeout();
+
+        _timer.DisposeAndInterrupt();
+
+        await interrupted.Task.OrTimeout();
+        await _timer.Completion.OrTimeout();
+    }
+
+    /// <summary>An entry that does not wait for anything any more does not notice the interruption. The thread
+    /// must end nevertheless.</summary>
+    [Fact]
+    public async Task ALateInterruptionDoesNotKeepTheThreadFromEnding()
+    {
+        for (int i = 0; i < 300; i++)
+        {
+            var timer = new TimerThread("test-timer-" + i);
+            var called = new TaskCompletionSource();
+            timer.TryAdd(new Entry(called.SetResult), TimeSpan.Zero);
+            timer.TryAdd(new Entry(() => { }), TimeSpan.FromDays(1));
+            if (i % 2 == 0)
+            {
+                await called.Task.OrTimeout();
+            }
+
+            timer.DisposeAndInterrupt();
+
+            await timer.Completion.OrTimeout();
+            Assert.True(timer.Join(TimeSpan.FromSeconds(60)));
+        }
+    }
+
     /// <summary>The timer does not call any further entries until <see cref="_unblock"/> is set.</summary>
     private void BlockTimer() => _timer.TryAdd(new Entry(_unblock.WaitOrTimeout), 0);
 
