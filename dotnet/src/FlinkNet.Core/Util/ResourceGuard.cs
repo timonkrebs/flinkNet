@@ -76,16 +76,32 @@ public sealed class ResourceGuard : IDisposable
     /// interrupted.</summary>
     /// <exception cref="ThreadInterruptedException">If the thread has been interrupted. The guard is closed
     /// nevertheless.</exception>
-    public void CloseInterruptibly()
+    public void CloseInterruptibly() => CloseInterruptibly(CancellationToken.None);
+
+    /// <summary>Like <see cref="CloseInterruptibly()"/>, but also stops waiting if this is
+    /// cancelled.</summary>
+    /// <exception cref="OperationCanceledException">If this was cancelled. The guard is closed
+    /// nevertheless.</exception>
+    internal void CloseInterruptibly(CancellationToken cancellationToken)
     {
+        using CancellationTokenRegistration registration = cancellationToken.Register(WakeUpWaiting);
         using (Synchronized.On(_lock))
         {
             _isClosed = true;
 
             while (_leaseCount > 0)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Monitor.Wait(_lock);
             }
+        }
+    }
+
+    private void WakeUpWaiting()
+    {
+        using (Synchronized.On(_lock))
+        {
+            Monitor.PulseAll(_lock);
         }
     }
 

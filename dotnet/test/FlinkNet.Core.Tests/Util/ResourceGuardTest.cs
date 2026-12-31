@@ -116,6 +116,28 @@ public class ResourceGuardTest
         Assert.Equal(1, resourceGuard.LeaseCount);
     }
 
+    /// <summary>Not in Java.</summary>
+    [Fact]
+    public void CancellationStopsWaiting()
+    {
+        var resourceGuard = new ResourceGuard();
+        using var cancellation = new CancellationTokenSource();
+        ResourceGuard.Lease lease = resourceGuard.AcquireResource();
+        TestThread closerThread = TestThread.Start(
+            () => resourceGuard.CloseInterruptibly(cancellation.Token));
+        closerThread.WaitUntilWaiting();
+
+        cancellation.Cancel();
+
+        Assert.Throws<OperationCanceledException>(closerThread.Sync);
+        Assert.True(resourceGuard.IsClosed);
+        Assert.Equal(1, resourceGuard.LeaseCount);
+
+        // there is nothing to wait for without a lease
+        lease.Dispose();
+        resourceGuard.CloseInterruptibly(cancellation.Token);
+    }
+
     [Fact]
     public void TestLeaseCloseIsIdempotent()
     {

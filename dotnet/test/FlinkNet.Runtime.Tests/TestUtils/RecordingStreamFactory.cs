@@ -46,7 +46,12 @@ internal sealed class RecordingStreamFactory : ICheckpointStreamFactory
         /// then.</summary>
         public bool IsDiscarded { get; private set; }
 
+        public bool IsDisposed { get; private set; }
+
         public int NumFlushes { get; private set; }
+
+        /// <summary>Called while the state is being completed.</summary>
+        public Action? WhileCompleting { get; set; }
 
         public Exception? FailureWhileClosing { get; set; }
 
@@ -59,12 +64,14 @@ internal sealed class RecordingStreamFactory : ICheckpointStreamFactory
         public override IStreamStateHandle? CloseAndGetHandle()
         {
             IsCompleted = true;
+            WhileCompleting?.Invoke();
             return base.CloseAndGetHandle();
         }
 
         protected override void Dispose(bool disposing)
         {
             IsDiscarded = !IsCompleted;
+            IsDisposed = true;
             base.Dispose(disposing);
             if (FailureWhileClosing is not null)
             {

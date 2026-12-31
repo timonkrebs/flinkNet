@@ -28,6 +28,9 @@ public abstract class NonClosingCheckpointOutputStream<T> : Stream
 {
     private readonly ResourceGuard _resourceGuard = new();
 
+    /// <summary>Cancelled when the stream is discarded.</summary>
+    private readonly CancellationTokenSource _discarded = new();
+
     private protected NonClosingCheckpointOutputStream(CheckpointStateOutputStream output)
     {
         ArgumentNullException.ThrowIfNull(output);
@@ -105,21 +108,32 @@ public abstract class NonClosingCheckpointOutputStream<T> : Stream
         return Delegate.CloseAndGetHandle();
     }
 
+    /// <summary>Closes the stream without keeping what was written. Any thread can call this method. Another
+    /// one that waits for leases stops waiting, and the user code can't write any longer.</summary>
+    internal void Discard()
+    {
+        _discarded.Cancel();
+        Delegate.Dispose();
+    }
+
     /// <summary>
-    /// Waits until all leases are released. After that, the user code can't write any longer.
+    /// Waits until all leases are released. After that, the user code must not write any longer.
     ///
-    /// <para>PORT NOTE: if the thread is interrupted while it waits, Java closes the stream as if it was
-    /// complete, so that nobody deletes what has been written.</para>
+    /// <para>PORT NOTE: in Java, a snapshot that is cancelled interrupts the thread that waits. The stream is
+    /// then closed as if it was complete, so that nobody deletes what has been written.</para>
     /// </summary>
-    private protected void WaitForLeases()
+    /// <exception cref="OperationCanceledException">If the stream was discarded.</exception>
+    /// <exception cref="IOException">If the thread was interrupted. The stream is discarded
+    /// then.</exception>
+    internal void WaitForLeases()
     {
         try
         {
-            _resourceGuard.CloseInterruptibly();
+            _resourceGuard.CloseInterruptibly(_discarded.Token);
         }
         catch (ThreadInterruptedException e)
         {
-            Delegate.Dispose();
+            Discard();
             Thread.CurrentThread.Interrupt();
             throw new IOException("Interrupted while awaiting handle.", e);
         }

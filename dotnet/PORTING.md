@@ -766,7 +766,10 @@ has a native C# equivalent:
      or, if it is small, in memory (`JobManagerCheckpointStorage`). The formats
      are Java's, except for the names of the classes. The types of restored state
      come from the snapshots of its serializers, since .NET knows generic types
-     at runtime (PORT NOTE on `RegisteredStateMetaInfoBase`).
+     at runtime (PORT NOTE on `RegisteredStateMetaInfoBase`). If a snapshot is
+     cancelled, the port deletes all of its files, whereas Java leaves some of
+     them behind (PORT NOTEs on `AsyncSnapshotCallable` and
+     `StateSnapshotContextSynchronousImpl`).
    - ✅ state of an operator: lists, which are divided among its instances or
      go to each of them, and broadcast state (`DefaultOperatorStateBackend`).
      `RoundRobinOperatorStateRepartitioner` distributes them if the number of
@@ -795,9 +798,7 @@ has a native C# equivalent:
      (`OperatorSubtaskState`), or from a local copy if there is one. The
      `StreamOperatorStateHandler` takes the snapshots and cleans up if one fails.
      An operator can also write bytes itself (raw state), as key groups or as
-     partitions that are divided among its instances. If a snapshot is cancelled,
-     the port deletes the files of raw state, which Java leaves behind (PORT NOTE
-     on `StateSnapshotContextSynchronousImpl`).
+     partitions that are divided among its instances.
    - ✅ operators: an operator calls the function of a step for each record, and
      connects it with its state, timers, side outputs and metrics. There are
      operators for the simple functions, such as `IMapFunction<TIn, TOut>` and

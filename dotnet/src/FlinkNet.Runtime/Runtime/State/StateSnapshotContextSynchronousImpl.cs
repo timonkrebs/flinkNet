@@ -144,7 +144,7 @@ public class StateSnapshotContextSynchronousImpl : IStateSnapshotContext
         {
             if (stream is not null && _closableRegistry.UnregisterCloseable(stream.Delegate))
             {
-                stream.Delegate.Dispose();
+                stream.Discard();
             }
         }
         catch (IOException e)
@@ -155,7 +155,7 @@ public class StateSnapshotContextSynchronousImpl : IStateSnapshotContext
 
     private sealed class StreamCloserCallable<TState, THandle>(
         CloseableRegistry closableRegistry, NonClosingCheckpointOutputStream<THandle> stream)
-        : AsyncSnapshotCallable<SnapshotResult<TState>>
+        : AsyncSnapshotCallable<SnapshotResult<TState>>, IDisposable
         where TState : class, IStateObject
         where THandle : class, TState, IStreamStateHandle
     {
@@ -166,8 +166,17 @@ public class StateSnapshotContextSynchronousImpl : IStateSnapshotContext
                 throw new IOException(
                     "Stream delegate appears to be closed, because it is no longer registered.");
             }
+
+            // until the user code has returned its leases, a cancellation has to close the stream
+            using (SnapshotCloseableRegistry.RegisterCloseableTemporarily(this))
+            {
+                stream.WaitForLeases();
+            }
             return SnapshotResult.Of<TState>(stream.CloseAndGetHandle());
         }
+
+        /// <summary>Closes the stream if the snapshot is cancelled while it waits for leases.</summary>
+        public void Dispose() => stream.Discard();
 
         /// <summary>
         /// Closes the stream if the snapshot was cancelled before it has started.
@@ -179,7 +188,7 @@ public class StateSnapshotContextSynchronousImpl : IStateSnapshotContext
         {
             if (closableRegistry.UnregisterCloseable(stream.Delegate))
             {
-                stream.Delegate.Dispose();
+                stream.Discard();
             }
         }
     }

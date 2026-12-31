@@ -154,5 +154,14 @@ public abstract class AsyncSnapshotCallable<T>
 
         /// <inheritdoc/>
         protected override void Done() => _taskRegistry.UnregisterCloseable(this);
+
+        /// <summary>
+        /// Discards the state of a snapshot that was almost complete when it was cancelled.
+        ///
+        /// <para>PORT NOTE: Java keeps this state, although nobody knows its files.</para>
+        /// </summary>
+        /// <param name="result">The state.</param>
+        private protected override void DiscardResult(T result) =>
+            StateUtil.DiscardStateObjectQuietly(result as IStateObject);
     }
 }

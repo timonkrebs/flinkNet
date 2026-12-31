@@ -20,6 +20,7 @@ using FlinkNet.Core.Fs;
 using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Runtime.State;
 using FlinkNet.Tests.TestUtils;
+using FlinkNet.Util;
 using Xunit;
 
 namespace FlinkNet.Tests.Streaming.Api.Operators;
@@ -151,6 +152,58 @@ public class StateSnapshotContextSynchronousImplTest
 
         Assert.All(_streamFactory.Streams, stream => Assert.True(stream.IsDiscarded));
         Assert.Equal(0, _closableRegistry.NumberOfRegisteredCloseables);
+    }
+
+    /// <summary>Not in Java, which completes the stream in this case as well.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TestCancelWhileWaitingForALease(bool closeRegistry)
+    {
+        CreateStreams();
+        OperatorStateCheckpointOutputStream stream = _snapshotContext.GetRawOperatorStateOutput();
+        stream.WriteByte(1);
+        using ResourceGuard.Lease lease = stream.AcquireLease();
+        IRunnableFuture<SnapshotResult<IOperatorStateHandle>> future =
+            _snapshotContext.GetOperatorStateStreamFuture();
+        TestThread thread = TestThread.Start(future.Run);
+        thread.WaitUntilWaiting();
+        stream.WriteByte(2);
+
+        if (closeRegistry)
+        {
+            _closableRegistry.Dispose();
+        }
+        else
+        {
+            Assert.True(future.Cancel());
+        }
+
+        // neither the thread nor the user code goes on
+        thread.Sync();
+        Assert.True(future.Task.IsCanceled);
+        Assert.Throws<IOException>(() => stream.WriteByte(3));
+        Assert.False(_streamFactory.Streams[1].IsCompleted);
+        Assert.True(_streamFactory.Streams[1].IsDiscarded);
+        Assert.False(_closableRegistry.IsCloseableRegistered(_streamFactory.Streams[1]));
+    }
+
+    /// <summary>Not in Java. Whoever cancels a snapshot doesn't wait until its file is complete.</summary>
+    [Fact]
+    public void TestCancelWhileCompletingTheStream()
+    {
+        CreateStreams();
+        _snapshotContext.GetRawOperatorStateOutput().WriteByte(1);
+        IRunnableFuture<SnapshotResult<IOperatorStateHandle>> future =
+            _snapshotContext.GetOperatorStateStreamFuture();
+        RecordingStreamFactory.RecordingStream stream = _streamFactory.Streams[1];
+        stream.WhileCompleting = () => Assert.True(future.Cancel());
+
+        future.Run();
+
+        Assert.True(future.Task.IsCanceled);
+        Assert.True(stream.IsCompleted);
+        Assert.False(stream.IsDisposed);
     }
 
     /// <summary>Not in Java. If the task was cancelled in the meantime, its registry has already closed the
