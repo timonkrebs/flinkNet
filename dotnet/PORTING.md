@@ -233,7 +233,8 @@ has a native C# equivalent:
     completes its futures with `FutureUtils.Complete`. It interrupts threads
     with `Interruption.Interrupt`, so that they can put this off, and
     `Interruption.Restore` takes the place of
-    `Thread.currentThread().interrupt()`.
+    `Thread.currentThread().interrupt()`. `FlinkLogging` puts off interruptions
+    while a message is logged.
 
 ## Porting order (dependency-driven roadmap)
 
