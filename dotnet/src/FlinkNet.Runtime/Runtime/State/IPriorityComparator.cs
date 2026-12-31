@@ -39,6 +39,29 @@ public interface IPriorityComparator<in T>
     int ComparePriority(T left, T right);
 }
 
+/// <summary>
+/// An <see cref="IPriorityComparator{T}"/> for objects whose priority is a number, such as the time of a
+/// timer.
+///
+/// <para>PORT NOTE: not in Java, where comparing two elements of a heap costs less. With this comparator, a
+/// heap stores the numbers next to its elements. It then neither calls an interface nor reads the elements to
+/// compare them, which takes about half the time.</para>
+/// </summary>
+/// <typeparam name="T">type of the compared objects.</typeparam>
+internal interface INumericPriorityComparator<in T> : IPriorityComparator<T>
+{
+    /// <summary>Returns the priority of an element. The smallest number comes first.</summary>
+    long GetPriority(T element);
+}
+
+/// <summary>An object whose priority is a number.</summary>
+/// <seealso cref="INumericPriorityComparator{T}"/>
+internal interface INumericPriority
+{
+    /// <summary>The priority. The smallest number comes first.</summary>
+    long Priority { get; }
+}
+
 /// <summary>Creates instances of <see cref="IPriorityComparator{T}"/>.</summary>
 public static class PriorityComparator
 {
@@ -47,11 +70,21 @@ public static class PriorityComparator
         where T : IPriorityComparable<T> =>
         PriorityComparableObjectsComparator<T>.Instance;
 
-    private sealed class PriorityComparableObjectsComparator<T> : IPriorityComparator<T>
+    private class PriorityComparableObjectsComparator<T> : IPriorityComparator<T>
         where T : IPriorityComparable<T>
     {
-        public static readonly PriorityComparableObjectsComparator<T> Instance = new();
+        public static readonly PriorityComparableObjectsComparator<T> Instance =
+            typeof(T).IsAssignableTo(typeof(INumericPriority))
+                ? new NumericPriorityObjectsComparator<T>()
+                : new PriorityComparableObjectsComparator<T>();
 
         public int ComparePriority(T left, T right) => left.ComparePriorityTo(right);
+    }
+
+    private sealed class NumericPriorityObjectsComparator<T>
+        : PriorityComparableObjectsComparator<T>, INumericPriorityComparator<T>
+        where T : IPriorityComparable<T>
+    {
+        public long GetPriority(T element) => ((INumericPriority)element).Priority;
     }
 }

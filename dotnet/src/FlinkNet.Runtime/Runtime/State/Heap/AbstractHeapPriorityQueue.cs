@@ -27,13 +27,29 @@ public abstract class AbstractHeapPriorityQueue<T> : IInternalPriorityQueue<T>
     where T : class, IHeapPriorityQueueElement
 {
     /// <summary>The array that represents the heap-organized priority queue.</summary>
-    private protected T?[] _queue;
+    private protected HeapEntry[] _queue;
 
     /// <summary>The current size of the priority queue.</summary>
     private protected int _size;
 
     protected AbstractHeapPriorityQueue(int minimumCapacity) =>
-        _queue = new T?[HeadElementIndex + minimumCapacity];
+        _queue = new HeapEntry[HeadElementIndex + minimumCapacity];
+
+    /// <summary>
+    /// An element of the heap.
+    ///
+    /// <para>PORT NOTE: the array in Java only contains the elements.</para>
+    /// </summary>
+    /// <param name="element">The element.</param>
+    /// <param name="priority">Its priority if it is a number, or else 0.</param>
+    /// <seealso cref="INumericPriorityComparator{T}"/>
+    private protected readonly struct HeapEntry(T element, long priority)
+    {
+        /// <summary>The element, or null in an unused place of the array.</summary>
+        public readonly T? Element = element;
+
+        public readonly long Priority = priority;
+    }
 
     /// <inheritdoc/>
     public virtual T? Poll() => _size > 0 ? RemoveInternal(HeadElementIndex) : null;
@@ -41,7 +57,7 @@ public abstract class AbstractHeapPriorityQueue<T> : IInternalPriorityQueue<T>
     /// <inheritdoc/>
     public T? Peek() =>
         // References to removed elements are expected to become set to null.
-        _queue[HeadElementIndex];
+        _queue[HeadElementIndex].Element;
 
     /// <inheritdoc/>
     public virtual bool Add(T toAdd)
@@ -83,7 +99,10 @@ public abstract class AbstractHeapPriorityQueue<T> : IInternalPriorityQueue<T>
     public T[] ToArray()
     {
         var elements = new T[_size];
-        Array.Copy(_queue, HeadElementIndex, elements, 0, _size);
+        for (int i = 0; i < elements.Length; i++)
+        {
+            elements[i] = _queue[HeadElementIndex + i].Element!;
+        }
         return elements;
     }
 
@@ -94,7 +113,7 @@ public abstract class AbstractHeapPriorityQueue<T> : IInternalPriorityQueue<T>
         int endIdx = HeadElementIndex + _size;
         for (int runningIdx = HeadElementIndex; runningIdx < endIdx; runningIdx++)
         {
-            yield return _queue[runningIdx]!;
+            yield return _queue[runningIdx].Element!;
         }
     }
 
@@ -125,9 +144,10 @@ public abstract class AbstractHeapPriorityQueue<T> : IInternalPriorityQueue<T>
         Array.Resize(ref _queue, (int)Math.Min(desiredSize, Array.MaxLength));
     }
 
-    private protected void MoveElementToIdx(T element, int idx)
+    private protected void MoveElementToIdx(in HeapEntry entry, int idx)
     {
-        _queue[idx] = element;
+        T element = entry.Element!;
+        _queue[idx] = entry;
         element.InternalIndex = idx;
     }
 

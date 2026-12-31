@@ -785,7 +785,9 @@ has a native C# equivalent:
      can be saved as raw keyed state. The timers in processing time fire in a
      `TimerThread` like that of the RPC layer (`SystemProcessingTimeService`).
      Restored timers whose operator has not asked for them yet are part of the
-     next snapshot (PORT NOTE on `InternalTimerServiceImpl`).
+     next snapshot (PORT NOTE on `InternalTimerServiceImpl`). The heap stores the
+     times next to the timers, which makes it faster (PORT NOTE on
+     `INumericPriorityComparator<T>`).
    - ✅ how operators get and save their state: a
      `StreamTaskStateInitializerImpl` creates the state backends and timers of an
      operator, and restores them from its part of a checkpoint

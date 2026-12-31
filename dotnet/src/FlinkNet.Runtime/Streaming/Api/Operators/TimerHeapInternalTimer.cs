@@ -32,6 +32,7 @@ public sealed class TimerHeapInternalTimer<TKey, TNamespace>
     : IInternalTimer<TKey, TNamespace>,
         IHeapPriorityQueueElement,
         IPriorityComparable<TimerHeapInternalTimer<TKey, TNamespace>>,
+        INumericPriority,
         IEquatable<TimerHeapInternalTimer<TKey, TNamespace>>
 {
     public TimerHeapInternalTimer(long timestamp, TKey key, TNamespace ns)
@@ -83,6 +84,9 @@ public sealed class TimerHeapInternalTimer<TKey, TNamespace>
     }
 
     public override string ToString() => $"Timer{{timestamp={Timestamp}, key={Key}, namespace={Namespace}}}";
+
+    /// <inheritdoc/>
+    long INumericPriority.Priority => Timestamp;
 
     /// <inheritdoc/>
     public int ComparePriorityTo(IInternalTimer other) => Timestamp.CompareTo(other.Timestamp);
