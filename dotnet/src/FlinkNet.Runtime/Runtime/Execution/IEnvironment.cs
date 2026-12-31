@@ -17,10 +17,18 @@
  */
 
 using FlinkNet.Api.Common;
+using FlinkNet.Runtime.Accumulators;
+using FlinkNet.Runtime.ExecutionGraphs;
+using FlinkNet.Runtime.ExternalResource;
+using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Runtime.Metrics.Groups;
 using FlinkNet.Runtime.State;
+using FlinkNet.Runtime.TaskManager;
+using Path = FlinkNet.Core.Fs.Path;
 
 namespace FlinkNet.Runtime.Execution;
+
+using Configuration = FlinkNet.Configuration.Configuration;
 
 /// <summary>
 /// The Environment gives the code executed in a task access to the task's properties (such as name,
@@ -34,15 +42,45 @@ public interface IEnvironment
     /// <summary>The job specific <see cref="FlinkNet.Api.Common.ExecutionConfig"/>.</summary>
     ExecutionConfig ExecutionConfig { get; }
 
-    /// <summary>The ID of the job that the task belongs to.</summary>
+    /// <summary>The ID of the job that the task belongs to, from the original job graph.</summary>
     JobID JobID { get; }
 
-    /// <summary>Information about the task.</summary>
-    ITaskInfo TaskInfo { get; }
+    JobType JobType { get; }
+
+    /// <summary>The ID of the JobVertex for which this task executes a parallel subtask.</summary>
+    JobVertexID JobVertexId { get; }
+
+    /// <summary>The ID of the task execution attempt.</summary>
+    ExecutionAttemptID ExecutionId { get; }
+
+    /// <summary>The task-wide configuration object, originally attached to the job vertex.</summary>
+    Configuration TaskConfiguration { get; }
+
+    /// <summary>The task manager info, with configuration and hostname.</summary>
+    ITaskManagerRuntimeInfo TaskManagerInfo { get; }
 
     /// <summary>The task specific <see cref="TaskMetricGroup"/>.</summary>
     TaskMetricGroup MetricGroup { get; }
 
+    /// <summary>The job-wide configuration object that was attached to the JobGraph.</summary>
+    Configuration JobConfiguration { get; }
+
+    /// <summary>The <see cref="IJobInfo"/> object associated with current job.</summary>
+    IJobInfo JobInfo { get; }
+
+    /// <summary>The <see cref="ITaskInfo"/> object associated with this subtask.</summary>
+    ITaskInfo TaskInfo { get; }
+
+    /// <summary>The files of the distributed cache by their names.</summary>
+    IReadOnlyDictionary<string, Task<Path>> DistributedCacheEntries { get; }
+
     /// <summary>Gives access to the state that the task restores.</summary>
     ITaskStateManager TaskStateManager { get; }
+
+    /// <summary>The <see cref="IExternalResourceInfoProvider"/> which contains infos of available external
+    /// resources.</summary>
+    IExternalResourceInfoProvider ExternalResourceInfoProvider { get; }
+
+    /// <summary>The registry for accumulators which are periodically sent to the job manager.</summary>
+    AccumulatorRegistry AccumulatorRegistry { get; }
 }

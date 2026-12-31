@@ -17,24 +17,55 @@
  */
 
 using FlinkNet.Api.Common;
+using FlinkNet.Runtime.Accumulators;
 using FlinkNet.Runtime.Execution;
+using FlinkNet.Runtime.ExecutionGraphs;
+using FlinkNet.Runtime.ExternalResource;
+using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Runtime.Metrics.Groups;
 using FlinkNet.Runtime.State;
+using FlinkNet.Runtime.TaskManager;
+using Path = FlinkNet.Core.Fs.Path;
 
 namespace FlinkNet.Tests.TestUtils;
 
+using Configuration = FlinkNet.Configuration.Configuration;
+
 /// <summary>The environment of a task that does not exist. Port of Java's <c>DummyEnvironment</c> and
 /// <c>MockEnvironment</c>.</summary>
-internal sealed class TestEnvironment : IEnvironment
+public sealed class TestEnvironment : IEnvironment
 {
     public ExecutionConfig ExecutionConfig { get; init; } = new();
 
     public JobID JobID { get; init; } = new();
 
-    public ITaskInfo TaskInfo { get; init; } = new TaskInfoImpl("Test Task", 1, 0, 1, 0);
+    public JobType JobType { get; init; } = JobType.Streaming;
+
+    public JobVertexID JobVertexId => ExecutionId.JobVertexId;
+
+    public ExecutionAttemptID ExecutionId { get; init; } = ExecutionAttemptID.RandomId();
+
+    public Configuration TaskConfiguration { get; init; } = new();
+
+    public ITaskManagerRuntimeInfo TaskManagerInfo { get; init; } = new TestTaskManagerRuntimeInfo();
 
     public TaskMetricGroup MetricGroup { get; init; } =
         UnregisteredMetricGroups.CreateUnregisteredTaskMetricGroup();
 
+    public Configuration JobConfiguration { get; init; } = new();
+
+    public IJobInfo JobInfo => new JobInfoImpl(JobID, "Test Job");
+
+    public ITaskInfo TaskInfo { get; init; } = new TaskInfoImpl("Test Task", 1, 0, 1, 0);
+
+    public IReadOnlyDictionary<string, Task<Path>> DistributedCacheEntries { get; init; } =
+        new Dictionary<string, Task<Path>>();
+
     public ITaskStateManager TaskStateManager { get; init; } = new TestTaskStateManager();
+
+    public IExternalResourceInfoProvider ExternalResourceInfoProvider { get; init; } =
+        FlinkNet.Runtime.ExternalResource.ExternalResourceInfoProvider.NoExternalResources;
+
+    public AccumulatorRegistry AccumulatorRegistry { get; } =
+        new(new JobID(), ExecutionAttemptID.RandomId());
 }

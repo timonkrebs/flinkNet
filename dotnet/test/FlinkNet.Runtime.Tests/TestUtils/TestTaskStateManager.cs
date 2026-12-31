@@ -25,24 +25,30 @@ namespace FlinkNet.Tests.TestUtils;
 /// <summary>Gives operators the state of a checkpoint.</summary>
 /// <param name="jobManagerTaskRestore">The checkpoint, or null for a task that starts without state.</param>
 /// <param name="localState">Local copies of the state.</param>
-internal sealed class TestTaskStateManager(
+public sealed class TestTaskStateManager(
     JobManagerTaskRestore? jobManagerTaskRestore = null, TaskStateSnapshot? localState = null)
     : ITaskStateManager
 {
+    /// <summary>The checkpoint, or null for a task that starts without state.</summary>
+    public JobManagerTaskRestore? JobManagerTaskRestore { get; set; } = jobManagerTaskRestore;
+
+    /// <summary>Local copies of the state.</summary>
+    public TaskStateSnapshot? LocalState { get; set; } = localState;
+
     public PrioritizedOperatorSubtaskState PrioritizedOperatorState(OperatorID operatorID)
     {
-        if (jobManagerTaskRestore is null)
+        if (JobManagerTaskRestore is null)
         {
             return PrioritizedOperatorSubtaskState.EmptyNotRestored;
         }
 
         OperatorSubtaskState? jobManagerSubtaskState =
-            jobManagerTaskRestore.TaskStateSnapshot.GetSubtaskStateByOperatorID(operatorID);
+            JobManagerTaskRestore.TaskStateSnapshot.GetSubtaskStateByOperatorID(operatorID);
         return jobManagerSubtaskState is null
-            ? PrioritizedOperatorSubtaskState.Empty(jobManagerTaskRestore.RestoreCheckpointId)
+            ? PrioritizedOperatorSubtaskState.Empty(JobManagerTaskRestore.RestoreCheckpointId)
             : PrioritizedOperatorSubtaskState.Create(
                 jobManagerSubtaskState,
-                [localState?.GetSubtaskStateByOperatorID(operatorID)],
-                jobManagerTaskRestore.RestoreCheckpointId);
+                [LocalState?.GetSubtaskStateByOperatorID(operatorID)],
+                JobManagerTaskRestore.RestoreCheckpointId);
     }
 }
