@@ -153,9 +153,13 @@ has a native C# equivalent:
    There are no suppressed exceptions in .NET. If closing several objects
    fails more than once, all exceptions are in an `AggregateException`; a
    single one is thrown as it is (`IOUtils.CloseAll`).
-6. **`java.io.Serializable`** is dropped. Flink serializes user functions and
-   data through its own `TypeSerializer` stack, which the port will provide;
-   CLR binary serialization is obsolete and is not used.
+6. **`java.io.Serializable`** is dropped. Java serializes a function in order to
+   give each parallel instance of an operator its own copy. .NET can't
+   serialize lambdas, so the port copies functions in memory, field by field
+   (`InstantiationUtil.Clone`). A `transient` field becomes a field with
+   `[NonSerialized]`, which the copy leaves out. Data is serialized by Flink's
+   own `TypeSerializer` stack; CLR binary serialization is obsolete and is not
+   used.
 7. **Java functional interfaces** map to delegates: `Function<T,R>` →
    `Func<T,R>`, `Supplier<T>` → `Func<T>`, `Consumer<T>` → `Action<T>`,
    `BiFunction<T,U,R>` → `Func<T,U,R>`. The whole
@@ -707,8 +711,10 @@ has a native C# equivalent:
      has no use for, such as the class loader for Pekko and
      `ScheduledFutureAdapter`.
    - ⬜ calls between machines: the messages need a format of their own, since
-     Java uses its own serialization for them. Candidates for sending them are
-     sockets with System.Threading.Channels, and gRPC. The other options of
+     Java uses its own serialization for them. This includes the functions of a
+     job, which can only be copied within a process so far. Candidates for
+     sending the messages are sockets with System.Threading.Channels, and gRPC.
+     The other options of
      `RpcOptions`, `RpcSystem.remoteServiceBuilder`, `RpcSystem.getRpcUrl` and
      the annotation `@Local` follow then as well.
 5. 🟨 `flink-runtime` — scheduler, checkpointing, network stack, state

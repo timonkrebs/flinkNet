@@ -30,6 +30,7 @@ using Configuration = FlinkNet.Configuration.Configuration;
 [Experimental]
 public abstract class RichSourceReaderContext : ISourceReaderContext
 {
+    [NonSerialized]
     private IRuntimeContext? _runtimeContext;
 
     /// <summary>The runtime context of the source.</summary>

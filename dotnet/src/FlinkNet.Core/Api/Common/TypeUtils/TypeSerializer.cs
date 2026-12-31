@@ -41,6 +41,10 @@ public abstract class TypeSerializer
     /// (see the class PORT NOTE).</summary>
     public abstract TypeSerializerSnapshot UntypedSnapshotConfiguration();
 
+    /// <summary>Untyped variant of <see cref="TypeSerializer{T}.Duplicate"/> (see the class PORT
+    /// NOTE).</summary>
+    internal abstract TypeSerializer UntypedDuplicate();
+
     /// <summary>The serializer of the other type, if this one serializes the values of a type as another
     /// type (see <see cref="ConvertingSerializer{T, TSerialized}"/>); otherwise itself.</summary>
     internal virtual TypeSerializer WithoutConversion => this;
@@ -197,6 +201,8 @@ public abstract class TypeSerializer<T> : TypeSerializer
 
     public sealed override TypeSerializerSnapshot UntypedSnapshotConfiguration() =>
         SnapshotConfiguration();
+
+    internal sealed override TypeSerializer UntypedDuplicate() => Duplicate();
 
     internal sealed override TupleFieldSerializer<TTuple> CreateTupleField<TTuple>(int position) =>
         new TupleFieldSerializer<TTuple, T>(position, this);

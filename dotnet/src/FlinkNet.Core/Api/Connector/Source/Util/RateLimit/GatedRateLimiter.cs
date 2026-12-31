@@ -32,6 +32,7 @@ public sealed class GatedRateLimiter : IRateLimiter<ISourceSplit>
     private int _capacityLeft;
 
     // The request that waits for the next cycle, and the number of its events.
+    [NonSerialized]
     private TaskCompletionSource? _waitingRequest;
     private int _waitingEvents;
 

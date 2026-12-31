@@ -29,6 +29,7 @@ namespace FlinkNet.Api.Common.Functions;
 [Public]
 public abstract class AbstractRichFunction : IRichFunction
 {
+    [NonSerialized]
     private IRuntimeContext? _runtimeContext;
 
     // ------------------------------------------------------------------------
