@@ -165,6 +165,41 @@ public class SerializationProxiesTest
         Assert.Equal(expected.GetCopyOfBuffer(), actual.GetCopyOfBuffer());
     }
 
+    /// <summary>PORT NOTE: Java checks the order of the kinds of state, but the format contains their
+    /// names.</summary>
+    [Fact]
+    public void TestFixTypeOrder()
+    {
+        string[] names = ["UNKNOWN", "VALUE", "LIST", "REDUCING", "FOLDING", "AGGREGATING", "MAP"];
+        StateDescriptor.StateType[] types = Enum.GetValues<StateDescriptor.StateType>();
+        StateMetaInfoSnapshot[] snapshots =
+        [
+            .. types.Select(type => new RegisteredKeyValueStateBackendMetaInfo<long, double>(
+                type, "name", LongSerializer.Instance, DoubleSerializer.Instance).Snapshot())
+        ];
+        Assert.Equal(names, snapshots.Select(
+            snapshot => snapshot.Options[StateMetaInfoSnapshot.CommonOptionsKeys.KeyedStateType]));
+        Assert.Equal(types, snapshots.Select(
+            snapshot => new RegisteredKeyValueStateBackendMetaInfo<long, double>(snapshot).StateType));
+    }
+
+    /// <summary>Not in Java: the same for the state of an operator.</summary>
+    [Fact]
+    public void TestFixedOperatorStateModes()
+    {
+        string[] names = ["SPLIT_DISTRIBUTE", "UNION", "BROADCAST"];
+        OperatorStateMode[] modes = Enum.GetValues<OperatorStateMode>();
+        StateMetaInfoSnapshot[] snapshots =
+        [
+            .. modes.Select(mode => new RegisteredOperatorStateBackendMetaInfo<double>(
+                "name", DoubleSerializer.Instance, mode).Snapshot())
+        ];
+        const string Key = StateMetaInfoSnapshot.CommonOptionsKeys.OperatorStateDistributionMode;
+        Assert.Equal(names, snapshots.Select(snapshot => snapshot.Options[Key]));
+        Assert.Equal(modes, snapshots.Select(
+            snapshot => new RegisteredOperatorStateBackendMetaInfo<double>(snapshot).AssignmentMode));
+    }
+
     /// <summary>Not in Java: the exact format, which only differs from Java in the names of the
     /// classes.</summary>
     [Fact]
