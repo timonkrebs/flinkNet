@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using System.Collections.Immutable;
 using FlinkNet.Api.Tuples;
 using FlinkNet.Types;
 using Xunit;
@@ -584,6 +585,10 @@ public class RowTest
 
         AssertEqual(Row.Of(new HashSet<int> { 1, 2 }), Row.Of(new HashSet<int> { 2, 1 }));
         AssertNotEqual(Row.Of(new HashSet<int> { 1 }), Row.Of(new HashSet<int> { 2 }));
+
+        // it also implements IList
+        AssertEqual(Row.Of(ImmutableSortedSet.Create(1, 2)), Row.Of(new HashSet<int> { 2, 1 }));
+        AssertNotEqual(Row.Of(ImmutableSortedSet.Create(1, 2)), Row.Of(new List<int> { 1, 2 }));
     }
 
     [Fact]

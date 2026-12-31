@@ -189,7 +189,8 @@ public static partial class JavaPrimitives
             TimeSpan v => HashCode(v),
             Guid v => HashCode(v),
             Array => value.GetHashCode(),
-            System.Collections.IList list => ListHashCode(list),
+            // an ImmutableSortedSet<T> also implements IList
+            System.Collections.IList list when !IsSet(list) => ListHashCode(list),
             System.Collections.IDictionary map => MapHashCode(map),
             _ when IsSet(value) => SetHashCode((System.Collections.IEnumerable)value),
             _ => value.GetHashCode(),
@@ -210,8 +211,11 @@ public static partial class JavaPrimitives
             double d => second is double e && DoubleToLongBits(d) == DoubleToLongBits(e),
             float f => second is float g && FloatToIntBits(f) == FloatToIntBits(g),
             Array => ReferenceEquals(first, second),
-            System.Collections.IList list =>
-                second is System.Collections.IList other && second is not Array && ListEquals(list, other),
+            System.Collections.IList list when !IsSet(list) =>
+                second is System.Collections.IList other
+                    && second is not Array
+                    && !IsSet(second)
+                    && ListEquals(list, other),
             System.Collections.IDictionary map =>
                 second is System.Collections.IDictionary other && MapEquals(map, other),
             _ when IsSet(first) =>

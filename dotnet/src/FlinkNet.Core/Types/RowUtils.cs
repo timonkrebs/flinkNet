@@ -94,12 +94,15 @@ public static class RowUtils
         {
             return MapEquals(m1, m2, comparer);
         }
-        if (o1 is IList l1 and not Array && o2 is IList l2 and not Array)
+        if (IsList(o1) && IsList(o2))
         {
-            return ElementsEqual(l1, l2, comparer);
+            return ElementsEqual((IList)o1!, (IList)o2!, comparer);
         }
         return comparer.Equals(o1, o2);
     }
+
+    /// <summary>An <c>ImmutableSortedSet</c> also implements <see cref="IList"/>, but is a set.</summary>
+    private static bool IsList(object? o) => o is IList and not Array && !JavaPrimitives.IsSet(o);
 
     private static bool ElementsEqual(IList l1, IList l2, IEqualityComparer<object?> comparer)
     {
@@ -144,7 +147,7 @@ public static class RowUtils
             // in Java, the elements of these arrays are not objects
             Array { Rank: 1 } array when array.GetType().GetElementType()!.IsPrimitive =>
                 unchecked(31 + PrimitiveArrayHashCode(array)),
-            Array { Rank: 1 } or (IList and not Array) => ElementsHashCode((IList)o, comparer),
+            _ when o is Array { Rank: 1 } || IsList(o) => ElementsHashCode((IList)o, comparer),
             _ => unchecked(31 + comparer.GetHashCode(o)),
         };
 
