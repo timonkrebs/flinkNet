@@ -39,11 +39,11 @@ internal static class Interruption
     /// <summary>Interrupts a thread as soon as it no longer puts this off. If the thread waits for something,
     /// or as soon as it does so, a <see cref="ThreadInterruptedException"/> is thrown in it.</summary>
     /// <param name="thread">The thread, which can also be the current one.</param>
-    public static void Interrupt(Thread thread) => GetState(thread).Interrupt(thread);
+    public static void Interrupt(Thread thread) => GetState(thread).Interrupt(thread.Interrupt);
 
     /// <summary>Interrupts the current thread again, after it has caught a
     /// <see cref="ThreadInterruptedException"/> that it could not pass on.</summary>
-    public static void Restore() => GetCurrentState().Interrupt(Thread.CurrentThread);
+    public static void Restore() => GetCurrentState().Interrupt(Thread.CurrentThread.Interrupt);
 
     /// <summary>Forgets an interruption of the current thread that has not been thrown yet. This is Java's
     /// <c>Thread.interrupted()</c>.</summary>
@@ -90,7 +90,7 @@ internal static class Interruption
                 State state = States.GetValue(thread, static _ => new State());
                 if (isInterrupted)
                 {
-                    state.Interrupt(Thread.CurrentThread);
+                    state.Interrupt(Thread.CurrentThread.Interrupt);
                 }
                 return state;
             }
@@ -133,23 +133,23 @@ internal static class Interruption
         /// interrupted the thread again.</summary>
         private volatile bool _wasInterrupted;
 
-        public void Interrupt(Thread thread)
+        /// <param name="interrupt">Interrupts the thread.</param>
+        public void Interrupt(Action interrupt)
         {
-            var spinner = new SpinWait();
             while (true)
             {
                 switch (Volatile.Read(ref _value))
                 {
                     case Free when TryChange(Free, Interrupting):
                         _wasInterrupted = true;
-                        thread.Interrupt();
+                        interrupt();
                         Volatile.Write(ref _value, Free);
                         return;
                     case Delaying when TryChange(Delaying, Delayed):
                     case Delayed:
                         return;
                 }
-                spinner.SpinOnce(sleep1Threshold: -1);
+                Pause();
             }
         }
 
@@ -159,10 +159,9 @@ internal static class Interruption
             {
                 return;
             }
-            var spinner = new SpinWait();
             while (!TryChange(Free, Delaying))
             {
-                spinner.SpinOnce(sleep1Threshold: -1);
+                Pause();
             }
             if (_wasInterrupted && Clear())
             {
@@ -174,8 +173,16 @@ internal static class Interruption
         {
             if (--_depth == 0 && Interlocked.Exchange(ref _value, Free) == Delayed)
             {
-                Interrupt(Thread.CurrentThread);
+                Interrupt(Thread.CurrentThread.Interrupt);
             }
+        }
+
+        /// <summary>Gives other threads the time to go on. <see cref="SpinWait"/> is no alternative, because
+        /// it also sleeps from time to time, and would then throw the interruption.</summary>
+        private static void Pause()
+        {
+            Thread.SpinWait(20);
+            Thread.Yield();
         }
 
         private bool TryChange(int from, int to) =>

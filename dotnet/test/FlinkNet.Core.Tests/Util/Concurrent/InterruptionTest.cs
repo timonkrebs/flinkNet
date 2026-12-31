@@ -166,11 +166,11 @@ public class InterruptionTest
         {
             var future = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var called = new CountdownEvent(2 * waitersPerThread);
-            using var barrier = new Barrier(3);
+            int numMissingThreads = 3;
             var completing = TestThread.Start(() =>
             {
                 Wait();
-                barrier.SignalAndWait();
+                Meet();
                 using (Interruption.Delay())
                 {
                     future.SetResult();
@@ -179,10 +179,10 @@ public class InterruptionTest
             });
             var waiting = TestThread.Start(() =>
             {
-                barrier.SignalAndWait();
+                Meet();
                 Wait();
             });
-            barrier.SignalAndWait();
+            Meet();
             completing.Interrupt();
 
             waiting.Sync();
@@ -200,8 +200,49 @@ public class InterruptionTest
                         TaskScheduler.Default);
                 }
             }
+
+            // This is no Barrier, because the interruption must not be thrown while the thread waits for the
+            // others.
+            void Meet()
+            {
+                Interlocked.Decrement(ref numMissingThreads);
+                while (Volatile.Read(ref numMissingThreads) > 0)
+                {
+                    Thread.SpinWait(1);
+                }
+            }
         }
     }
+
+    /// <summary>The thread that interrupts another one may lose its processor in the middle of it. The other
+    /// one has to wait for it, and this must not throw the interruption.</summary>
+    [Fact]
+    public void TestDelayWhileInterruptionIsInProgress() => RunInThread(() =>
+    {
+        Thread thread = Thread.CurrentThread;
+        var state = new Interruption.State();
+        bool isInterrupted = false;
+        bool isOver = false;
+        var interrupting = TestThread.Start(() => state.Interrupt(() =>
+        {
+            thread.Interrupt();
+            Volatile.Write(ref isInterrupted, true);
+            Thread.Sleep(50);
+            Volatile.Write(ref isOver, true);
+        }));
+        while (!Volatile.Read(ref isInterrupted))
+        {
+            Thread.SpinWait(1);
+        }
+
+        state.Enter();
+        Assert.True(Volatile.Read(ref isOver));
+        Thread.Sleep(1);
+        state.Exit();
+
+        Assert.Throws<ThreadInterruptedException>(() => Thread.Sleep(1));
+        interrupting.Sync();
+    });
 
     /// <summary>Runs an action in a thread of its own, so that it cannot leave this one
     /// interrupted.</summary>
