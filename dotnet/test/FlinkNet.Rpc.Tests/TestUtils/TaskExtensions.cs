@@ -23,12 +23,26 @@ public static class TaskExtensions
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
 
-    /// <summary>Waits for a task, but fails if it takes so long that something must have gone
-    /// wrong.</summary>
-    public static Task OrTimeout(this Task task) => task.WaitAsync(Limit);
+    /// <summary>Waits for a task, but fails if it takes so long that something must have gone wrong. The test
+    /// does not go on in the thread that completes the task, which could be the one that it tests.</summary>
+    public static async Task OrTimeout(this Task task)
+    {
+        try
+        {
+            await task.WaitAsync(Limit).ConfigureAwait(false);
+        }
+        finally
+        {
+            await Task.Yield();
+        }
+    }
 
     /// <inheritdoc cref="OrTimeout(Task)"/>
-    public static Task<T> OrTimeout<T>(this Task<T> task) => task.WaitAsync(Limit);
+    public static async Task<T> OrTimeout<T>(this Task<T> task)
+    {
+        await ((Task)task).OrTimeout();
+        return await task;
+    }
 
     /// <summary>Waits until a signal is set, but fails if this takes so long that something must have gone
     /// wrong.</summary>
