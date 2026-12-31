@@ -29,9 +29,9 @@ namespace FlinkNet.Configuration;
 ///
 /// <para>PORT NOTES:</para>
 /// <list type="bullet">
-///   <item><description>Only the options of <see cref="ExecutionConfig"/> and
-///   <see cref="DistributedCache"/> are ported so far; the others follow with the code that reads
-///   them.</description></item>
+///   <item><description>Only the options of <see cref="ExecutionConfig"/>, of
+///   <see cref="DistributedCache"/> and of the alignment of watermarks are ported so far; the others
+///   follow with the code that reads them.</description></item>
 ///   <item><description>The port has neither Kryo nor Avro serializers. Their options are kept so
 ///   that existing configuration files stay valid, but they have no effect.</description></item>
 /// </list>
@@ -222,4 +222,48 @@ public static class PipelineOptions
                     .Add(
                         Code("name:file1,path:'file:///tmp/file1';name:file2,path:'hdfs:///tmp/file2'"))
                     .Build());
+
+    // PORT NOTE: the description names .NET's NotSupportedException
+    public static readonly ConfigOption<bool> AllowUnalignedSourceSplits =
+        ConfigOptions.Key("pipeline.watermark-alignment.allow-unaligned-source-splits")
+            .BooleanType()
+            .DefaultValue(false)
+            .WithDescription(
+                "If watermark alignment is used, sources with multiple splits will "
+                    + "attempt to pause/resume split readers to avoid watermark "
+                    + "drift of source splits. "
+                    + "However, if split readers don't support pause/resume, an "
+                    + "NotSupportedException will be thrown when there is "
+                    + "an attempt to pause/resume. To allow use of split readers that "
+                    + "don't support pause/resume and, hence, to allow unaligned splits "
+                    + "while still using watermark alignment, set this parameter to true. "
+                    + "The default value is false. Note: This parameter may be "
+                    + "removed in future releases.");
+
+    [Experimental]
+    public static readonly ConfigOption<int> WatermarkAlignmentBufferSize =
+        ConfigOptions.Key("pipeline.watermark-alignment.buffer-size")
+            .IntType()
+            .DefaultValue(3)
+            .WithDescription(
+                "Controls size of the ring buffer used to smooth out watermark alignment "
+                    + "due to the inherent latency of the alignment process. Allowed watermarks "
+                    + "are announced at the updateInterval and this means they are often out of "
+                    + "date after the round trip, which means that watermark alignment might be "
+                    + "pausing splits too much using this outdated information. To address this "
+                    + "problem, when pausing consumption of records, max allowed watermark is "
+                    + "not checked against the latest value of the watermark in any given "
+                    + "split/source, but against the oldest value in the ring buffer, that is "
+                    + "updated at every updateInterval. This is the config option that controls "
+                    + "the size of the ring buffer. The default buffer size is 3. Buffer size of "
+                    + "1 can result in under utilised job's resources when processing backlog of "
+                    + "records. Size of the buffer de facto delays the application of the "
+                    + "watermark alignment process by that many updateIntervals. With the "
+                    + "default size 3, splits can produce arbitrary amount of records for the "
+                    + "duration of 3 * updateInterval before watermark alignment might pause "
+                    + "them. You can set the watermarkBufferSize to 0 to restore pre Flink 2.3 "
+                    + "behaviour with sampling disabled and always using the latest watermark. "
+                    + "The default value of 3 has been chosen to cover the round trip delay of "
+                    + "watermark alignment that is equal to 2 updateIntervals plus one more to "
+                    + "cover for network/GC or other hiccups. ");
 }
