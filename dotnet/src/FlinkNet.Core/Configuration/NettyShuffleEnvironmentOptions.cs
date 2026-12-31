@@ -31,6 +31,43 @@ namespace FlinkNet.Configuration;
 [PublicEvolving]
 public static class NettyShuffleEnvironmentOptions
 {
+    /// <summary>Boolean flag to enable/disable more detailed metrics about inbound/outbound network queue
+    /// lengths.</summary>
+    [Documentation.Section(Documentation.Sections.AllTaskManagerNetwork)]
+    public static readonly ConfigOption<bool> NetworkDetailedMetrics =
+        ConfigOptions.Key("taskmanager.network.detailed-metrics")
+            .BooleanType()
+            .DefaultValue(false)
+            .WithDescription(
+                "Boolean flag to enable/disable more detailed metrics about inbound/outbound network queue "
+                    + "lengths.");
+
+    /// <summary>The maximum number of network read buffers that are required by an input gate. (An input gate
+    /// is responsible for reading data from all subtasks of an upstream task.) The number of buffers needed
+    /// by an input gate is dynamically calculated in runtime, depending on various factors (e.g., the
+    /// parallelism of the upstream task). Among the calculated number of needed buffers, the part below this
+    /// configured value is required, while the excess part, if any, is optional. A task will fail if the
+    /// required buffers cannot be obtained in runtime. A task will not fail due to not obtaining optional
+    /// buffers, but may suffer a performance reduction.</summary>
+    [Experimental]
+    [Documentation.Section(Documentation.Sections.AllTaskManagerNetwork)]
+    public static readonly ConfigOption<int> NetworkReadMaxRequiredBuffersPerGate =
+        ConfigOptions.Key("taskmanager.network.memory.read-buffer.required-per-gate.max")
+            .IntType()
+            .NoDefaultValue()
+            .WithDescription(
+                "The maximum number of network read buffers that are required by an input gate. (An input "
+                    + "gate is responsible for reading data from all subtasks of an upstream task.) The "
+                    + "number of buffers needed by an input gate is dynamically calculated in runtime, "
+                    + "depending on various factors (e.g., the parallelism of the upstream task). Among the "
+                    + "calculated number of needed buffers, the part below this configured value is "
+                    + "required, while the excess part, if any, is optional. A task will fail if the "
+                    + "required buffers cannot be obtained in runtime. A task will not fail due to not "
+                    + "obtaining optional buffers, but may suffer a performance reduction. If not explicitly "
+                    + "configured, the default value is Integer.MAX_VALUE for streaming workloads, and 1000 "
+                    + "for batch workloads. If explicitly configured, the configured value should be at "
+                    + "least 1.");
+
     /// <summary>The timeout for requesting buffers for each channel.</summary>
     [Documentation.ExcludeFromDocumentation(
         "This option is purely implementation related, and may be removed as the implementation changes.")]
@@ -46,6 +83,30 @@ public static class NettyShuffleEnvironmentOptions
                     + "downstream tasks are waiting for the exclusive buffers. The timeout breaksthe tie by "
                     + "failing the request of exclusive buffers and ask users to increase the number of "
                     + "total buffers.");
+
+    // ------------------------------------------------------------------------
+    //  Partition Request Options
+    // ------------------------------------------------------------------------
+
+    /// <summary>Minimum backoff for partition requests of input channels.</summary>
+    [Documentation.Section(Documentation.Sections.AllTaskManagerNetwork)]
+    public static readonly ConfigOption<int> NetworkRequestBackoffInitial =
+        ConfigOptions.Key("taskmanager.network.request-backoff.initial")
+            .IntType()
+            .DefaultValue(100)
+            .WithDeprecatedKeys("taskmanager.net.request-backoff.initial")
+            .WithDescription(
+                "Minimum backoff in milliseconds for partition requests of local input channels.");
+
+    /// <summary>Maximum backoff for partition requests of input channels.</summary>
+    [Documentation.Section(Documentation.Sections.AllTaskManagerNetwork)]
+    public static readonly ConfigOption<int> NetworkRequestBackoffMax =
+        ConfigOptions.Key("taskmanager.network.request-backoff.max")
+            .IntType()
+            .DefaultValue(10000)
+            .WithDeprecatedKeys("taskmanager.net.request-backoff.max")
+            .WithDescription(
+                "Maximum backoff in milliseconds for partition requests of local input channels.");
 
     /// <summary>Whether to improve the rebalance and rescale partitioners to adaptive partition.</summary>
     [Documentation.Section(Documentation.Sections.AllTaskManagerNetwork)]

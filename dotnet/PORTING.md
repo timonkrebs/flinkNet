@@ -738,7 +738,9 @@ has a native C# equivalent:
      slowly, the pool of the previous one runs empty, and this one has to wait.
      A `BufferDebloater` adapts the size of the buffers to the throughput. The
      buffers are arrays that the garbage collector does not move, in place of
-     Java's off-heap memory (PORT NOTE on `NetworkBufferPool`).
+     Java's off-heap memory (PORT NOTE on `NetworkBufferPool`). When a task is
+     deployed, the `NettyShuffleEnvironment` creates its partitions and gates
+     with their metrics.
    - ✅ what checkpoints need from it: a barrier can overtake records. These are
      then saved with the checkpoint (`IChannelStateWriter`), and read again
      after a restart (`RecoveredInputChannel`). The port fixes some rare cases
@@ -887,9 +889,7 @@ has a native C# equivalent:
    - ⬜ still missing in the exchange of records: partitions in files, as batch
      jobs use them, with compression and tiered storage; channels to other
      machines (Netty → System.IO.Pipelines/Kestrel transport), including those
-     whose partition is not known yet (`UnknownInputChannel`); and
-     `NettyShuffleEnvironment` with its configuration, which creates all this
-     when a task is deployed.
+     whose partition is not known yet (`UnknownInputChannel`).
    - Notes for the next parts: the executors of the runtime have to suppress the
      flow of the execution context (`ExecutionContext.SuppressFlow`). Otherwise,
      the `FileSystemSafetyNet` of a task would also close files of the runtime. The
