@@ -40,7 +40,7 @@ public class MockResultPartitionWriter : IResultPartitionWriter
 
     public bool IsReleased => false;
 
-    public void Setup()
+    public virtual void Setup()
     {
     }
 

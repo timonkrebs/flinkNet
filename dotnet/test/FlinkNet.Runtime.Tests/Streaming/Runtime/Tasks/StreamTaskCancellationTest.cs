@@ -30,7 +30,8 @@ namespace FlinkNet.Tests.Streaming.Runtime.Tasks;
 
 using StringTask = OneInputStreamTask<string, string>;
 
-/// <summary>Tests for the <see cref="StreamTask"/> cancellation.</summary>
+/// <summary>Tests for the <see cref="StreamTask"/> cancellation. Those that need a TaskManager's <c>Task</c> are
+/// in <see cref="StreamTaskITCase"/>.</summary>
 public class StreamTaskCancellationTest
 {
     [Fact]

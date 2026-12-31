@@ -38,9 +38,10 @@ using Configuration = FlinkNet.Configuration.Configuration;
 /// gates that read them.</summary>
 public sealed class LocalExchange(int numberOfBuffers = 1024, int bufferSize = 128) : IDisposable
 {
-    private readonly ResourceID _location = ResourceID.Generate();
-
     private NettyShuffleEnvironment? _environment;
+
+    /// <summary>The TaskManager in which all partitions and gates are.</summary>
+    public ResourceID Location { get; } = ResourceID.Generate();
 
     public int NetworkBuffersPerChannel { get; init; } = 2;
 
@@ -62,11 +63,11 @@ public sealed class LocalExchange(int numberOfBuffers = 1024, int bufferSize = 1
 
     public NettyShuffleEnvironment Environment => _environment ??= new NettyShuffleEnvironmentBuilder
     {
-        TaskManagerLocation = _location,
+        TaskManagerLocation = Location,
         NumNetworkBuffers = numberOfBuffers,
         BufferSize = bufferSize,
         PartitionRequestInitialBackoff = 1,
-        PartitionRequestMaxBackoff = 1_000,
+        PartitionRequestMaxBackoff = 10_000,
         NetworkBuffersPerChannel = NetworkBuffersPerChannel,
         FloatingNetworkBuffersPerGate = FloatingNetworkBuffersPerGate,
         MaxRequiredBuffersPerGate = null,
@@ -85,7 +86,7 @@ public sealed class LocalExchange(int numberOfBuffers = 1024, int bufferSize = 1
     {
         ResultPartition partition = Assert.Single(Environment.CreateResultPartitionWriters(
             CreateOwnerContext("producer"),
-            [DeploymentTestUtils.CreatePartitionDescriptor(_location, numberOfSubpartitions, type: type)]));
+            [DeploymentTestUtils.CreatePartitionDescriptor(Location, numberOfSubpartitions, type: type)]));
         partition.Setup();
         TaskEventDispatcher.RegisterPartition(partition.PartitionId);
         return partition;
@@ -100,7 +101,7 @@ public sealed class LocalExchange(int numberOfBuffers = 1024, int bufferSize = 1
     {
         SingleInputGate gate = Assert.Single(Environment.CreateInputGates(
             CreateOwnerContext("consumer"),
-            [DeploymentTestUtils.CreateGateDescriptor(_location, subpartitions, partitions)]));
+            [DeploymentTestUtils.CreateGateDescriptor(Location, subpartitions, partitions)]));
         gate.Setup();
         return gate;
     }
@@ -117,6 +118,9 @@ public sealed class LocalExchange(int numberOfBuffers = 1024, int bufferSize = 1
         gate.SetChannelStateWriter(IChannelStateWriter.NoOp);
         gate.RequestPartitions();
     }
+
+    public bool AreAllBuffersGivenBack =>
+        NetworkBufferPool.NumberOfAvailableMemorySegments == numberOfBuffers;
 
     public void AssertAllBuffersGivenBack() =>
         Assert.Equal(numberOfBuffers, NetworkBufferPool.NumberOfAvailableMemorySegments);

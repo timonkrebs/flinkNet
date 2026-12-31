@@ -24,6 +24,7 @@ using FlinkNet.Runtime.Io.Network;
 using FlinkNet.Runtime.Io.Network.Partition;
 using FlinkNet.Runtime.Io.Network.Partition.Consumer;
 using FlinkNet.Runtime.Shuffle;
+using FlinkNet.Runtime.TaskManager;
 using FlinkNet.Runtime.Throughput;
 using FlinkNet.Tests.Runtime.Deployment;
 using FlinkNet.Tests.TestUtils;
@@ -124,6 +125,77 @@ public class NettyShuffleEnvironmentTest
 
         Assert.Contains("numBytesInLocal", _metrics);
         Assert.Contains("Shuffle.Netty.Input.numBytesInLocal", _metrics);
+    }
+
+    /// <summary>Verifies that <see cref="RuntimeTask.SetupPartitionsAndGates"/> sets up (un)bounded buffer
+    /// pool instances for various types of input and output channels working with the bare minimum of required
+    /// buffers.</summary>
+    /// <param name="bufferCount">outgoing: 1 buffer per channel + 1 extra buffer per partition; incoming: 1
+    /// floating buffer per gate. PORT NOTE: Java's gates also need 2 exclusive buffers for each remote
+    /// channel.</param>
+    [Theory]
+    [InlineData(2 + 1 + 2 + 1 + 2 + 1 + 4 + 1 + 4)]
+    [InlineData(1000)]
+    public void TestRegisterTaskWithLimitedBuffers(int bufferCount)
+    {
+        const int Channels = 2;
+        const int Rp4Channels = 4;
+        using NettyShuffleEnvironment network = new NettyShuffleEnvironmentBuilder
+        {
+            TaskManagerLocation = _location,
+            NumNetworkBuffers = bufferCount,
+        }.Build();
+        int floatingBuffers = network.Configuration.FloatingNetworkBuffersPerGate;
+        int exclusiveBuffers = network.Configuration.NetworkBuffersPerChannel;
+        (IReadOnlyList<ResultPartition> partitions, IReadOnlyList<SingleInputGate> gates) =
+            CreatePartitionsAndGates(network, Channels, Rp4Channels);
+
+        RuntimeTask.SetupPartitionsAndGates(partitions, gates);
+
+        // verify buffer pools for the result partitions
+        Assert.Equal(
+            [
+                int.MaxValue,
+                Channels * exclusiveBuffers + floatingBuffers,
+                Channels * exclusiveBuffers + floatingBuffers,
+                Rp4Channels * exclusiveBuffers + floatingBuffers,
+            ],
+            partitions.Select(partition => partition.BufferPool.MaxNumberOfMemorySegments));
+        Assert.All(partitions, partition =>
+        {
+            int required = partition.NumberOfSubpartitions + 1;
+            Assert.Equal(required, partition.BufferPool.NumberOfRequiredMemorySegments);
+            Assert.True(partition.BufferPool.NumBuffers >= required);
+            Assert.True(bufferCount == 1000 || partition.BufferPool.NumBuffers == required);
+        });
+
+        // verify buffer pools for the input gates
+        Assert.All(gates, gate =>
+        {
+            Assert.Equal(1, gate.BufferPool.NumberOfRequiredMemorySegments);
+            Assert.Equal(floatingBuffers, gate.BufferPool.MaxNumberOfMemorySegments);
+        });
+        Release(partitions, gates);
+    }
+
+    /// <summary>Verifies that <see cref="RuntimeTask.SetupPartitionsAndGates"/> fails if the bare minimum of
+    /// required buffers is not available (we are one buffer short).</summary>
+    [Fact]
+    public void TestRegisterTaskWithInsufficientBuffers()
+    {
+        using NettyShuffleEnvironment network = new NettyShuffleEnvironmentBuilder
+        {
+            TaskManagerLocation = _location,
+            NumNetworkBuffers = 2 + 1 + 2 + 1 + 2 + 1 + 4 + 1 + 4 - 1,
+        }.Build();
+        (IReadOnlyList<ResultPartition> partitions, IReadOnlyList<SingleInputGate> gates) =
+            CreatePartitionsAndGates(network, 2, 4);
+
+        IOException exception =
+            Assert.Throws<IOException>(() => RuntimeTask.SetupPartitionsAndGates(partitions, gates));
+
+        Assert.Contains("Insufficient number of network buffers", exception.Message);
+        Release(partitions, gates);
     }
 
     /// <summary>Not in Java.</summary>
@@ -402,6 +474,53 @@ public class NettyShuffleEnvironmentTest
         NettyShuffleEnvironment environment, IDictionary<string, IMetric>? metrics = null) =>
         environment.CreateShuffleIOOwnerContext(
             "owner", ExecutionAttemptID.RandomId(), new RecordingMetricGroup(metrics ?? _metrics));
+
+    /// <summary>Creates four partitions, the last of which has more subpartitions, and four gates that read
+    /// them. The last gate reads one subpartition of each of them.</summary>
+    private (IReadOnlyList<ResultPartition> Partitions, IReadOnlyList<SingleInputGate> Gates)
+        CreatePartitionsAndGates(NettyShuffleEnvironment environment, int channels, int rp4Channels)
+    {
+        ShuffleIOOwnerContext context = CreateContext(environment);
+        ResultPartitionType[] types =
+        [
+            ResultPartitionType.Pipelined,
+            ResultPartitionType.PipelinedBounded,
+            ResultPartitionType.PipelinedBounded,
+            ResultPartitionType.PipelinedBounded,
+        ];
+        IReadOnlyList<ResultPartition> partitions = environment.CreateResultPartitionWriters(
+            context,
+            [
+                .. types.Select((type, i) => DeploymentTestUtils.CreatePartitionDescriptor(
+                    _location, i == 3 ? rp4Channels : channels, type: type)),
+            ]);
+        ResultPartitionID[] partitionIds = [.. partitions.Select(partition => partition.PartitionId)];
+        IReadOnlyList<SingleInputGate> gates = environment.CreateInputGates(
+            context,
+            [
+                .. types.Select((type, i) => DeploymentTestUtils.CreateGateDescriptor(
+                    _location,
+                    new IndexRange(1, 1),
+                    i == 3 ? partitionIds : [partitionIds[i], partitionIds[3]],
+                    type)),
+            ]);
+        return (partitions, gates);
+    }
+
+    private static void Release(
+        IReadOnlyList<ResultPartition> partitions, IReadOnlyList<SingleInputGate> gates)
+    {
+        foreach (ResultPartition partition in partitions)
+        {
+            partition.Release();
+            partition.Dispose();
+        }
+
+        foreach (SingleInputGate gate in gates)
+        {
+            gate.Dispose();
+        }
+    }
 
     private ResultPartition CreatePartition(
         NettyShuffleEnvironment environment, IDictionary<string, IMetric>? metrics = null) =>

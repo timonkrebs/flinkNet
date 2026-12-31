@@ -1364,9 +1364,6 @@ public abstract class StreamTask
         }
     }
 
-    /// <inheritdoc/>
-    /// <remarks>PORT NOTE: Java also logs where the thread is stuck. In .NET, a thread can't get the stack
-    /// trace of another one.</remarks>
     public void MaybeInterruptOnCancel(Thread toInterrupt, string? taskName, long? timeout)
     {
         using (Synchronized.On(_shouldInterruptOnCancelLock))
@@ -1377,11 +1374,7 @@ public abstract class StreamTask
             }
             if (taskName is not null && timeout is not null)
             {
-                Log.LogWarning(
-                    "Task '{TaskName}' did not react to cancelling signal - interrupting; it is stuck for "
-                        + "{Seconds} seconds",
-                    taskName,
-                    timeout / 1000);
+                RuntimeTask.LogStuckTask(taskName, timeout.Value, "interrupting");
             }
             Interruption.Interrupt(toInterrupt);
         }

@@ -874,9 +874,21 @@ has a native C# equivalent:
      background part of a checkpoint that is stuck does not hold up the next
      checkpoint, and a task that is cancelled early closes all its operators
      (PORT NOTEs on `StreamTask`).
+   - ✅ tasks: a `RuntimeTask` (Java's `Task`) runs such a chain in a thread of
+     its own. It creates its partitions and gates, reports its state to the
+     `ITaskManagerActions`, and releases everything at the end. If it is
+     cancelled, its thread is interrupted until it ends. In .NET, this does not
+     end every kind of waiting, such as reading from a network connection. The
+     runtime context of a function therefore also has a `CancellationToken`, an
+     addition of the port (PORT NOTE on `IRuntimeContext`). If a function fails
+     and its `Close` method fails as well, Java ends the process with all its
+     other tasks. In the port, only this task fails (PORT NOTE on `RuntimeTask`).
    - ⬜ still missing for tasks: unaligned checkpoints, because the records that
      a barrier overtakes cannot be saved yet. A task refuses to start with them.
-     Inputs that are sorted, as batch jobs use them.
+     The files of the distributed cache (`FileCache`), managed memory, and the
+     service that starts the tasks of a TaskManager in its slots
+     (`TaskExecutor`). Inputs that are sorted, input splits and broadcast
+     variables, as batch jobs use them.
    - ⬜ still missing for operators: windows; the operators of sources and
      sinks, of asynchronous calls and of whole partitions; operators with more
      than two inputs (`AbstractStreamOperatorV2`), and sources that are chained
@@ -893,9 +905,12 @@ has a native C# equivalent:
      whose partition is not known yet (`UnknownInputChannel`).
    - Notes for the next parts: the executors of the runtime have to suppress the
      flow of the execution context (`ExecutionContext.SuppressFlow`). Otherwise,
-     the `FileSystemSafetyNet` of a task would also close files of the runtime. The
-     process of a TaskManager should use the server garbage collector: restoring a
-     million strings as keys takes half as long with it.
+     the `FileSystemSafetyNet` of a task would also close files of the runtime.
+     The process of a TaskManager should use the server garbage collector:
+     restoring a million strings as keys takes half as long with it. When a job is
+     cancelled, the JobManager has to release the partitions of the tasks that
+     have already finished. Nobody else does this if their consumers have not
+     requested them yet.
 6. ⬜ `flink-streaming-java`, `flink-clients`, `flink-table/*`.
 
 Non-goals for now: Scala APIs, YARN/Mesos deployments, the web UI, and

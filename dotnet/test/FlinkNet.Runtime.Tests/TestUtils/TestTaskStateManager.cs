@@ -121,9 +121,9 @@ public class TestTaskStateManager(
                 JobManagerTaskRestore.RestoreCheckpointId);
     }
 
-    public void Dispose()
-    {
-    }
+    public bool IsDisposed { get; private set; }
+
+    public void Dispose() => IsDisposed = true;
 
     /// <summary>What a task has reported about a checkpoint.</summary>
     /// <param name="Metrics">The numbers about the checkpoint.</param>

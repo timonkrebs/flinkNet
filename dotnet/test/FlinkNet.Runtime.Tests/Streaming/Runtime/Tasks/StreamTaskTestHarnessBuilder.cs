@@ -24,7 +24,6 @@ using FlinkNet.Runtime.Io.Network.Api.Writer;
 using FlinkNet.Runtime.Io.Network.Partition.Consumer;
 using FlinkNet.Runtime.Metrics.Groups;
 using FlinkNet.Streaming.Api.Graph;
-using FlinkNet.Streaming.Runtime.Partitioner;
 using FlinkNet.Streaming.Runtime.Tasks;
 using FlinkNet.Tests.Runtime.Io.Network.Partition;
 using FlinkNet.Tests.Runtime.Io.Network.Partition.Consumer;
@@ -43,7 +42,7 @@ using Configuration = FlinkNet.Configuration.Configuration;
 public sealed class StreamTaskTestHarnessBuilder(TestChain chain)
 {
     private readonly List<StreamTestSingleInputGate> _inputGates = [];
-    private readonly List<StreamEdge> _inputEdges = [];
+    private readonly List<int> _typeNumbers = [];
     private readonly Dictionary<int, IResultPartitionWriter> _writers = [];
 
     public Configuration JobConfiguration { get; init; } = new();
@@ -89,13 +88,7 @@ public sealed class StreamTaskTestHarnessBuilder(TestChain chain)
     public StreamTaskTestHarnessBuilder AddInput(StreamTestSingleInputGate inputGate, int? typeNumber = null)
     {
         _inputGates.Add(inputGate);
-        _inputEdges.Add(
-            new StreamEdge(
-                new StreamNode(-_inputGates.Count, "source"),
-                new StreamNode(0, "main"),
-                typeNumber ?? _inputGates.Count,
-                new BroadcastPartitioner(),
-                null));
+        _typeNumbers.Add(typeNumber ?? _inputGates.Count);
         return this;
     }
 
@@ -141,11 +134,8 @@ public sealed class StreamTaskTestHarnessBuilder(TestChain chain)
 
     private TestEnvironment CreateEnvironment(List<object>[] outputs)
     {
-        var configuration = new Configuration();
-        chain.WriteTo(configuration);
-        var streamConfig = new StreamConfig(configuration) { NumberOfNetworkInputs = _inputGates.Count };
-        streamConfig.SetInPhysicalEdges(_inputEdges);
-        Configure?.Invoke(streamConfig);
+        Configuration configuration = chain.CreateTaskConfiguration([.. _typeNumbers]);
+        Configure?.Invoke(new StreamConfig(configuration));
 
         return new TestEnvironment
         {

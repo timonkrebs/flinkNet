@@ -94,6 +94,26 @@ public sealed class TestChain
         config.SetTransitiveChainedTaskConfigs(chainedConfigs);
     }
 
+    /// <summary>Describes a whole task.</summary>
+    /// <param name="inputs">For each input of the task, the input of the main operator to which its records go:
+    /// 1 or 2.</param>
+    public Configuration CreateTaskConfiguration(params int[] inputs)
+    {
+        var configuration = new Configuration();
+        WriteTo(configuration);
+        var streamConfig = new StreamConfig(configuration) { NumberOfNetworkInputs = inputs.Length };
+        streamConfig.SetInPhysicalEdges(
+        [
+            .. inputs.Select((typeNumber, index) => new StreamEdge(
+                new StreamNode(-index - 1, "source"),
+                new StreamNode(0, "main"),
+                typeNumber,
+                new BroadcastPartitioner(),
+                null)),
+        ]);
+        return configuration;
+    }
+
     /// <summary>An operator of the chain, to which others can be added.</summary>
     /// <typeparam name="TOut">The output type of the operator.</typeparam>
     public sealed class Operator<TOut> : IOperatorNode

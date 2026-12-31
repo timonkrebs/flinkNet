@@ -60,7 +60,7 @@ using StringTask = OneInputStreamTask<string, string>;
 /// Tests for <see cref="StreamTask"/>.
 ///
 /// <para>PORT NOTE: Java's tests of the changelog and of its loaders for classes have no counterpart. Those
-/// that need a TaskManager's <c>Task</c> are in <c>RuntimeTaskTest</c>.</para>
+/// that need a TaskManager's <c>Task</c> are in <see cref="StreamTaskITCase"/>.</para>
 /// </summary>
 public class StreamTaskTest
 {

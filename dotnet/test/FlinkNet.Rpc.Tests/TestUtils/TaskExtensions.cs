@@ -21,7 +21,8 @@ namespace FlinkNet.Tests.TestUtils;
 /// <summary>Helpers to wait for tasks in tests.</summary>
 public static class TaskExtensions
 {
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
+    /// <summary>The time after which something must have gone wrong.</summary>
+    internal static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
 
     /// <summary>Waits for a task, but fails if it takes so long that something must have gone wrong. The test
     /// does not go on in the thread that completes the task, which could be the one that it tests.</summary>

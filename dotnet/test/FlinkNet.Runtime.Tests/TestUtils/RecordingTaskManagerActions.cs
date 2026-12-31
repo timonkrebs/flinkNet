@@ -17,8 +17,10 @@
  */
 
 using System.Collections.Concurrent;
+using FlinkNet.Runtime.Execution;
 using FlinkNet.Runtime.ExecutionGraphs;
 using FlinkNet.Runtime.TaskManager;
+using FlinkNet.Util;
 
 namespace FlinkNet.Tests.TestUtils;
 
@@ -48,4 +50,19 @@ public class RecordingTaskManagerActions : ITaskManagerActions
 
     public virtual void NotifyEndOfData(ExecutionAttemptID executionAttemptID) =>
         TasksAtEndOfData.Enqueue(executionAttemptID);
+}
+
+/// <summary>Fails when a task reports a certain state.</summary>
+public sealed class FailingTaskManagerActions(ExecutionState failingState) : RecordingTaskManagerActions
+{
+    public Exception Failure { get; } = new FlinkException("test");
+
+    public override void UpdateTaskExecutionState(TaskExecutionState taskExecutionState)
+    {
+        base.UpdateTaskExecutionState(taskExecutionState);
+        if (taskExecutionState.ExecutionState == failingState)
+        {
+            throw Failure;
+        }
+    }
 }

@@ -64,6 +64,23 @@ public sealed class TestThread
     public void WaitUntilWaiting() =>
         Assert(SpinWait.SpinUntil(() => IsWaiting || !IsAlive, Limit) && IsAlive, "does not wait");
 
+    /// <summary>Waits until the thread waits for something and doesn't go on by itself.</summary>
+    public void WaitUntilBlocked()
+    {
+        const int NumberOfSamples = 20;
+        int samples = 0;
+        while (samples < NumberOfSamples)
+        {
+            WaitUntilWaiting();
+            samples = 0;
+            while (samples < NumberOfSamples && IsWaiting)
+            {
+                Thread.Sleep(1);
+                samples++;
+            }
+        }
+    }
+
     /// <summary>Waits for the end of the thread, and throws the exception of the thread if it has
     /// failed.</summary>
     public void Sync()
