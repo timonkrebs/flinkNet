@@ -833,6 +833,11 @@ has a native C# equivalent:
      others have put into the mailbox of the task, such as a timer or a
      checkpoint. An operator that waits for something lets the mails of the
      operators after it run in the meantime (`IMailboxExecutor.Yield`).
+   - ✅ connections of operators: a `StreamPartitioner` selects the instance of
+     the next step that gets a record, for example by its key
+     (`KeyGroupStreamPartitioner<T, TKey>`) or in turn (`RebalancePartitioner`).
+     The `StreamConfig` of an operator has its outputs to other tasks
+     (`NonChainedOutput`) and to the operators of the same chain (`StreamEdge`).
    - ⬜ still missing for operators: windows; the operators of sources and
      sinks, of asynchronous calls and of whole partitions; operators with more
      than two inputs (`AbstractStreamOperatorV2`); the coordinators, which
