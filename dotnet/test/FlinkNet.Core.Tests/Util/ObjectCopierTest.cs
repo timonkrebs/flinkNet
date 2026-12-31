@@ -299,6 +299,7 @@ public class ObjectCopierTest
         var duplicate = Assert.IsType<CountingDuplicates>(copy.GetSerializer());
         Assert.NotSame(serializer, duplicate);
         Assert.Equal("state", copy.Name);
+        Assert.Same(IntSerializer.Instance, InstantiationUtil.Clone<object>(IntSerializer.Instance));
     }
 
     [Fact]
@@ -518,7 +519,10 @@ public class ObjectCopierTest
         Func<int, int> add = value => value + offset;
         Action write = () => stream.WriteByte(1);
 
-        Assert.Equal(4, InstantiationUtil.Clone(add)(3));
+        Func<int, int> copy = InstantiationUtil.Clone(add);
+        Assert.Equal(4, copy(3));
+        Assert.DoesNotContain(
+            stream, copy.Target!.GetType().GetFields().Select(variable => variable.GetValue(copy.Target)));
         Assert.Throws<InvalidProgramException>(() => InstantiationUtil.Clone(write));
         Assert.Throws<InvalidProgramException>(() => InstantiationUtil.Clone((add, write)));
         Assert.Throws<InvalidProgramException>(() => InstantiationUtil.Clone((write, add)));
@@ -685,6 +689,40 @@ public class ObjectCopierTest
                 + $"{typeof(ObjectCopierTest)}.{nameof(TestMessageForLambda)} can't be copied, because "
                 + "'stream' holds an object of the type System.IO.MemoryStream. Please create such an object "
                 + "in the Open method of a rich function instead.",
+            exception.Message);
+    }
+
+    [Fact]
+    public void TestMessageForVariableOfAnOuterScope()
+    {
+        using var stream = new MemoryStream();
+        for (int i = 0; i < 1; i++)
+        {
+            int inner = 2;
+            Func<long> length = () => inner + stream.Length;
+
+            // the path starts at the lambda
+            var exception = Assert.Throws<InvalidProgramException>(
+                () => InstantiationUtil.Clone(new HoldingFunction { Resource = length }));
+
+            Assert.Contains(
+                "because 'stream' holds an object of the type System.IO.MemoryStream.", exception.Message);
+        }
+    }
+
+    [Fact]
+    public void TestMessageForLocalFunction()
+    {
+        using var stream = new MemoryStream();
+        long GetLength() => stream.Length;
+        Func<long> length = GetLength;
+
+        var exception = Assert.Throws<InvalidProgramException>(() => InstantiationUtil.Clone(length));
+
+        Assert.Contains(
+            $"but the local function GetLength in {typeof(ObjectCopierTest)}."
+                + $"{nameof(TestMessageForLocalFunction)} can't be copied, because 'stream' holds an object "
+                + "of the type System.IO.MemoryStream.",
             exception.Message);
     }
 

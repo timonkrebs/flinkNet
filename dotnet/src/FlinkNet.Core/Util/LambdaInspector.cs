@@ -126,30 +126,17 @@ internal static class LambdaInspector
     /// </summary>
     private static IEnumerable<MethodBase> GetGeneratedMethods(MemberInfo member)
     {
-        var generatedTypes = new HashSet<Type>();
-        AddGeneratedType(member as Type ?? member.DeclaringType);
-        if (member is MethodInfo { IsGenericMethod: true } genericMethod)
-        {
-            Array.ForEach(genericMethod.GetGenericArguments(), AddGeneratedType);
-        }
-
-        IEnumerable<MethodBase> methods = generatedTypes.SelectMany(
-            type => type.GetMembers(
+        Type? type = member as Type ?? member.DeclaringType;
+        IEnumerable<MethodBase> methods = type is not null && IsGenerated(type) && !IsClosure(type)
+            ? type.GetMembers(
                 BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
-                    | BindingFlags.DeclaredOnly).OfType<MethodBase>());
+                    | BindingFlags.DeclaredOnly).OfType<MethodBase>()
+            : [];
 
         // the code of a local function can be in a method of the class that contains the lambda
-        return member is MethodBase method && (IsGenerated(method) || IsGenerated(method.DeclaringType))
+        return member is MethodBase method && (IsGenerated(method) || IsGenerated(type))
             ? methods.Append(method)
             : methods;
-
-        void AddGeneratedType(Type? type)
-        {
-            if (type is not null && IsGenerated(type) && !IsClosure(type))
-            {
-                generatedTypes.Add(type);
-            }
-        }
     }
 
     /// <summary>Whether a method should have code. Abstract and external methods and those of delegates never
