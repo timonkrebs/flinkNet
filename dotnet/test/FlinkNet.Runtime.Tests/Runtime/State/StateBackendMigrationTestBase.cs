@@ -241,6 +241,11 @@ public abstract class StateBackendMigrationTestBase : AbstractStateBackendTest
         CheckPriorityQueueUpgrade(V2);
     }
 
+    /// <summary>Not in Java, which uses the serializer that should have been replaced.</summary>
+    [Fact]
+    public void TestPriorityQueueStateCreationSucceedsIfNewSerializerRequiresReconfiguration() =>
+        CheckPriorityQueueUpgrade(ReconfigurationRequiring);
+
     private void CheckPriorityQueueUpgrade(TypeSerializer<TestType> newSerializer)
     {
         TestType[] elements = [new("key-1", 123), new("key-2", 346), new("key-1", 777)];

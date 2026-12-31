@@ -58,7 +58,9 @@ public sealed class HeapPriorityQueuesManager(
             throw new FlinkRuntimeException(new StateMigrationException(
                 "For heap backends, the new priority queue serializer must not be incompatible."));
         }
-        registeredPQStates[stateName] = existingState.ForUpdatedSerializer(byteOrderedElementSerializer);
+        // PORT NOTE: Java uses the given serializer, even if a reconfigured one has to replace it
+        registeredPQStates[stateName] = existingState.ForUpdatedSerializer(
+            existingState.MetaInfo.ElementSerializer);
         return existingState.PriorityQueue;
     }
 
