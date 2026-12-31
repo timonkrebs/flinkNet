@@ -260,6 +260,8 @@ public sealed class SystemProcessingTimeServiceTest : IDisposable
         TimeSpan duration = TimeSpan.Zero;
         TestThread interruptTarget = TestThread.Start(() =>
         {
+            // on a busy machine, the interruptions of the other thread could start too late
+            Thread.CurrentThread.Interrupt();
             long startTime = Stopwatch.GetTimestamp();
             isShutDown = _service.ShutdownServiceUninterruptible(timeoutMs);
             duration = Stopwatch.GetElapsedTime(startTime);
