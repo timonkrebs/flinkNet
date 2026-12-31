@@ -17,10 +17,9 @@
  */
 
 using FlinkNet.Metrics;
-using FlinkNet.Metrics.Groups;
+using FlinkNet.Runtime.ExecutionGraphs;
 using FlinkNet.Runtime.Metrics;
 using FlinkNet.Runtime.Metrics.Groups;
-using FlinkNet.Tests.TestUtils;
 using FlinkNet.Util.Clocks;
 using Xunit;
 
@@ -34,7 +33,9 @@ public class TaskIOMetricGroupTest
 
     private readonly TaskIOMetricGroup _taskIO;
 
-    public TaskIOMetricGroupTest() => _taskIO = new TaskIOMetricGroup(new UnregisteredMetricsGroup(), _clock);
+    public TaskIOMetricGroupTest() =>
+        _taskIO = new TaskIOMetricGroup(
+            UnregisteredMetricGroups.CreateUnregisteredTaskMetricGroup(), _clock);
 
     [Fact]
     public void TestTaskIOMetricGroup()
@@ -125,8 +126,9 @@ public class TaskIOMetricGroupTest
     [Fact]
     public void TestRegisteredMetrics()
     {
-        var metrics = new Dictionary<string, IMetric>();
-        var taskIO = new TaskIOMetricGroup(new RecordingMetricGroup(metrics), _clock);
+        var task = new RecordingTaskMetricGroup();
+        Dictionary<string, IMetric> metrics = task.Metrics;
+        var taskIO = new TaskIOMetricGroup(task, _clock);
         taskIO.SetEnableBusyTime(true);
         taskIO.MarkTaskInitializationStarted();
         AdvanceTime(7);
@@ -140,6 +142,13 @@ public class TaskIOMetricGroupTest
             timer.Update();
         }
         taskIO.NumRecordsInCounter.Inc(5);
+        taskIO.MailboxLatency.Update(6);
+        int mailboxSize = 0;
+        Assert.Equal(0, taskIO.MailboxSize.GetValue());
+        taskIO.RegisterMailboxSizeSupplier(() => mailboxSize);
+        mailboxSize = 8;
+        taskIO.NumMailsProcessedCounter.Inc(9);
+        Assert.Equal(9, taskIO.MailboxThroughput.Count);
 
         Assert.Equal(
             [
@@ -152,6 +161,9 @@ public class TaskIOMetricGroupTest
                 "hardBackPressuredTimeMsPerSecond=300",
                 "idleTimeMsPerSecond=100",
                 "initializationTime=7",
+                "mailboxLatencyMs=1",
+                "mailboxMailsPerSecond=0",
+                "mailboxQueueSize=8",
                 "maxHardBackPressureTimeMs=1500",
                 "maxSoftBackPressureTimeMs=1000",
                 "numBuffersOut=0",
@@ -226,6 +238,8 @@ public class TaskIOMetricGroupTest
         IMeter meter => meter.Rate,
         IGauge<long> gauge => gauge.GetValue(),
         IGauge<double> gauge => gauge.GetValue(),
+        IGauge<int> gauge => gauge.GetValue(),
+        IHistogram histogram => histogram.Count,
         _ => null,
     };
 
@@ -238,6 +252,18 @@ public class TaskIOMetricGroupTest
 
     private void AdvanceTime(long milliseconds) =>
         _clock.AdvanceTime(TimeSpan.FromMilliseconds(milliseconds));
+
+    private sealed class RecordingTaskMetricGroup()
+        : TaskMetricGroup(
+            NoOpMetricRegistry.Instance,
+            UnregisteredMetricGroups.CreateUnregisteredTaskManagerJobMetricGroup(),
+            ExecutionAttemptID.RandomId(),
+            "task")
+    {
+        public Dictionary<string, IMetric> Metrics { get; } = [];
+
+        protected override void AddMetric(string name, IMetric? metric) => Metrics[name] = metric!;
+    }
 
     private sealed class RecordingListener : TimerGauge.IStartStopListener
     {

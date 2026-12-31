@@ -16,7 +16,6 @@
  * limitations under the License.
  */
 
-using FlinkNet.Metrics.Groups;
 using FlinkNet.Runtime.Checkpoint;
 using FlinkNet.Runtime.Checkpoint.Channel;
 using FlinkNet.Runtime.Io.Network.Api;
@@ -669,7 +668,7 @@ public class ResultPartitionTest
     [Fact]
     public void TestMetrics()
     {
-        var metrics = new TaskIOMetricGroup(new UnregisteredMetricsGroup());
+        var metrics = UnregisteredMetricGroups.CreateUnregisteredTaskMetricGroup().IOMetricGroup;
         PipelinedResultPartition partition = PartitionTestUtils.CreatePartitionWithBuffers(BufferSize);
         partition.SetMetricGroup(metrics);
 

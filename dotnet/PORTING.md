@@ -778,6 +778,11 @@ has a native C# equivalent:
      timestamp (`StreamRecord<T>`), watermarks, latency markers and so on, with
      the `StreamElementSerializer<T>`. The `StatusWatermarkValve` combines the
      watermarks of several inputs.
+   - ✅ metrics of tasks and operators: the groups of a TaskManager with its
+     jobs, tasks and operators, with configurable scopes (`metrics.scope.*`),
+     and statistics about latency (`LatencyStats`). ⬜ still missing: the
+     registry that passes metrics to reporters, the groups of the JobManager,
+     and the service that the web UI asks for metrics.
    - ⬜ still missing for state: the state backends that keep state on disk
      (RocksDB, ForSt), with incremental checkpoints and shared files; the
      changelog; the asynchronous access to state (`State.V2`); compressed
