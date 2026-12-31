@@ -798,11 +798,39 @@ has a native C# equivalent:
      the port deletes the files of raw state, which Java leaves behind (PORT NOTE
      on `StateSnapshotContextSynchronousImpl`).
    - ✅ metrics of tasks and operators: the groups of a TaskManager with its
+   - ✅ operators: an operator calls the function of a step for each record, and
+     connects it with its state, timers, side outputs and metrics. There are
+     operators for the simple functions, such as `IMapFunction<TIn, TOut>` and
+     `IReduceFunction<T>`, and for the process functions, such as
+     `KeyedProcessFunction<TKey, TIn, TOut>`. With two inputs, a function can
+     share state between them (`CoProcessFunction<TIn1, TIn2, TOut>`), get the
+     records of one input in all parallel instances
+     (`BroadcastProcessFunction<TIn1, TIn2, TOut>`), or join the records whose
+     timestamps are close to each other
+     (`ProcessJoinFunction<TIn1, TIn2, TOut>`). The
+     `TimestampsAndWatermarksOperator<T>` runs a watermark strategy. Other
+     operators derive from `AbstractStreamOperator<TOut>` or
+     `AbstractUdfStreamOperator<TOut, TFunction>`. A function that is an
+     `ICheckpointedFunction` saves and restores the state of its operator itself.
+   - The `StreamConfig` has the settings of an operator. Each parallel instance
+     gets its own copy of the operator and its function from it (PORT NOTE on
+     `StreamConfig`).
+   - The port fixes cases in which Java's operators give a record without a
+     timestamp the smallest possible one, do not close a function, or do not give
+     it its runtime context (PORT NOTEs on `ProcessedElement`,
+     `AbstractUdfStreamOperator<TOut, TFunction>` and
+     `AbstractStreamOperator<TOut>`).
      jobs, tasks and operators, with configurable scopes (`metrics.scope.*`),
      and statistics about latency (`LatencyStats`). ⬜ still missing: the
      registry that passes metrics to reporters, the groups of the JobManager,
      and the service that the web UI asks for metrics.
    - ⬜ still missing for state: the state backends that keep state on disk
+   - ⬜ still missing for operators: windows; the operators of sources and
+     sinks, of asynchronous calls and of whole partitions; operators with more
+     than two inputs (`AbstractStreamOperatorV2`); the coordinators, which
+     control the parallel instances of an operator; and the execution of a
+     `StreamTask`, which runs a chain of operators in its mailbox. So far, this
+     class only has what operators need from it.
      (RocksDB, ForSt), with incremental checkpoints and shared files; the
      changelog; the asynchronous access to state (`State.V2`); compressed
      checkpoints (Snappy); local recovery; the merging of files; queryable
