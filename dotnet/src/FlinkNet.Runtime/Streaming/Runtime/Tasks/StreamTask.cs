@@ -851,6 +851,10 @@ public abstract class StreamTask
 
     private protected ISubtaskCheckpointCoordinator CheckpointCoordinator => _subtaskCheckpointCoordinator;
 
+    /// <summary>The threads of the asynchronous parts of checkpoints.</summary>
+    [VisibleForTesting]
+    internal WorkerThreadPool AsyncOperationsThreadPool => _asyncOperationsThreadPool;
+
     // ------------------------------------------------------------------------
     //  Checkpoint and Restore
     // ------------------------------------------------------------------------
