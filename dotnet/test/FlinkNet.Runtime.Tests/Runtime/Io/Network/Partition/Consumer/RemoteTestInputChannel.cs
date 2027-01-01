@@ -139,46 +139,58 @@ public sealed class RemoteTestInputChannel(
 
     public override void CheckpointStarted(CheckpointBarrier barrier)
     {
-        if (barrier.Id < _lastBarrierId)
+        lock (_receivedBuffers)
         {
-            throw new CheckpointException(
-                $"Sequence number for checkpoint {barrier.Id} is not known (it was likely been overwritten "
-                    + $"by a newer checkpoint {_lastBarrierId})",
-                CheckpointFailureReason.CheckpointSubsumed);
-        }
+            if (barrier.Id < _lastBarrierId)
+            {
+                throw new CheckpointException(
+                    $"Sequence number for checkpoint {barrier.Id} is not known (it was likely been "
+                        + $"overwritten by a newer checkpoint {_lastBarrierId})",
+                    CheckpointFailureReason.CheckpointSubsumed);
+            }
 
-        if (barrier.Id > _lastBarrierId)
-        {
-            ResetLastBarrier();
-        }
+            if (barrier.Id > _lastBarrierId)
+            {
+                ResetLastBarrier();
+            }
 
-        _channelStatePersister.StartPersisting(barrier.Id, GetInflightBuffers());
+            _channelStatePersister.StartPersisting(barrier.Id, GetInflightBuffers());
+        }
     }
 
     public override void CheckpointStopped(long checkpointId)
     {
-        _channelStatePersister.StopPersisting(checkpointId);
-        if (_lastBarrierId == checkpointId)
+        lock (_receivedBuffers)
         {
-            ResetLastBarrier();
+            _channelStatePersister.StopPersisting(checkpointId);
+            if (_lastBarrierId == checkpointId)
+            {
+                ResetLastBarrier();
+            }
         }
     }
 
     public override void ConvertToPriorityEvent(int sequenceNumber)
     {
-        Assert.True(_channelStatePersister.HasBarrierReceived);
-        int numPriorityElementsBeforeRemoval = _receivedBuffers.NumPriorityElements;
-        SequenceBuffer toPrioritize =
-            _receivedBuffers.GetAndRemove(buffer => buffer.SequenceNumber == sequenceNumber);
-        Assert.Equal(sequenceNumber, _lastBarrierSequenceNumber);
-        Assert.False(toPrioritize.Buffer.IsBuffer);
-        Assert.Equal(numPriorityElementsBeforeRemoval, _receivedBuffers.NumPriorityElements);
+        bool firstPriorityEvent;
+        lock (_receivedBuffers)
+        {
+            Assert.True(_channelStatePersister.HasBarrierReceived);
+            int numPriorityElementsBeforeRemoval = _receivedBuffers.NumPriorityElements;
+            SequenceBuffer toPrioritize =
+                _receivedBuffers.GetAndRemove(buffer => buffer.SequenceNumber == sequenceNumber);
+            Assert.Equal(sequenceNumber, _lastBarrierSequenceNumber);
+            Assert.False(toPrioritize.Buffer.IsBuffer);
+            Assert.Equal(numPriorityElementsBeforeRemoval, _receivedBuffers.NumPriorityElements);
 
-        // set the priority flag (checked on poll)
-        // don't convert the barrier itself (barrier controller might not have been switched yet)
-        AbstractEvent @event = EventSerializer.FromBuffer(toPrioritize.Buffer);
-        if (AddPriorityBuffer(
-            new SequenceBuffer(EventSerializer.ToBuffer(@event, hasPriority: true), sequenceNumber)))
+            // set the priority flag (checked on poll)
+            // don't convert the barrier itself (barrier controller might not have been switched yet)
+            AbstractEvent @event = EventSerializer.FromBuffer(toPrioritize.Buffer);
+            firstPriorityEvent = AddPriorityBuffer(
+                new SequenceBuffer(EventSerializer.ToBuffer(@event, hasPriority: true), sequenceNumber));
+        }
+
+        if (firstPriorityEvent)
         {
             // The gate may have seen the number of the barrier already, with its announcement.
             NotifyPriorityEvent(_expectedSequenceNumber);
@@ -229,8 +241,8 @@ public sealed class RemoteTestInputChannel(
             sequenceBuffer.SequenceNumber);
     }
 
-    /// <summary>Returns the buffers that the last barrier has overtaken, or all buffers if there is
-    /// none.</summary>
+    /// <summary>Returns the buffers that the last barrier has overtaken, or all buffers if there is none. The
+    /// caller has the lock.</summary>
     private List<IBuffer> GetInflightBuffers() =>
         [.. _receivedBuffers
             .Skip(_receivedBuffers.NumPriorityElements)

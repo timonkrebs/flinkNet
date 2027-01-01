@@ -186,9 +186,12 @@ public class CheckpointedInputGateTest
             // either priority event could be handled, then we expect a checkpoint to be triggered or closing
             // came first in which case we expect a CancelTaskException
             using var barrier = new Barrier(2);
+            int delay = repeat * 100;
             Task canceler = Task.Run(() =>
             {
                 barrier.SignalAndWait();
+                // otherwise, closing would nearly always come first
+                Thread.SpinWait(delay);
                 singleInputGate.Dispose();
             });
             barrier.SignalAndWait();
