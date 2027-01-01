@@ -69,15 +69,13 @@ public sealed class TestThread
     {
         const int NumberOfSamples = 20;
         int samples = 0;
-        while (samples < NumberOfSamples)
+        Assert(SpinWait.SpinUntil(IsBlocked, Limit) && IsAlive, "is not blocked");
+
+        bool IsBlocked()
         {
-            WaitUntilWaiting();
-            samples = 0;
-            while (samples < NumberOfSamples && IsWaiting)
-            {
-                Thread.Sleep(1);
-                samples++;
-            }
+            Thread.Sleep(1);
+            samples = IsWaiting ? samples + 1 : 0;
+            return samples == NumberOfSamples || !IsAlive;
         }
     }
 
