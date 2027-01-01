@@ -159,7 +159,7 @@ public sealed unsafe class MemorySegment
         CheckNotFreed();
         if (offset < 0 || length < 0 || offset > _size - length)
         {
-            throw new IndexOutOfRangeException($"offset: {offset}, length: {length}, size: {_size}");
+            throw NewIndexException(offset, length);
         }
         return _heapMemory is not null
             ? _heapMemory.AsSpan(offset, length)
@@ -173,26 +173,28 @@ public sealed unsafe class MemorySegment
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ref byte GetRef(int index, int length)
     {
-        if (_freed != 0)
-        {
-            throw new InvalidOperationException("MemorySegment has been freed.");
-        }
+        CheckNotFreed();
         if (index < 0 || index > _size - length)
         {
-            throw new IndexOutOfRangeException($"index: {index}, length: {length}, size: {_size}");
+            throw NewIndexException(index, length);
         }
         return ref _heapMemory is not null
             ? ref _heapMemory[index]
             : ref Unsafe.AsRef<byte>(_address + index);
     }
 
+    private IndexOutOfRangeException NewIndexException(int index, int length) =>
+        new($"index: {index}, length: {length}, size: {_size}");
+
     private void CheckNotFreed()
     {
         if (_freed != 0)
         {
-            throw new InvalidOperationException("MemorySegment has been freed.");
+            throw NewFreedException();
         }
     }
+
+    private static InvalidOperationException NewFreedException() => new("MemorySegment has been freed.");
 
     /// <summary>Reads the byte at the given position.</summary>
     public byte Get(int index) => GetRef(index, 1);
@@ -247,68 +249,68 @@ public sealed unsafe class MemorySegment
     public char GetChar(int index) => (char)GetShortNative(index);
 
     public char GetCharLittleEndian(int index) =>
-        (char)BinaryPrimitives.ReadUInt16LittleEndian(AsSpan(index, 2));
+        (char)GetShortLittleEndian(index);
 
     public char GetCharBigEndian(int index) =>
-        (char)BinaryPrimitives.ReadUInt16BigEndian(AsSpan(index, 2));
+        (char)GetShortBigEndian(index);
 
     public void PutChar(int index, char value) => PutShortNative(index, (short)value);
 
     public void PutCharLittleEndian(int index, char value) =>
-        BinaryPrimitives.WriteUInt16LittleEndian(AsSpan(index, 2), value);
+        PutShortLittleEndian(index, (short)value);
 
     public void PutCharBigEndian(int index, char value) =>
-        BinaryPrimitives.WriteUInt16BigEndian(AsSpan(index, 2), value);
+        PutShortBigEndian(index, (short)value);
 
     public short GetShort(int index) => GetShortNative(index);
 
     public short GetShortLittleEndian(int index) =>
-        BinaryPrimitives.ReadInt16LittleEndian(AsSpan(index, 2));
+        BitConverter.IsLittleEndian ? GetShort(index) : BinaryPrimitives.ReverseEndianness(GetShort(index));
 
     public short GetShortBigEndian(int index) =>
-        BinaryPrimitives.ReadInt16BigEndian(AsSpan(index, 2));
+        BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(GetShort(index)) : GetShort(index);
 
     public void PutShort(int index, short value) => PutShortNative(index, value);
 
     public void PutShortLittleEndian(int index, short value) =>
-        BinaryPrimitives.WriteInt16LittleEndian(AsSpan(index, 2), value);
+        PutShort(index, BitConverter.IsLittleEndian ? value : BinaryPrimitives.ReverseEndianness(value));
 
     public void PutShortBigEndian(int index, short value) =>
-        BinaryPrimitives.WriteInt16BigEndian(AsSpan(index, 2), value);
+        PutShort(index, BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(value) : value);
 
     public int GetInt(int index) => Unsafe.ReadUnaligned<int>(ref GetRef(index, 4));
 
     public int GetIntLittleEndian(int index) =>
-        BinaryPrimitives.ReadInt32LittleEndian(AsSpan(index, 4));
+        BitConverter.IsLittleEndian ? GetInt(index) : BinaryPrimitives.ReverseEndianness(GetInt(index));
 
     public int GetIntBigEndian(int index) =>
-        BinaryPrimitives.ReadInt32BigEndian(AsSpan(index, 4));
+        BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(GetInt(index)) : GetInt(index);
 
     public void PutInt(int index, int value) =>
         Unsafe.WriteUnaligned(ref GetRef(index, 4), value);
 
     public void PutIntLittleEndian(int index, int value) =>
-        BinaryPrimitives.WriteInt32LittleEndian(AsSpan(index, 4), value);
+        PutInt(index, BitConverter.IsLittleEndian ? value : BinaryPrimitives.ReverseEndianness(value));
 
     public void PutIntBigEndian(int index, int value) =>
-        BinaryPrimitives.WriteInt32BigEndian(AsSpan(index, 4), value);
+        PutInt(index, BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(value) : value);
 
     public long GetLong(int index) => Unsafe.ReadUnaligned<long>(ref GetRef(index, 8));
 
     public long GetLongLittleEndian(int index) =>
-        BinaryPrimitives.ReadInt64LittleEndian(AsSpan(index, 8));
+        BitConverter.IsLittleEndian ? GetLong(index) : BinaryPrimitives.ReverseEndianness(GetLong(index));
 
     public long GetLongBigEndian(int index) =>
-        BinaryPrimitives.ReadInt64BigEndian(AsSpan(index, 8));
+        BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(GetLong(index)) : GetLong(index);
 
     public void PutLong(int index, long value) =>
         Unsafe.WriteUnaligned(ref GetRef(index, 8), value);
 
     public void PutLongLittleEndian(int index, long value) =>
-        BinaryPrimitives.WriteInt64LittleEndian(AsSpan(index, 8), value);
+        PutLong(index, BitConverter.IsLittleEndian ? value : BinaryPrimitives.ReverseEndianness(value));
 
     public void PutLongBigEndian(int index, long value) =>
-        BinaryPrimitives.WriteInt64BigEndian(AsSpan(index, 8), value);
+        PutLong(index, BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(value) : value);
 
     public float GetFloat(int index) => BitConverter.Int32BitsToSingle(GetInt(index));
 
