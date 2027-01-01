@@ -447,6 +447,23 @@ public class CopyOnWriteStateMapTest
             throw new FlinkException("expected");
     }
 
+    /// <summary>Not in Java: namespaces are compared with <see cref="IEquatable{T}"/> if they implement
+    /// it.</summary>
+    [Fact]
+    public void TestNamespaceThatOnlyImplementsIEquatable()
+    {
+        var stateMap = new CopyOnWriteStateMap<int, EquatableNamespace, int>(IntSerializer.Instance);
+        stateMap.Put(1, new EquatableNamespace(1), 5);
+        stateMap.Put(1, new EquatableNamespace(2), 6);
+        stateMap.Put(1, new EquatableNamespace(1), 7);
+
+        Assert.Equal(2, stateMap.Count);
+        Assert.Equal(7, stateMap.Get(1, new EquatableNamespace(1)));
+        Assert.True(stateMap.Contains(1, new EquatableNamespace(2)));
+        stateMap.Remove(1, new EquatableNamespace(2));
+        Assert.Single(stateMap);
+    }
+
     /// <summary>Not in Java: a function that returns null removes the entry.</summary>
     [Fact]
     public void TestTransformToNull()
@@ -646,6 +663,15 @@ public class CopyOnWriteStateMapTest
             previousState.Add(value);
             return previousState;
         }
+    }
+
+    private sealed class EquatableNamespace(int id) : IEquatable<EquatableNamespace>
+    {
+        private readonly int _id = id;
+
+        public bool Equals(EquatableNamespace? other) => _id == other?._id;
+
+        public override int GetHashCode() => _id;
     }
 }
 

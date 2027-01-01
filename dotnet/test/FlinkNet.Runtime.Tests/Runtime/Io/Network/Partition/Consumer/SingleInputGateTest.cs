@@ -17,20 +17,21 @@
  */
 
 using FlinkNet.Metrics.Groups;
-using FlinkNet.Runtime.Checkpoint;
 using FlinkNet.Runtime.Checkpoint.Channel;
+using FlinkNet.Runtime.Checkpoint;
 using FlinkNet.Runtime.Event;
 using FlinkNet.Runtime.Execution;
-using FlinkNet.Runtime.Io;
-using FlinkNet.Runtime.Io.Network;
-using FlinkNet.Runtime.Io.Network.Api;
+using FlinkNet.Runtime.ExecutionGraphs;
 using FlinkNet.Runtime.Io.Network.Api.Serialization;
+using FlinkNet.Runtime.Io.Network.Api;
 using FlinkNet.Runtime.Io.Network.Buffers;
-using FlinkNet.Runtime.Io.Network.Partition;
 using FlinkNet.Runtime.Io.Network.Partition.Consumer;
-using FlinkNet.Runtime.JobGraphs;
+using FlinkNet.Runtime.Io.Network.Partition;
+using FlinkNet.Runtime.Io.Network;
+using FlinkNet.Runtime.Io;
 using FlinkNet.Runtime.State;
 using FlinkNet.Runtime.Throughput;
+using FlinkNet.Tests.Runtime.Deployment;
 using FlinkNet.Tests.Runtime.Io.Network.Buffers;
 using FlinkNet.Tests.Runtime.Io.Network.Util;
 using FlinkNet.Tests.TestUtils;
@@ -41,7 +42,6 @@ using static FlinkNet.Tests.Runtime.Io.Network.Partition.InputChannelTestUtils;
 
 namespace FlinkNet.Tests.Runtime.Io.Network.Partition.Consumer;
 
-using Configuration = FlinkNet.Configuration.Configuration;
 
 /// <summary>Tests for <see cref="SingleInputGate"/>.</summary>
 public class SingleInputGateTest : InputGateTestBase
@@ -419,7 +419,7 @@ public class SingleInputGateTest : InputGateTestBase
         const int MaxBackoff = 1001;
 
         using SingleInputGate gate = CreateGateWithFactory(
-            [(new ResultPartitionID(), new ResultSubpartitionIndexSet(0))],
+            [new ResultPartitionID()],
             initialBackoff: InitialBackoff,
             maxBackoff: MaxBackoff);
         gate.SetChannelStateWriter(IChannelStateWriter.NoOp);
@@ -459,7 +459,8 @@ public class SingleInputGateTest : InputGateTestBase
 
         var indexSet = new ResultSubpartitionIndexSet(0, 1);
         using SingleInputGate gate = CreateGateWithFactory(
-            [.. partitions.Select(partition => (partition.PartitionId, indexSet))],
+            [.. partitions.Select(partition => partition.PartitionId)],
+            subpartitions: indexSet,
             partitionManager: partitionManager);
         gate.SetChannelStateWriter(IChannelStateWriter.NoOp);
 
@@ -743,8 +744,7 @@ public class SingleInputGateTest : InputGateTestBase
         using SingleInputGate gate = CreateGateWithFactory(
             [
                 .. Enumerable.Range(0, NumPartitions * subpartitionRangeSize)
-                    .Select(i => i % subpartitionRangeSize)
-                    .Select(index => (new ResultPartitionID(), new ResultSubpartitionIndexSet(index))),
+                    .Select(_ => new ResultPartitionID()),
             ],
             type,
             maxRequiredBuffersPerGate);
@@ -1107,30 +1107,34 @@ public class SingleInputGateTest : InputGateTestBase
     }
 
     private static SingleInputGate CreateGateWithFactory(
-        IReadOnlyList<(ResultPartitionID PartitionId, ResultSubpartitionIndexSet Subpartitions)>
-            consumedPartitions,
+        ResultPartitionID[] consumedPartitions,
         ResultPartitionType type = ResultPartitionType.Pipelined,
         int? maxRequiredBuffersPerGate = null,
         int initialBackoff = 0,
         int maxBackoff = 0,
-        ResultPartitionManager? partitionManager = null) =>
-        new SingleInputGateFactory(
-            partitionManager ?? new ResultPartitionManager(),
-            new TaskEventDispatcher(),
-            new NetworkBufferPool(1024, 64),
-            initialBackoff,
-            maxBackoff,
-            maxRequiredBuffersPerGate,
-            configuredNetworkBuffersPerChannel: 2,
-            floatingNetworkBuffersPerGate: 8,
-            BufferDebloatConfiguration.FromConfiguration(new Configuration())).Create(
-                "TestTask",
-                new UnregisteredMetricsGroup(),
-                gateIndex: 0,
-                new IntermediateDataSetID(),
-                type,
-                consumedPartitions,
-                CreateUnregisteredMetrics());
+        IndexRange? subpartitions = null,
+        ResultPartitionManager? partitionManager = null)
+    {
+        var builder = new NettyShuffleEnvironmentBuilder
+        {
+            BufferSize = 64,
+            PartitionRequestInitialBackoff = initialBackoff,
+            PartitionRequestMaxBackoff = maxBackoff,
+            MaxRequiredBuffersPerGate = maxRequiredBuffersPerGate,
+            ResultPartitionManager = partitionManager ?? new ResultPartitionManager(),
+        };
+        NettyShuffleEnvironment environment = builder.Build();
+        return Assert.Single(environment.CreateInputGates(
+            environment.CreateShuffleIOOwnerContext(
+                "TestTask", ExecutionAttemptID.RandomId(), new UnregisteredMetricsGroup()),
+            [
+                DeploymentTestUtils.CreateGateDescriptor(
+                    builder.TaskManagerLocation,
+                    subpartitions ?? new IndexRange(0, 0),
+                    consumedPartitions,
+                    type),
+            ]));
+    }
 
     private static void Consume(SingleInputGate gate)
     {

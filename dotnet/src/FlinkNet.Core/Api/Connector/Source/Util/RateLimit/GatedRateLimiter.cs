@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Util.Concurrent;
 
 namespace FlinkNet.Api.Connector.Source.Util.RateLimit;
 
@@ -76,7 +77,10 @@ public sealed class GatedRateLimiter : IRateLimiter<ISourceSplit>
         {
             _capacityLeft -= _waitingEvents;
             _waitingRequest = null;
-            request.SetResult();
+            using (Interruption.Delay())
+            {
+                request.SetResult();
+            }
         }
     }
 }

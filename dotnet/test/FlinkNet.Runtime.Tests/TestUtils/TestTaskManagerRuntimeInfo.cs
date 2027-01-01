@@ -30,8 +30,11 @@ public sealed class TestTaskManagerRuntimeInfo(Configuration? configuration = nu
 
     public IReadOnlyList<string> TmpDirectories { get; init; } = [System.IO.Path.GetTempPath()];
 
+    /// <summary>Is called when a task asks whether to end the process.</summary>
+    public Func<bool>? OnShouldExitProcessOnOutOfMemoryError { get; init; }
+
     /// <summary>never end the process in tests</summary>
-    public bool ShouldExitProcessOnOutOfMemoryError => false;
+    public bool ShouldExitProcessOnOutOfMemoryError => OnShouldExitProcessOnOutOfMemoryError?.Invoke() ?? false;
 
     public string TaskManagerExternalAddress { get; init; } = "127.0.0.1";
 

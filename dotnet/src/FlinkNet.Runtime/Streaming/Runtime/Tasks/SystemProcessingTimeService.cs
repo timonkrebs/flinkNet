@@ -196,7 +196,7 @@ public class SystemProcessingTimeService : ITimerService
 
         if (receivedInterrupt)
         {
-            Thread.CurrentThread.Interrupt();
+            Interruption.Restore();
         }
 
         return shutdownComplete;

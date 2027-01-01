@@ -65,7 +65,7 @@ using Configuration = FlinkNet.Configuration.Configuration;
 /// <typeparam name="TOut">The output type of the operator.</typeparam>
 [PublicEvolving]
 public abstract class AbstractStreamOperator<TOut>
-    : IYieldingOperator<TOut>, ICheckpointedStreamOperator, IKeyContextHandler
+    : IYieldingOperator<TOut>, ICheckpointedStreamOperator, IKeyContextHandler, IInternalCheckpointListener
 {
     /// <summary>The logger used by the operator class and its subclasses.</summary>
     protected static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(AbstractStreamOperator<>));
@@ -406,6 +406,12 @@ public abstract class AbstractStreamOperator<TOut>
 
     public virtual void NotifyCheckpointAborted(long checkpointId) =>
         StateHandler.NotifyCheckpointAborted(checkpointId);
+
+    /// <summary>Tells the backend of the keyed state that a checkpoint is no longer needed. In Java, this is
+    /// done by the <c>StreamOperatorWrapper</c>, which can't know the type of the keys in .NET.</summary>
+    void IInternalCheckpointListener.NotifyCheckpointSubsumed(long checkpointId) =>
+        (StateHandler?.KeyedStateBackend as IInternalCheckpointListener)
+            ?.NotifyCheckpointSubsumed(checkpointId);
 
     // ------------------------------------------------------------------------
     //  Properties and Services

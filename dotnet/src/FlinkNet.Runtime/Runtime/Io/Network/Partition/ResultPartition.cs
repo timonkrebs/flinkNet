@@ -112,6 +112,9 @@ public abstract class ResultPartition : IResultPartitionWriter
     public IBufferPool BufferPool =>
         _bufferPool ?? throw new InvalidOperationException("The result partition has not been set up yet.");
 
+    /// <summary>The pool of the partition, or null if the partition isn't set up yet.</summary>
+    internal IBufferPool? BufferPoolOrNull => _bufferPool;
+
     public bool IsNumberOfPartitionConsumerUndefined { get; set; }
 
     public ResultPartitionBytesCounter ResultPartitionBytes { get; }

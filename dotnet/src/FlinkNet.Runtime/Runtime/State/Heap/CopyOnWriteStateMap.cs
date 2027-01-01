@@ -20,6 +20,7 @@ using System.Diagnostics.CodeAnalysis;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Runtime.State.Internal;
 using FlinkNet.Util;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Runtime.State.Heap;
@@ -65,25 +66,19 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
 {
     private static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(CopyOnWriteStateMap<,,>));
 
-    /// <summary>Min capacity. Must be a power of two greater than 1 (and less than 1 &lt;&lt; 30).</summary>
-    private const int MinimumCapacity = 4;
-
-    /// <summary>Max capacity. Must be a power of two &gt;= <see cref="MinimumCapacity"/>.</summary>
+    /// <summary>Max capacity. Must be a power of two.</summary>
     private const int MaximumCapacity = 1 << 30;
 
-    /// <summary>Default capacity. Must be a power of two, greater than <see cref="MinimumCapacity"/> and less
-    /// than <see cref="MaximumCapacity"/>.</summary>
+    /// <summary>Default capacity. Must be a power of two, less than <see cref="MaximumCapacity"/>.</summary>
     public const int DefaultCapacity = 128;
 
     /// <summary>Minimum number of entries that one step of incremental rehashing migrates from the old to the
     /// new sub-map.</summary>
     private const int MinTransferredPerIncrementalRehash = 4;
 
-    /// <summary>The <see cref="_incrementalRehashTable"/> while there is no rehash. It is never written
-    /// to.</summary>
-    private static readonly StateMapEntry?[] EmptyTable = new StateMapEntry[MinimumCapacity >>> 1];
-
     private readonly ContentEqualityComparer<TKey> _keyComparer = ContentEqualityComparer<TKey>.Default;
+
+    private readonly EqualityComparer<TNamespace> _namespaceComparer = EqualityComparer<TNamespace>.Default;
 
     /// <summary>Maintains an ordered set of version ids that are still in use by unreleased
     /// snapshots.</summary>
@@ -99,8 +94,11 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
     /// We maintain a secondary entry array while performing an incremental rehash. The purpose is to slowly
     /// migrate entries from the primary table to this resized table array. When all entries are migrated,
     /// this becomes the new primary table.
+    ///
+    /// <para>PORT NOTE: null if there is no rehash, instead of an empty array that all maps share. Reading a
+    /// static field of a generic class takes several nanoseconds in .NET.</para>
     /// </summary>
-    private StateMapEntry?[] _incrementalRehashTable = EmptyTable;
+    private StateMapEntry?[]? _incrementalRehashTable;
 
     /// <summary>The current number of mappings in both tables.</summary>
     private int _count;
@@ -316,7 +314,15 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
     private bool IsEntryOf(StateMapEntry entry, int hash, TKey key, TNamespace ns) =>
         entry.Hash == hash
             && _keyComparer.Equals(key, entry.Key)
-            && EqualityComparer<TNamespace>.Default.Equals(ns, entry.Namespace);
+            && IsSameNamespace(ns, entry.Namespace);
+
+    /// <remarks>PORT NOTE: for structs, .NET doesn't have to call the comparer if it is read here. For
+    /// classes, this would be as slow as reading any static field of a generic class. Most namespaces are the
+    /// same object anyway, such as <see cref="VoidNamespace"/>.</remarks>
+    private bool IsSameNamespace(TNamespace ns, TNamespace other) =>
+        typeof(TNamespace).IsValueType
+            ? EqualityComparer<TNamespace>.Default.Equals(ns, other)
+            : ReferenceEquals(ns, other) || _namespaceComparer.Equals(ns, other);
 
     /// <summary>Returns the state of an entry, or a copy if a snapshot still needs it.</summary>
     private TState GetModifiableState(StateMapEntry entry) =>
@@ -364,7 +370,7 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
     {
         // we guard against concurrent modifications of the highest required version between snapshot and
         // release. Only stale reads of from the result of ReleaseSnapshot calls are ok.
-        lock (_snapshotVersions)
+        using (Synchronized.On(_snapshotVersions))
         {
             if (!_snapshotVersions.Remove(snapshotVersion))
             {
@@ -381,7 +387,7 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
         // we guard against concurrent modifications of the highest required version between snapshot and
         // release. Only stale reads of from the result of ReleaseSnapshot calls are ok. This is why we must
         // call this method from the same thread that does all the modifications to the map.
-        lock (_snapshotVersions)
+        using (Synchronized.On(_snapshotVersions))
         {
             // increase the map version for copy-on-write and register the snapshot
             if (_stateMapVersion == int.MaxValue)
@@ -404,10 +410,11 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
         {
             // for the new table, we are sure that two regions contain all the entries:
             // [0, rehashIndex[ AND [table.Length / 2, table.Length / 2 + rehashIndex[
-            Array.Copy(_incrementalRehashTable, 0, copy, numPrimary, _rehashIndex);
+            StateMapEntry?[] newTable = _incrementalRehashTable!;
+            Array.Copy(newTable, 0, copy, numPrimary, _rehashIndex);
             Array.Copy(
-                _incrementalRehashTable,
-                _incrementalRehashTable.Length >>> 1,
+                newTable,
+                newTable.Length >>> 1,
                 copy,
                 numPrimary + _rehashIndex,
                 _rehashIndex);
@@ -440,7 +447,7 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
     private void AddNewStateMapEntry(int hash, TKey key, TNamespace ns, TState state)
     {
         // small optimization that aims to avoid holding references on duplicate namespace objects
-        if (_lastNamespace is not null && EqualityComparer<TNamespace>.Default.Equals(ns, _lastNamespace))
+        if (_lastNamespace is not null && IsSameNamespace(ns, _lastNamespace))
         {
             ns = _lastNamespace;
         }
@@ -461,7 +468,7 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
     /// responsible.</param>
     /// <returns>the sub-table that is responsible for the entry with the given hash code.</returns>
     private StateMapEntry?[] SelectActiveTable(int hashCode) =>
-        (hashCode & (_primaryTable.Length - 1)) >= _rehashIndex ? _primaryTable : _incrementalRehashTable;
+        (hashCode & (_primaryTable.Length - 1)) >= _rehashIndex ? _primaryTable : _incrementalRehashTable!;
 
     /// <summary>Doubles the capacity of the hash table. Existing entries are placed in the correct bucket on
     /// the enlarged table. If the current capacity is <see cref="MaximumCapacity"/>, this method is a
@@ -484,8 +491,7 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
     }
 
     /// <summary>Whether an incremental rehash is in progress.</summary>
-    // if we rehash, the secondary table is not empty
-    internal bool IsRehashing => _incrementalRehashTable != EmptyTable;
+    internal bool IsRehashing => _incrementalRehashTable is not null;
 
     /// <summary>Computes the hash for the composite of key and namespace and performs some steps of
     /// incremental rehash if incremental rehashing is in progress.</summary>
@@ -509,7 +515,7 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
     private void IncrementalRehash()
     {
         StateMapEntry?[] oldTable = _primaryTable;
-        StateMapEntry?[] newTable = _incrementalRehashTable;
+        StateMapEntry?[] newTable = _incrementalRehashTable!;
         int newMask = newTable.Length - 1;
         int requiredVersion = _highestRequiredSnapshotVersion;
         int rehashIndex = _rehashIndex;
@@ -539,7 +545,7 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
             {
                 // here, the rehash is complete and we release resources and reset fields
                 _primaryTable = newTable;
-                _incrementalRehashTable = EmptyTable;
+                _incrementalRehashTable = null;
                 _rehashIndex = 0;
                 return;
             }
@@ -723,7 +729,7 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
             if (next is null && _nextPosition == _activeTable.Length && _activeTable == map._primaryTable)
             {
                 // the primary table is done, switch to rehash (empty if no rehash)
-                _activeTable = map._incrementalRehashTable;
+                _activeTable = map._incrementalRehashTable ?? [];
                 _nextPosition = 0;
                 next = NextActivePosition();
             }

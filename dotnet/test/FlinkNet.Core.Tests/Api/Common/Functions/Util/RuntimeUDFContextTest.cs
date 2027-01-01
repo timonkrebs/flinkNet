@@ -50,6 +50,7 @@ public class RuntimeUDFContextTest
         Assert.Equal("cached", context.GetDistributedCache().GetFile("file").Name);
         Assert.Same(context.GetMetricGroup(), context.GetMetricGroup());
         Assert.Empty(context.GetExternalResourceInfos("gpu"));
+        Assert.False(context.CancellationToken.CanBeCanceled);
     }
 
     [Fact]

@@ -18,6 +18,7 @@
 
 using FlinkNet.Annotations;
 using FlinkNet.Core.Io;
+using FlinkNet.Util.Concurrent;
 
 namespace FlinkNet.Api.Connector.Source.Lib.Util;
 
@@ -155,18 +156,23 @@ public abstract class IteratorSourceReaderBase<TElement, TOut, TIterator, TSplit
         {
             _remainingSplits.Enqueue(split);
         }
-
-        // set availability so that PollNext is actually called
-        Availability.TrySetResult();
+        SetAvailable();
     }
 
     /// <inheritdoc/>
     public virtual void NotifyNoMoreSplits()
     {
         _noMoreSplits = true;
+        SetAvailable();
+    }
 
-        // set availability so that PollNext is actually called
-        Availability.TrySetResult();
+    /// <summary>Set availability so that <see cref="PollNext"/> is actually called.</summary>
+    private void SetAvailable()
+    {
+        using (Interruption.Delay())
+        {
+            Availability.TrySetResult();
+        }
     }
 
     /// <inheritdoc/>

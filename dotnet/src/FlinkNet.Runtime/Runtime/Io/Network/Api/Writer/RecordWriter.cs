@@ -24,6 +24,7 @@ using FlinkNet.Runtime.Checkpoint;
 using FlinkNet.Runtime.Event;
 using FlinkNet.Runtime.Io.Network.Partition;
 using FlinkNet.Runtime.Metrics.Groups;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Runtime.Io.Network.Api.Writer;
@@ -258,7 +259,7 @@ public abstract class RecordWriter<T> : IAvailabilityProvider, IDisposable
             {
                 // ignore on close
                 // restore interrupt flag to fast exit further blocking calls
-                Thread.CurrentThread.Interrupt();
+                Interruption.Restore();
             }
         }
 

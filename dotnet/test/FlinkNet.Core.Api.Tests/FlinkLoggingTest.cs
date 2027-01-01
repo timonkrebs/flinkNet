@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -100,6 +101,32 @@ public sealed class FlinkLoggingTest : IDisposable
         Assert.Empty(factory.Events);
     }
 
+    /// <summary>A thread gets its interruption after the message. Clean-up code would otherwise end too
+    /// early.</summary>
+    [Fact]
+    public void AMessageIsNotInterrupted()
+    {
+        using var factory = new RecordingLoggerFactory
+        {
+            OnCall = () =>
+            {
+                Interruption.Interrupt(Thread.CurrentThread);
+                Thread.Sleep(1);
+            },
+        };
+        FlinkLogging.LoggerFactory = factory;
+        ILogger logger = FlinkLogging.CreateLogger(typeof(FlinkLoggingTest));
+
+        logger.LogError("message");
+        Assert.True(Interruption.Clear());
+        Assert.True(logger.IsEnabled(LogLevel.Error));
+        Assert.True(Interruption.Clear());
+        Assert.NotNull(logger.BeginScope("scope"));
+        Assert.True(Interruption.Clear());
+
+        Assert.Single(factory.Events);
+    }
+
     [Fact]
     public void NullIsRejected()
     {
@@ -126,6 +153,9 @@ public sealed class FlinkLoggingTest : IDisposable
 
         public int NumberOfLoggers { get; private set; }
 
+        /// <summary>What a logger does whenever it is called.</summary>
+        public Action? OnCall { get; init; }
+
         public ILogger CreateLogger(string categoryName)
         {
             ObjectDisposedException.ThrowIf(_isDisposed, this);
@@ -140,13 +170,24 @@ public sealed class FlinkLoggingTest : IDisposable
         private sealed class Logger(RecordingLoggerFactory factory, string category) : ILogger
         {
             public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull => new Scope(state);
+                where TState : notnull
+            {
+                factory.OnCall?.Invoke();
+                return new Scope(state);
+            }
 
-            public bool IsEnabled(LogLevel logLevel) => logLevel >= factory.MinimumLevel;
+            public bool IsEnabled(LogLevel logLevel)
+            {
+                factory.OnCall?.Invoke();
+                return logLevel >= factory.MinimumLevel;
+            }
 
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-                Func<TState, Exception?, string> formatter) =>
+                Func<TState, Exception?, string> formatter)
+            {
+                factory.OnCall?.Invoke();
                 factory.Events.Add((category, logLevel, formatter(state, exception), exception));
+            }
         }
 
         private LogLevel MinimumLevel { get; } = minimumLevel;

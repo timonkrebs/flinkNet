@@ -160,6 +160,9 @@ public class SingleInputGate : IndexedInputGate
     public IBufferPool BufferPool =>
         _bufferPool ?? throw new InvalidOperationException("The input gate has not been set up yet.");
 
+    /// <summary>The pool of the gate, or null if the gate isn't set up yet.</summary>
+    internal IBufferPool? BufferPoolOrNull => _bufferPool;
+
     internal IMemorySegmentProvider MemorySegmentProvider { get; }
 
     /// <summary>Completes when the gate is closed.</summary>

@@ -23,6 +23,7 @@ using FlinkNet.Runtime.State;
 using FlinkNet.Runtime.State.Heap;
 using FlinkNet.Streaming.Api.Watermarks;
 using FlinkNet.Streaming.Runtime.Io;
+using FlinkNet.Streaming.Runtime.Io.Checkpointing;
 
 namespace FlinkNet.Streaming.Runtime.WatermarkStatuses;
 
@@ -72,6 +73,16 @@ public class StatusWatermarkValve
     [VisibleForTesting]
     public StatusWatermarkValve(int numInputChannels)
         : this([.. Enumerable.Repeat(new ResultSubpartitionIndexSet(0), numInputChannels)])
+    {
+    }
+
+    /// <summary>Returns a new <c>StatusWatermarkValve</c> for the channels of a gate.</summary>
+    public StatusWatermarkValve(CheckpointedInputGate inputGate)
+        : this(
+        [
+            .. Enumerable.Range(0, inputGate.NumberOfInputChannels)
+                .Select(channel => inputGate.GetChannel(channel).ConsumedSubpartitionIndexSet),
+        ])
     {
     }
 

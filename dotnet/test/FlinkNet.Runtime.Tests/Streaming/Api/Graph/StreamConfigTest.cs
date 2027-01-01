@@ -17,15 +17,17 @@
  */
 
 using FlinkNet.Api.Common.Functions;
-using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Api.Common.TypeUtils.Base;
+using FlinkNet.Api.Tuples;
 using FlinkNet.Core.Memory;
+using FlinkNet.Runtime.Io.Network.Partition;
 using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Runtime.State;
 using FlinkNet.Runtime.State.Hashmap;
 using FlinkNet.Runtime.State.Storage;
 using FlinkNet.Streaming.Api.Graph;
 using FlinkNet.Streaming.Api.Operators;
+using FlinkNet.Streaming.Runtime.Partitioner;
 using FlinkNet.Streaming.Runtime.Tasks;
 using FlinkNet.Tests.Streaming.Util;
 using FlinkNet.Tests.TestUtils;
@@ -43,25 +45,95 @@ public class StreamConfigTest
 {
     private readonly StreamConfig _streamConfig = new(new Configuration());
 
-    /// <summary>The configurations of the other operators in the chain follow with the tasks.</summary>
     [Fact]
     public void TestClearInitialConfigs()
     {
+        const int chainedTaskId = 3456;
         _streamConfig.SetStreamOperator(new StreamFilter<int>(new Limit(3)));
+        _streamConfig.SetTransitiveChainedTaskConfigs(
+            new Dictionary<int, StreamConfig> { [chainedTaskId] = new(new Configuration()) });
 
         Assert.NotNull(_streamConfig.GetStreamOperatorFactory<IStreamOperatorFactory>());
         Assert.NotNull(_streamConfig.GetStreamOperatorFactoryClass());
+        Assert.Equal(chainedTaskId, Assert.Single(_streamConfig.GetTransitiveChainedTaskConfigs()).Key);
 
-        // StreamOperatorFactory should be cleared after clearInitialConfigs, but the factory class shouldn't
-        // be cleared.
+        // StreamOperatorFactory and ChainedTaskConfigs should be cleared after clearInitialConfigs, but the
+        // factory class shouldn't be cleared.
         _streamConfig.ClearInitialConfigs();
         Assert.DoesNotContain("serializedUDF", _streamConfig.Configuration.KeySet());
-        var exception = Assert.Throws<StreamTaskException>(
-            _streamConfig.GetStreamOperatorFactory<IStreamOperatorFactory>);
-        Assert.IsType<InvalidOperationException>(exception.InnerException);
-        Assert.Equal("serializedUDF has been removed.", exception.InnerException.Message);
+        Assert.DoesNotContain("chainedTaskConfig_", _streamConfig.Configuration.KeySet());
+        AssertRemoved("serializedUDF", _streamConfig.GetStreamOperatorFactory<IStreamOperatorFactory>);
+        AssertRemoved("chainedTaskConfig_", _streamConfig.GetTransitiveChainedTaskConfigs);
         Assert.Equal(
             typeof(SimpleUdfStreamOperatorFactory<int>), _streamConfig.GetStreamOperatorFactoryClass());
+
+        static void AssertRemoved(string key, Func<object?> read)
+        {
+            var exception = Assert.Throws<StreamTaskException>(read);
+            Assert.IsType<InvalidOperationException>(exception.InnerException);
+            Assert.Equal($"{key} has been removed.", exception.InnerException.Message);
+        }
+    }
+
+    /// <summary>A task can remove the functions of its operators without affecting those who have got the
+    /// same configurations.</summary>
+    [Fact]
+    public void TestChainedConfigsAreIndependent()
+    {
+        var chained = new StreamConfig(new Configuration()) { VertexID = 2, OperatorName = "Filter" };
+        chained.SetStreamOperator(new StreamFilter<int>(new Limit(3)));
+        _streamConfig.VertexID = 1;
+        _streamConfig.SetTransitiveChainedTaskConfigs(new Dictionary<int, StreamConfig> { [2] = chained });
+
+        // too late to have an effect
+        chained.OperatorName = "Other";
+        chained.ClearInitialConfigs();
+
+        Dictionary<int, StreamConfig> first = _streamConfig.GetTransitiveChainedTaskConfigsWithSelf();
+        Dictionary<int, StreamConfig> second = _streamConfig.GetTransitiveChainedTaskConfigs();
+        Assert.Equal(new[] { 1, 2 }, first.Keys.Order());
+        Assert.Same(_streamConfig, first[1]);
+        first[2].ClearInitialConfigs();
+
+        Assert.Equal([2], second.Keys);
+        Assert.Equal("Filter", second[2].OperatorName);
+        Assert.NotNull(second[2].GetStreamOperatorFactory<IStreamOperatorFactory>());
+        Assert.NotNull(
+            _streamConfig.GetTransitiveChainedTaskConfigs()[2]
+                .GetStreamOperatorFactory<IStreamOperatorFactory>());
+    }
+
+    [Fact]
+    public void TestEdgesAndOutputs()
+    {
+        var source = new StreamNode(1, "source");
+        var target = new StreamNode(2, "target");
+        var late = new OutputTag<Tuple2<string, int>>("late");
+        var keySelector = new TestKeySelector<string, int>(value => value.Length);
+        var chained = new StreamEdge(source, target, 0, new ForwardPartitioner(), late);
+        var incoming = new StreamEdge(
+            source, target, 1, new KeyGroupStreamPartitioner<string, int>(keySelector, 128), null);
+        var output = new NonChainedOutput(
+            true, 1, 4, 128, 100, false, new IntermediateDataSetID(), late, new RebalancePartitioner(),
+            ResultPartitionType.PipelinedBounded);
+
+        _streamConfig.SetChainedOutputs([chained]);
+        _streamConfig.SetInPhysicalEdges([incoming]);
+        _streamConfig.SetOperatorNonChainedOutputs([output]);
+        _streamConfig.SetVertexNonChainedOutputs([output]);
+
+        Assert.Equal([chained], _streamConfig.GetChainedOutputs());
+        Assert.Equal([incoming], _streamConfig.GetInPhysicalEdges());
+        Assert.Equal([output], _streamConfig.GetOperatorNonChainedOutputs());
+        Assert.Equal([output], _streamConfig.GetVertexNonChainedOutputs());
+
+        // everyone gets another partitioner, since it can have state such as the next channel
+        StreamPartitioner partitioner = Assert.Single(_streamConfig.GetVertexNonChainedOutputs()).Partitioner;
+        Assert.IsType<RebalancePartitioner>(partitioner);
+        Assert.NotSame(
+            partitioner, Assert.Single(_streamConfig.GetVertexNonChainedOutputs()).Partitioner);
+        OutputTag? outputTag = Assert.Single(_streamConfig.GetOperatorNonChainedOutputs()).OutputTag;
+        Assert.Equal(late.TypeInfo, Assert.IsType<OutputTag<Tuple2<string, int>>>(outputTag).TypeInfo);
     }
 
     /// <summary>Every parallel instance of an operator gets its own function.</summary>
@@ -123,9 +195,15 @@ public class StreamConfigTest
         Assert.Null(_streamConfig.GetAttribute());
         Assert.Empty(_streamConfig.GetInputs());
         Assert.Empty(_streamConfig.GetAdditionalMetricVariables());
+        Assert.Empty(_streamConfig.GetChainedOutputs());
+        Assert.Empty(_streamConfig.GetInPhysicalEdges());
+        Assert.Empty(_streamConfig.GetOperatorNonChainedOutputs());
+        Assert.Empty(_streamConfig.GetVertexNonChainedOutputs());
+        Assert.Empty(_streamConfig.GetTransitiveChainedTaskConfigs());
         Assert.Equal(
             "\n=======================Stream Config======================="
-                + "\nNumber of non-chained inputs: 0\nNumber of non-chained outputs: 0\nOperator: Missing",
+                + "\nNumber of non-chained inputs: 0\nNumber of non-chained outputs: 0\nPartitioning:"
+                + "\nChained subtasks: []\nOperator: Missing",
             _streamConfig.ToString());
     }
 
@@ -156,9 +234,41 @@ public class StreamConfigTest
         Assert.Equal("Filter", streamConfig.OperatorName);
         Assert.Equal(operatorID, streamConfig.OperatorID);
         Assert.EndsWith(
-            "\nNumber of non-chained inputs: 1\nNumber of non-chained outputs: 3"
-                + "\nOperator: SimpleUdfStreamOperatorFactory",
+            "\nNumber of non-chained inputs: 1\nNumber of non-chained outputs: 3\nPartitioning:"
+                + "\nChained subtasks: []\nOperator: SimpleUdfStreamOperatorFactory",
             streamConfig.ToString());
+    }
+
+    [Fact]
+    public void TestTextOfChain()
+    {
+        var chained = new StreamConfig(new Configuration());
+        var dataSetID = new IntermediateDataSetID();
+        chained.SetOperatorNonChainedOutputs(
+            [
+                new NonChainedOutput(
+                    true, 2, 4, 128, 100, false, dataSetID, null, new ShufflePartitioner(),
+                    ResultPartitionType.PipelinedBounded),
+            ]);
+        _streamConfig.SetChainStart();
+        var edge = new StreamEdge(
+            new StreamNode(1, "a"), new StreamNode(2, "b"), 0, new ForwardPartitioner(), null);
+        _streamConfig.SetChainedOutputs([edge]);
+        _streamConfig.SetTransitiveChainedTaskConfigs(new Dictionary<int, StreamConfig> { [2] = chained });
+
+        Assert.Equal(
+            "\n=======================Stream Config======================="
+                + "\nNumber of non-chained inputs: 0\nNumber of non-chained outputs: 0\nPartitioning:"
+                + "\nChained subtasks: [(a-1 -> b-2, typeNumber=0, outputPartitioner=FORWARD, "
+                + "exchangeMode=Undefined, bufferTimeout=0, outputTag=, uniqueId=0)]\nOperator: Missing"
+                + "\n\n\n---------------------\nChained task configs\n---------------------\n"
+                + "\n=======================Stream Config======================="
+                + "\nNumber of non-chained inputs: 0\nNumber of non-chained outputs: 0\nPartitioning:"
+                + $"\n\t{dataSetID}: SHUFFLE\nChained subtasks: []\nOperator: Missing",
+            _streamConfig.ToString());
+
+        _streamConfig.ClearInitialConfigs();
+        Assert.EndsWith("\nOperator: Missing", _streamConfig.ToString());
     }
 
     [Fact]

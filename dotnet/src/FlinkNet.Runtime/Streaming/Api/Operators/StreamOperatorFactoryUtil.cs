@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Api.Common.Operators;
+using FlinkNet.Runtime.Operators.Coordination;
 using FlinkNet.Streaming.Api.Graph;
 using FlinkNet.Streaming.Runtime.StreamRecords;
 using FlinkNet.Streaming.Runtime.Tasks;
@@ -33,6 +34,8 @@ public static class StreamOperatorFactoryUtil
     /// <param name="containingTask">the containing task.</param>
     /// <param name="configuration">the configuration of the operator.</param>
     /// <param name="output">the output of the operator.</param>
+    /// <param name="operatorEventDispatcher">the operator event dispatcher for communication between operator
+    /// and coordinators.</param>
     /// <returns>a newly created and configured operator, and the service for processing time that it can
     /// access, if the factory has got one.</returns>
     public static (IStreamOperator<TOut> Operator, IProcessingTimeService? ProcessingTimeService)
@@ -40,7 +43,8 @@ public static class StreamOperatorFactoryUtil
             IStreamOperatorFactory<TOut> operatorFactory,
             StreamTask containingTask,
             StreamConfig configuration,
-            IOutput<StreamRecord<TOut>> output)
+            IOutput<StreamRecord<TOut>> output,
+            IOperatorEventDispatcher operatorEventDispatcher)
     {
         IMailboxExecutor mailboxExecutor =
             containingTask.MailboxExecutorFactory.CreateExecutor(configuration.ChainIndex);
@@ -61,6 +65,7 @@ public static class StreamOperatorFactoryUtil
                 configuration,
                 output,
                 processingTimeService is null ? processingTimeServiceFactory : () => processingTimeService,
+                operatorEventDispatcher,
                 mailboxExecutor));
         (@operator as IYieldingOperator<TOut>)?.SetMailboxExecutor(mailboxExecutor);
         return (@operator, processingTimeService);

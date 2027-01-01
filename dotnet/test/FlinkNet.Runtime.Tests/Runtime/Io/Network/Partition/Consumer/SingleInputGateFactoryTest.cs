@@ -18,9 +18,19 @@
 
 using FlinkNet.Configuration;
 using FlinkNet.Metrics;
+using FlinkNet.Metrics.Groups;
 using FlinkNet.Runtime.Checkpoint.Channel;
+using FlinkNet.Runtime.ClusterFramework.Types;
+using FlinkNet.Runtime.Deployment;
+using FlinkNet.Runtime.ExecutionGraphs;
+using FlinkNet.Runtime.Io.Network;
+using FlinkNet.Runtime.Io.Network.Buffers;
+using FlinkNet.Runtime.Io.Network.Metrics;
 using FlinkNet.Runtime.Io.Network.Partition;
 using FlinkNet.Runtime.Io.Network.Partition.Consumer;
+using FlinkNet.Runtime.JobGraphs;
+using FlinkNet.Runtime.Shuffle;
+using FlinkNet.Runtime.TaskManager;
 using FlinkNet.Tests.TestUtils;
 using Xunit;
 
@@ -60,7 +70,7 @@ public class SingleInputGateFactoryTest
     [Fact]
     public void TestMetrics()
     {
-        using var exchange = new LocalExchange { InputMetricGroup = new RecordingMetricGroup(_metrics) };
+        using var exchange = new LocalExchange { TaskMetricGroup = new RecordingMetricGroup(_metrics) };
         ResultPartition partition = exchange.CreatePartition(1);
         SingleInputGate gate = exchange.CreateGate(new ResultSubpartitionIndexSet(0), partition.PartitionId);
         partition.EmitRecord(new byte[300], 0);
@@ -75,7 +85,7 @@ public class SingleInputGateFactoryTest
         Assert.Equal(4, GetCount("numBuffersInLocal"));
         Assert.Equal(0, GetCount("numBytesInRemote"));
         Assert.Equal(0, GetCount("numBuffersInRemote"));
-        Assert.Equal(8, _metrics.Count);
+        Assert.Equal(GetCount("numBytesInLocal"), GetCount("Shuffle.Netty.Input.numBytesInLocal"));
         exchange.AssertAllBuffersGivenBack();
     }
 
@@ -92,19 +102,19 @@ public class SingleInputGateFactoryTest
         configuration.Set(TaskManagerOptions.BufferDebloatSamples, 1);
         using var exchange = new LocalExchange(bufferSize: 1024)
         {
-            InputMetricGroup = new RecordingMetricGroup(_metrics),
+            TaskMetricGroup = new RecordingMetricGroup(_metrics),
             Configuration = configuration,
         };
         ResultPartition partition = exchange.CreatePartition(1);
         SingleInputGate gate = exchange.CreateGate(new ResultSubpartitionIndexSet(0), partition.PartitionId);
-        Assert.Equal(1024, ((IGauge<int>)_metrics["0.debloatedBufferSize"]).GetValue());
+        Assert.Equal(1024, ((IGauge<int>)_metrics["Shuffle.Netty.Input.0.debloatedBufferSize"]).GetValue());
         LocalExchange.RequestPartitions(gate);
 
         // nothing received
         Thread.Sleep(2);
         gate.TriggerDebloating();
-        Assert.Equal(100, ((IGauge<int>)_metrics["0.debloatedBufferSize"]).GetValue());
-        Assert.Equal(100_000, ((IGauge<long>)_metrics["0.estimatedTimeToConsumeBuffersMs"]).GetValue());
+        Assert.Equal(100, ((IGauge<int>)_metrics["Shuffle.Netty.Input.0.debloatedBufferSize"]).GetValue());
+        Assert.Equal(100_000, ((IGauge<long>)_metrics["Shuffle.Netty.Input.0.estimatedTimeToConsumeBuffersMs"]).GetValue());
 
         // The buffers have the announced size now, unless a record needs a larger one.
         for (int i = 0; i < 5; i++)
@@ -134,5 +144,43 @@ public class SingleInputGateFactoryTest
         }
         gate.Dispose();
         return sizes;
+    }
+    /// <summary>A descriptor of another shuffle service.</summary>
+    [Fact]
+    public void TestUnknownDescriptor()
+    {
+        NettyShuffleEnvironmentConfiguration configuration =
+            new NettyShuffleEnvironmentBuilder().BuildConfiguration();
+        var factory = new SingleInputGateFactory(
+            ResourceID.Generate(),
+            configuration,
+            new ResultPartitionManager(),
+            new TaskEventDispatcher(),
+            new NetworkBufferPool(10, 64));
+        var metricGroup = new UnregisteredMetricsGroup();
+        var descriptor = new InputGateDeploymentDescriptor(
+            new IntermediateDataSetID(),
+            ResultPartitionType.Pipelined,
+            new IndexRange(0, 0),
+            [new OtherShuffleDescriptor()]);
+
+        ArgumentException exception = Assert.Throws<ArgumentException>(() => factory.Create(
+            new ShuffleIOOwnerContext(
+                "owner", ExecutionAttemptID.RandomId(), metricGroup, metricGroup, metricGroup),
+            0,
+            descriptor,
+            new InputChannelMetrics(metricGroup)));
+
+        Assert.Equal(
+            $"Unsupported ShuffleDescriptor type <{typeof(OtherShuffleDescriptor)}>, only "
+                + "<FlinkNet.Runtime.Shuffle.NettyShuffleDescriptor> is supported",
+            exception.Message);
+    }
+
+    private sealed class OtherShuffleDescriptor : IShuffleDescriptor
+    {
+        public ResultPartitionID ResultPartitionID { get; } = new();
+
+        public ResourceID? StoresLocalResourcesOn => null;
     }
 }

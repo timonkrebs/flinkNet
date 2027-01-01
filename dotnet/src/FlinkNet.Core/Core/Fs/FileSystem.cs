@@ -18,6 +18,7 @@
 
 using FlinkNet.Annotations;
 using FlinkNet.Core.Fs.Local;
+using FlinkNet.Util.Concurrent;
 
 namespace FlinkNet.Core.Fs;
 
@@ -108,7 +109,7 @@ public abstract class FileSystem
             }
             return LocalFileSystem.SharedInstance;
         }
-        lock (RegistryLock)
+        using (Synchronized.On(RegistryLock))
         {
             if (Registry.TryGetValue(scheme, out FileSystem? fs))
             {
@@ -127,7 +128,7 @@ public abstract class FileSystem
     {
         ArgumentNullException.ThrowIfNull(scheme);
         ArgumentNullException.ThrowIfNull(fileSystem);
-        lock (RegistryLock)
+        using (Synchronized.On(RegistryLock))
         {
             Registry[scheme] = fileSystem;
         }

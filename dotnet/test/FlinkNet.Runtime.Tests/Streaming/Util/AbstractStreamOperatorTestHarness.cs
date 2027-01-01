@@ -166,7 +166,12 @@ public class AbstractStreamOperatorTestHarness<TOut> : IDisposable
         {
             var output = new MockOutput(this, outputSerializer);
             _operator = StreamOperatorFactoryUtil
-                .CreateOperator(OperatorFactory, _mockTask, StreamConfig, output)
+                .CreateOperator(
+                    OperatorFactory,
+                    _mockTask,
+                    StreamConfig,
+                    output,
+                    new OperatorEventDispatcherImpl(Environment.OperatorCoordinatorEventGateway))
                 .Operator;
             _setupCalled = true;
         }

@@ -18,6 +18,7 @@
 
 using FlinkNet.Api.Connector.Source;
 using FlinkNet.Api.Connector.Source.Util.RateLimit;
+using FlinkNet.Tests.TestUtils;
 using Xunit;
 
 namespace FlinkNet.Tests.Api.Connector.Source.Util.RateLimit;
@@ -64,6 +65,18 @@ public class GatedRateLimiterTest
 
         Assert.True(rateLimiter.Acquire(1).IsCompletedSuccessfully);
         Assert.False(rateLimiter.Acquire(1).IsCompleted);
+    }
+
+    [Fact]
+    public void TestInterruptionDoesNotReachThreadThatCompletesRequest()
+    {
+        var rateLimiter = new GatedRateLimiter(1);
+        rateLimiter.Acquire(1);
+        Task request = rateLimiter.Acquire(1);
+
+        TestInterruption.WhileItWaitsForContinuations(request, () => rateLimiter.NotifyCheckpointComplete(0));
+
+        Assert.True(request.IsCompletedSuccessfully);
     }
 
     [Fact]

@@ -55,6 +55,9 @@ public abstract class OutputTag
     public override int GetHashCode() => Id.GetHashCode();
 
     public override string ToString() => $"OutputTag({TypeInfo}, {Id})";
+
+    /// <summary>Calls a visitor with the type of the elements, which the caller does not know.</summary>
+    internal abstract TResult Accept<TResult>(IOutputTagVisitor<TResult> visitor);
 }
 
 /// <summary>
@@ -98,4 +101,15 @@ public class OutputTag<T> : OutputTag
 
     /// <inheritdoc/>
     public override TypeInformation<T> TypeInfo { get; }
+
+    internal override TResult Accept<TResult>(IOutputTagVisitor<TResult> visitor) => visitor.Visit(this);
+}
+
+/// <summary>Does something that depends on the type of the elements in a side output, which is only known at
+/// run time, see <see cref="OutputTag.Accept{TResult}"/>.</summary>
+/// <typeparam name="TResult">The type of the result.</typeparam>
+internal interface IOutputTagVisitor<out TResult>
+{
+    /// <typeparam name="T">The type of the elements.</typeparam>
+    TResult Visit<T>(OutputTag<T> outputTag);
 }

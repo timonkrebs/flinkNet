@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+using FlinkNet.Api.Common.State;
 using FlinkNet.Runtime.Checkpoint;
 using FlinkNet.Runtime.JobGraphs;
 
@@ -32,10 +33,39 @@ namespace FlinkNet.Runtime.State;
 /// <para>This interface also offers the complementary method that provides access to previously saved state
 /// of operator instances in the task for restore purposes.</para>
 ///
-/// <para>PORT NOTE: the methods that report snapshots are missing, since the port has no tasks yet.</para>
+/// <para>PORT NOTE: only has what exists in the port. Java's also gives access to local copies of the state,
+/// to the change log, to files with the state of several tasks, and to the records that a barrier has
+/// overtaken.</para>
 /// </summary>
-public interface ITaskStateManager
+public interface ITaskStateManager : ICheckpointListener, IDisposable
 {
+    /// <summary>Report the initialization metrics of this task.</summary>
+    void ReportInitializationMetrics(SubTaskInitializationMetrics subTaskInitializationMetrics);
+
+    /// <summary>Report the state snapshots for the operator instances running in the owning task.</summary>
+    /// <param name="checkpointMetaData">meta data from the checkpoint request.</param>
+    /// <param name="checkpointMetrics">task level metrics for the checkpoint.</param>
+    /// <param name="acknowledgedState">the reported states to acknowledge to the job manager, or null for a
+    /// task without state.</param>
+    /// <param name="localState">the reported states for local recovery, or null.</param>
+    void ReportTaskStateSnapshots(
+        CheckpointMetaData checkpointMetaData,
+        CheckpointMetrics checkpointMetrics,
+        TaskStateSnapshot? acknowledgedState,
+        TaskStateSnapshot? localState);
+
+    /// <summary>Report the stats for state snapshots for an aborted checkpoint.</summary>
+    /// <param name="checkpointMetaData">meta data from the checkpoint request.</param>
+    /// <param name="checkpointMetrics">task level metrics for the checkpoint.</param>
+    void ReportIncompleteTaskStateSnapshots(
+        CheckpointMetaData checkpointMetaData, CheckpointMetrics checkpointMetrics);
+
+    /// <summary>Whether all the operators of the task are finished on restore.</summary>
+    bool IsTaskDeployedAsFinished { get; }
+
+    /// <summary>The checkpoint that the task restores, or null if the task starts without state.</summary>
+    long? RestoreCheckpointId { get; }
+
     /// <summary>Returns means to restore previously reported state of an operator running in the owning
     /// task.</summary>
     /// <param name="operatorID">the id of the operator for which we request state.</param>

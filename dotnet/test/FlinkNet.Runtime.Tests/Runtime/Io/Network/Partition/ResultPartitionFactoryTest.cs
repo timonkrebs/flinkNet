@@ -16,8 +16,10 @@
  * limitations under the License.
  */
 
+using FlinkNet.Runtime.ClusterFramework.Types;
 using FlinkNet.Runtime.Io.Network.Buffers;
 using FlinkNet.Runtime.Io.Network.Partition;
+using FlinkNet.Tests.Runtime.Deployment;
 using Xunit;
 
 namespace FlinkNet.Tests.Runtime.Io.Network.Partition;
@@ -93,6 +95,9 @@ public class ResultPartitionFactoryTest
             maxOverdraftBuffersPerGate: 5);
         return Assert.IsType<PipelinedResultPartition>(
             factory.Create(
-                "test", 0, new ResultPartitionID(), type, numberOfSubpartitions, maxParallelism: 1));
+                "test",
+                0,
+                DeploymentTestUtils.CreatePartitionDescriptor(
+                    ResourceID.Generate(), numberOfSubpartitions, type: type)));
     }
 }

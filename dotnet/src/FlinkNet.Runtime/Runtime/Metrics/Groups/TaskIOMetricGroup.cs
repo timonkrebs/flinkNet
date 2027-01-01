@@ -18,6 +18,7 @@
 
 using FlinkNet.Annotations;
 using FlinkNet.Metrics;
+using FlinkNet.Runtime.ExecutionGraphs;
 using FlinkNet.Runtime.Io.Network.Metrics;
 using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Util.Clocks;
@@ -27,9 +28,6 @@ namespace FlinkNet.Runtime.Metrics.Groups;
 /// <summary>
 /// Metric group that contains shareable pre-defined IO-related metrics. The metrics registration is forwarded
 /// to the parent task metric group.
-///
-/// <para>PORT NOTE: <c>createSnapshot</c> follows with the class <c>IOMetrics</c>, which the JobManager
-/// gets.</para>
 /// </summary>
 public class TaskIOMetricGroup : ProxyMetricGroup<TaskMetricGroup>
 {
@@ -106,6 +104,17 @@ public class TaskIOMetricGroup : ProxyMetricGroup<TaskMetricGroup>
 
         Counter(MetricNames.InitializationTime, new InitializationTimeCounter(this));
     }
+
+    public IOMetrics CreateSnapshot() =>
+        new(
+            _numBytesIn.Count,
+            _numBytesOut.Count,
+            _numRecordsIn.Count,
+            _numRecordsOut.Count,
+            IdleTimeMsPerSecond.AccumulatedCount,
+            AccumulatedBusyTime,
+            AccumulatedBackPressuredTimeMs,
+            _resultPartitionBytes.ToDictionary(entry => entry.Key, entry => entry.Value.CreateSnapshot()));
 
     // ============================================================================================
     // Getters

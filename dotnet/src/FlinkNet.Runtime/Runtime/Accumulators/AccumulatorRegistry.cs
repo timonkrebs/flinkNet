@@ -20,19 +20,19 @@ using System.Collections.Concurrent;
 using FlinkNet.Api.Common;
 using FlinkNet.Api.Common.Accumulators;
 using FlinkNet.Runtime.ExecutionGraphs;
+using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Runtime.Accumulators;
 
 /// <summary>
 /// Main accumulator registry which encapsulates user-defined accumulators.
-///
-/// <para>PORT NOTE: the snapshots of the accumulators that a task sends to the JobManager follow with the
-/// tasks.</para>
 /// </summary>
 /// <param name="jobID">The job that the task belongs to.</param>
 /// <param name="taskID">The task that the accumulators belong to.</param>
 public class AccumulatorRegistry(JobID jobID, ExecutionAttemptID taskID)
 {
+    private static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(AccumulatorRegistry));
+
     protected JobID JobID { get; } = jobID;
 
     protected ExecutionAttemptID TaskID { get; } = taskID;
@@ -40,4 +40,19 @@ public class AccumulatorRegistry(JobID jobID, ExecutionAttemptID taskID)
     /// <summary>The user-defined accumulators of the task by their names.</summary>
     public IDictionary<string, IAccumulator> UserMap { get; } =
         new ConcurrentDictionary<string, IAccumulator>();
+
+    /// <summary>Creates a snapshot of this accumulator registry.</summary>
+    /// <returns>a copy of the accumulators, or null if this fails</returns>
+    public AccumulatorSnapshot? GetSnapshot()
+    {
+        try
+        {
+            return new AccumulatorSnapshot(JobID, TaskID, UserMap);
+        }
+        catch (Exception e)
+        {
+            Log.LogWarning(e, "Failed to copy the accumulators for a snapshot of the task.");
+            return null;
+        }
+    }
 }

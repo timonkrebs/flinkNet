@@ -16,9 +16,9 @@
  * limitations under the License.
  */
 
-using System.Reflection;
 using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Tests.TestUtils;
+using FlinkNet.Util.Concurrent;
 using Xunit;
 
 namespace FlinkNet.Tests.Runtime.Concurrent;
@@ -57,7 +57,7 @@ public class FutureUtilsTest
         var futureWithResult = new TaskCompletionSource<int>();
         Task task = kind == 0 ? future.Task : futureWithResult.Task;
 
-        InterruptWhileItWaitsForContinuations(task, () =>
+        TestInterruption.WhileItWaitsForContinuations(task, () =>
         {
             switch (kind)
             {
@@ -83,12 +83,39 @@ public class FutureUtilsTest
         var future = new TaskCompletionSource();
         int runs = 0;
 
-        InterruptWhileItWaitsForContinuations(
+        TestInterruption.WhileItWaitsForContinuations(
             future.Task, () => FutureUtils.ThenRun(future.Task, () => runs++));
         Assert.Equal(0, runs);
 
         FutureUtils.Complete(future);
         Assert.Equal(1, runs);
+    }
+
+    /// <summary>The action runs in the current thread if the future is already completed.</summary>
+    [Fact]
+    public void TestInterruptionDoesNotReachAction()
+    {
+        bool? wasInterrupted = null;
+
+        TestThread.Start(() =>
+        {
+            Interruption.Interrupt(Thread.CurrentThread);
+            FutureUtils.ThenRun(Task.CompletedTask, () => wasInterrupted = Interruption.Clear());
+            Assert.True(Interruption.Clear());
+        }).Sync();
+
+        Assert.False(wasInterrupted);
+    }
+
+    [Fact]
+    public void TestInterruptionWhileFutureIsChecked()
+    {
+        var future = new TaskCompletionSource();
+
+        TestInterruption.WhileItWaitsForContinuations(
+            future.Task, () => FutureUtils.AssertNoException(future.Task));
+
+        future.SetResult();
     }
 
     [Fact]
@@ -103,39 +130,45 @@ public class FutureUtilsTest
         Assert.Equal(Environment.CurrentManagedThreadId, threadId);
     }
 
-    /// <summary>
-    /// Runs an action that needs the lock with which <see cref="Task"/> protects its continuations, and
-    /// interrupts it while it waits for this lock.
-    /// </summary>
-    private static void InterruptWhileItWaitsForContinuations(Task future, Action action)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestThenRunWithFailedFuture(bool isCancelled)
     {
-        // there is a list, and so a lock, as soon as there are several continuations
-        for (int i = 0; i < 2; i++)
+        int runs = 0;
+        Task future = isCancelled
+            ? Task.FromCanceled(new CancellationToken(canceled: true))
+            : Task.FromException(new IOException("test"));
+
+        Task result = FutureUtils.ThenRun(future, () => runs++);
+
+        if (isCancelled)
         {
-            future.ContinueWith(_ => { }, TaskScheduler.Default);
+            await Assert.ThrowsAsync<TaskCanceledException>(() => result);
         }
-        object continuations = Assert.IsType<List<object>>(
-            typeof(Task).GetField("m_continuationObject", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(future));
-
-        bool isInterruptedAfterwards = false;
-        TestThread thread;
-        lock (continuations)
+        else
         {
-            thread = TestThread.Start(() =>
-            {
-                action();
-
-                // the interruption takes effect as soon as the thread waits for something else
-                isInterruptedAfterwards =
-                    Record.Exception(() => Thread.Sleep(60_000)) is ThreadInterruptedException;
-            });
-            thread.WaitUntilWaiting();
-            thread.Interrupt();
-            Thread.Sleep(5);
+            Assert.Equal("test", (await Assert.ThrowsAsync<IOException>(() => result)).Message);
         }
+        Assert.Equal(0, runs);
+    }
 
-        thread.Sync();
-        Assert.True(isInterruptedAfterwards);
+    [Fact]
+    public void TestWhenComplete()
+    {
+        var failure = new IOException("test");
+        var results = new List<Exception?>();
+
+        Task[] futures =
+        [
+            FutureUtils.WhenComplete(Task.CompletedTask, results.Add),
+            FutureUtils.WhenComplete(Task.FromException(failure), results.Add),
+            FutureUtils.WhenComplete(Task.FromCanceled(new CancellationToken(canceled: true)), results.Add),
+        ];
+
+        Assert.All(futures, future => Assert.True(future.IsCompletedSuccessfully));
+        Assert.Null(results[0]);
+        Assert.Same(failure, results[1]);
+        Assert.IsType<TaskCanceledException>(results[2]);
     }
 }

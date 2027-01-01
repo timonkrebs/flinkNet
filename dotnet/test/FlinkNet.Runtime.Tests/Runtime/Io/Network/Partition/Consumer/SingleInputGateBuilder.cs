@@ -43,6 +43,9 @@ public sealed class SingleInputGateBuilder
 
     public Clock Clock { get; init; } = SystemClock.Instance;
 
+    /// <summary>Measures how much data the gate gets. By default, it uses the <see cref="Clock"/>.</summary>
+    public ThroughputCalculator? ThroughputCalculator { get; init; }
+
     public BufferDebloater? BufferDebloater { get; init; }
 
     public bool IsCheckpointingDuringRecoveryEnabled { get; init; }
@@ -56,7 +59,7 @@ public sealed class SingleInputGateBuilder
             NumberOfChannels,
             BufferPoolFactory,
             SegmentProvider,
-            new ThroughputCalculator(Clock),
+            ThroughputCalculator ?? new ThroughputCalculator(Clock),
             BufferDebloater)
         {
             IsCheckpointingDuringRecoveryEnabled = IsCheckpointingDuringRecoveryEnabled,

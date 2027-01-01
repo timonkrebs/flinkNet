@@ -68,7 +68,7 @@ internal static class Synchronized
 
         if (isInterrupted)
         {
-            Thread.CurrentThread.Interrupt();
+            Interruption.Restore();
         }
     }
 

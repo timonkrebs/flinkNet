@@ -74,6 +74,9 @@ internal sealed class ObjectCopier
     /// ones.</summary>
     private readonly List<object> _hashTables = [];
 
+    /// <summary>The copied objects with a finalizer, which must not run before they are complete.</summary>
+    private readonly List<object> _finalizableCopies = [];
+
     private ObjectCopier()
     {
     }
@@ -96,6 +99,7 @@ internal sealed class ObjectCopier
             Rehash(copier._hashTables[i]);
         }
 
+        copier._finalizableCopies.ForEach(GC.ReRegisterForFinalize);
         return copy;
     }
 
@@ -153,7 +157,20 @@ internal sealed class ObjectCopier
                 return closure;
         }
 
+        if (plan.HasFinalizer)
+        {
+            EnsureNoPointers(original, plan, node);
+        }
+
         object copy = CloneShallowly(original);
+        if (plan.HasFinalizer)
+        {
+            // Until the copy is complete, it refers to what belongs to the original object. If the copying
+            // fails, the finalizer would release that.
+            GC.SuppressFinalize(copy);
+            _finalizableCopies.Add(copy);
+        }
+
         if (plan.HasMembersToCopy)
         {
             _incompleteCopies.Enqueue((node, null));
@@ -165,6 +182,24 @@ internal sealed class ObjectCopier
         }
 
         return copy;
+    }
+
+    /// <summary>
+    /// Throws an exception if an object has a native pointer, before it is copied. A weak reference releases
+    /// its handle without a finalizer when it is garbage, so there must never be a second object with the same
+    /// handle. Otherwise, .NET would use the handle for two things at once.
+    /// </summary>
+    private static void EnsureNoPointers(
+        object original, CopyPlan plan, Node node, FieldInfo? structField = null)
+    {
+        foreach (FieldInfo field in plan.FieldsToCopy.Where(field => field.FieldType.IsValueType))
+        {
+            if (field.GetValue(original) is { } value)
+            {
+                CopyPlan structPlan = GetPlanOfStruct(value, node, structField ?? field, -1);
+                EnsureNoPointers(value, structPlan, node, structField ?? field);
+            }
+        }
     }
 
     private Delegate CopyDelegate(Delegate original, Node node)
@@ -255,16 +290,19 @@ internal sealed class ObjectCopier
             return CopyReference(value, node, field, index, lambda);
         }
 
+        // reflection has returned a new copy of the struct, which can be changed
+        CopyFields(value, value, GetPlanOfStruct(value, node, field, index), node, field, index);
+        return value;
+    }
+
+    /// <summary>Returns how to copy a struct, or throws an exception if it can't be copied.</summary>
+    private static CopyPlan GetPlanOfStruct(object value, Node node, FieldInfo? field, int index)
+    {
         CopyPlan plan = CopyPlan.Of(value.GetType());
         bool isPointer = value is nint pointer ? pointer != 0 : value is nuint unsigned && unsigned != 0;
-        if (plan.Kind == CopyKind.NotCopyable || isPointer)
-        {
-            throw NotCopyable(new Node(value, node, field, index));
-        }
-
-        // reflection has returned a new copy of the struct, which can be changed
-        CopyFields(value, value, plan, node, field, index);
-        return value;
+        return plan.Kind == CopyKind.NotCopyable || isPointer
+            ? throw NotCopyable(new Node(value, node, field, index))
+            : plan;
     }
 
     // ------------------------------------------------------------------------
@@ -496,6 +534,8 @@ internal sealed class ObjectCopier
         /// <summary>Whether something is left to do after the object itself was copied.</summary>
         public bool HasMembersToCopy { get; private init; }
 
+        public bool HasFinalizer { get; private init; }
+
         public bool IsHashTable { get; private init; }
 
         public static CopyPlan Of(Type type) => Plans.GetValue(type, Create);
@@ -541,6 +581,7 @@ internal sealed class ObjectCopier
                 FieldsToCopy = fieldsToCopy,
                 FieldsToReset = fieldsToReset,
                 HasMembersToCopy = fieldsToCopy.Length > 0 || fieldsToReset.Length > 0,
+                HasFinalizer = OverridesFinalizer(type),
                 IsHashTable = type.IsAssignableTo(typeof(Hashtable))
                     || (FindHashTableType(type) is { } hashTable
                         && HasToBeCopied(hashTable.GetGenericArguments()[0])),
@@ -577,6 +618,10 @@ internal sealed class ObjectCopier
 
         private static bool IsNotSerialized(FieldInfo field) =>
             field.IsDefined(typeof(NonSerializedAttribute));
+
+        private static bool OverridesFinalizer(Type type) =>
+            type.GetMethod("Finalize", BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes)!
+                .DeclaringType != typeof(object);
 
         private static bool IsShared(Type type, HashSet<Type> checkedTypes)
         {

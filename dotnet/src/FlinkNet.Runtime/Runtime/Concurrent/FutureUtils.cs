@@ -17,35 +17,31 @@
  */
 
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.ExceptionServices;
+using FlinkNet.Util;
 using FlinkNet.Util.Concurrent;
-using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Runtime.Concurrent;
 
 /// <summary>A collection of utilities that expand the usage of <see cref="Task"/>.</summary>
 internal static class FutureUtils
 {
-    private static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(FutureUtils));
-
     /// <summary>
     /// Completes a future, so that its continuations run and the threads that wait for it go on.
     ///
     /// <para>In Java, this cannot be interrupted. In .NET, <see cref="Thread.Interrupt"/> also breaks the
-    /// locks inside of <see cref="Task"/>. As with <see cref="Synchronized"/>, the exception is thrown as
-    /// soon as the thread waits for something else. Otherwise, it could keep the thread from returning the
-    /// rest of its buffers, for example.</para>
+    /// locks inside of <see cref="Task"/>. Some of those that wait for the future would never learn about it,
+    /// and could wait forever. The interruption is therefore put off until the future is complete. The
+    /// exception is thrown as soon as the thread waits for something else.</para>
     /// </summary>
     /// <param name="future">the future, or null if there is nothing to complete</param>
     public static void Complete(TaskCompletionSource? future)
     {
-        try
+        if (future is not null)
         {
-            future?.TrySetResult();
-        }
-        catch (ThreadInterruptedException)
-        {
-            Thread.CurrentThread.Interrupt();
+            using (Interruption.Delay())
+            {
+                future.TrySetResult();
+            }
         }
     }
 
@@ -53,13 +49,19 @@ internal static class FutureUtils
     /// <see cref="Complete(TaskCompletionSource?)"/>.</summary>
     public static void Complete<T>(TaskCompletionSource<T> future, T result)
     {
-        try
+        using (Interruption.Delay())
         {
             future.TrySetResult(result);
         }
-        catch (ThreadInterruptedException)
+    }
+
+    /// <summary>Completes a future with an exception. See
+    /// <see cref="Complete(TaskCompletionSource?)"/>.</summary>
+    public static void CompleteExceptionally(TaskCompletionSource future, Exception exception)
+    {
+        using (Interruption.Delay())
         {
-            Thread.CurrentThread.Interrupt();
+            future.TrySetException(exception);
         }
     }
 
@@ -67,26 +69,27 @@ internal static class FutureUtils
     /// <see cref="Complete(TaskCompletionSource?)"/>.</summary>
     public static void CompleteExceptionally<T>(TaskCompletionSource<T> future, Exception exception)
     {
-        try
+        using (Interruption.Delay())
         {
             future.TrySetException(exception);
         }
-        catch (ThreadInterruptedException)
+    }
+
+    /// <summary>Cancels a future. See <see cref="Complete(TaskCompletionSource?)"/>.</summary>
+    public static void Cancel(TaskCompletionSource future)
+    {
+        using (Interruption.Delay())
         {
-            Thread.CurrentThread.Interrupt();
+            future.TrySetCanceled();
         }
     }
 
     /// <summary>Cancels a future. See <see cref="Complete(TaskCompletionSource?)"/>.</summary>
     public static void Cancel<T>(TaskCompletionSource<T> future)
     {
-        try
+        using (Interruption.Delay())
         {
             future.TrySetCanceled();
-        }
-        catch (ThreadInterruptedException)
-        {
-            Thread.CurrentThread.Interrupt();
         }
     }
 
@@ -109,37 +112,49 @@ internal static class FutureUtils
     }
 
     /// <summary>
-    /// Runs an action when a future is completed, in the thread that completes it. If it is already
+    /// Runs an action when a future is completed normally, in the thread that completes it. If it is already
     /// completed, the action runs right away in the calling thread. This is Java's
     /// <c>CompletableFuture.thenRun</c>.
     ///
-    /// <para>An interruption does not keep the action from being registered, see
-    /// <see cref="Complete(TaskCompletionSource?)"/>.</para>
+    /// <para>An interruption neither keeps the action from being registered nor reaches it, see
+    /// <see cref="Complete(TaskCompletionSource?)"/>. The action must therefore not wait for long.</para>
     /// </summary>
+    /// <returns>a future that is completed when the action has run. If the given future fails, the action
+    /// does not run, and the returned future fails with the same exception.</returns>
+    public static Task ThenRun(Task future, Action action) =>
+        ContinueWith(
+            future,
+            static (completed, state) =>
+            {
+                completed.GetAwaiter().GetResult();
+                ((Action)state!)();
+            },
+            action);
+
+    /// <summary>Runs an action when a future is completed, also if it has failed. This is Java's
+    /// <c>CompletableFuture.whenComplete</c>. Apart from that, it is like <see cref="ThenRun"/>.</summary>
+    /// <param name="future">The future to wait for.</param>
+    /// <param name="action">Gets the exception of the future, or null if it was completed normally.</param>
     /// <returns>a future that is completed when the action has run</returns>
-    public static Task ThenRun(Task future, Action action)
+    public static Task WhenComplete(Task future, Action<Exception?> action) =>
+        ContinueWith(
+            future,
+            static (completed, state) => ((Action<Exception?>)state!)(
+                completed.IsCanceled
+                    ? new TaskCanceledException(completed)
+                    : completed.Exception?.InnerException),
+            action);
+
+    private static Task ContinueWith(Task future, Action<Task, object?> continuation, object state)
     {
-        bool isInterrupted = false;
-        while (true)
+        using (Interruption.Delay())
         {
-            try
-            {
-                Task result = future.ContinueWith(
-                    static (_, state) => ((Action)state!)(),
-                    action,
-                    CancellationToken.None,
-                    TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default);
-                if (isInterrupted)
-                {
-                    Thread.CurrentThread.Interrupt();
-                }
-                return result;
-            }
-            catch (ThreadInterruptedException)
-            {
-                isInterrupted = true;
-            }
+            return future.ContinueWith(
+                continuation,
+                state,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
         }
     }
 
@@ -155,18 +170,13 @@ internal static class FutureUtils
             return;
         }
 
-        future.ContinueWith(
-            static failed =>
-            {
-                Exception exception = failed.Exception!.GetBaseException();
-                Log.LogCritical(exception, "FATAL: a future failed unexpectedly. Stopping the process...");
-                ThreadPool.QueueUserWorkItem(
-                    static exception => ExceptionDispatchInfo.Throw(exception),
-                    exception,
-                    preferLocal: false);
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
+        using (Interruption.Delay())
+        {
+            future.ContinueWith(
+                static failed => FatalExitExceptionHandler.Handle(failed.Exception!.GetBaseException()),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
     }
 }

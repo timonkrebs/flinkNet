@@ -20,6 +20,7 @@ using System.Diagnostics.CodeAnalysis;
 using FlinkNet.Annotations;
 using FlinkNet.Api.Common;
 using FlinkNet.Util;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Configuration;
@@ -188,7 +189,7 @@ public class Configuration
     /// </summary>
     public virtual ISet<string> KeySet()
     {
-        lock (ConfData)
+        using (Synchronized.On(ConfData))
         {
             return new HashSet<string>(ConfData.Keys);
         }
@@ -196,9 +197,9 @@ public class Configuration
 
     public virtual void AddAll(Configuration other)
     {
-        lock (ConfData)
+        using (Synchronized.On(ConfData))
         {
-            lock (other.ConfData)
+            using (Synchronized.On(other.ConfData))
             {
                 foreach (KeyValuePair<string, object> entry in other.ConfData)
                 {
@@ -216,9 +217,9 @@ public class Configuration
     /// <param name="prefix">The prefix to prepend.</param>
     public virtual void AddAll(Configuration other, string prefix)
     {
-        lock (ConfData)
+        using (Synchronized.On(ConfData))
         {
-            lock (other.ConfData)
+            using (Synchronized.On(other.ConfData))
             {
                 foreach (KeyValuePair<string, object> entry in other.ConfData)
                 {
@@ -243,7 +244,7 @@ public class Configuration
     /// <returns>true if the key is stored, false otherwise</returns>
     public virtual bool ContainsKey(string key)
     {
-        lock (ConfData)
+        using (Synchronized.On(ConfData))
         {
             return ConfData.ContainsKey(key);
         }
@@ -258,7 +259,7 @@ public class Configuration
     [PublicEvolving]
     public virtual bool Contains<T>(ConfigOption<T> configOption)
     {
-        lock (ConfData)
+        using (Synchronized.On(ConfData))
         {
             return ApplyWithOption(
                 configOption,
@@ -342,7 +343,7 @@ public class Configuration
 
     public override IDictionary<string, string> ToMap()
     {
-        lock (ConfData)
+        using (Synchronized.On(ConfData))
         {
             var ret = new Dictionary<string, string>(ConfData.Count);
             foreach (KeyValuePair<string, object> entry in ConfData)
@@ -363,7 +364,7 @@ public class Configuration
     [Internal]
     public virtual IDictionary<string, string> ToFileWritableMap()
     {
-        lock (ConfData)
+        using (Synchronized.On(ConfData))
         {
             var ret = new Dictionary<string, string>(ConfData.Count);
             foreach (KeyValuePair<string, object> entry in ConfData)
@@ -384,7 +385,7 @@ public class Configuration
     /// <returns>true if config has been removed, false otherwise</returns>
     public virtual bool RemoveConfig<T>(ConfigOption<T> configOption)
     {
-        lock (ConfData)
+        using (Synchronized.On(ConfData))
         {
             return ApplyWithOption(
                 configOption,
@@ -401,7 +402,7 @@ public class Configuration
     /// <returns>true if config has been removed, false otherwise</returns>
     public virtual bool RemoveKey(string key)
     {
-        lock (ConfData)
+        using (Synchronized.On(ConfData))
         {
             bool removed = ConfData.Remove(key);
             removed |= ConfigurationUtils.RemovePrefixMap(ConfData, key);
@@ -426,7 +427,7 @@ public class Configuration
             throw new ArgumentNullException(nameof(value), "Value must not be null.");
         }
 
-        lock (ConfData)
+        using (Synchronized.On(ConfData))
         {
             if (canBePrefixMap)
             {
@@ -447,7 +448,7 @@ public class Configuration
             throw new ArgumentNullException(nameof(key), "Key must not be null.");
         }
 
-        lock (ConfData)
+        using (Synchronized.On(ConfData))
         {
             if (ConfData.TryGetValue(key, out rawValue))
             {
@@ -556,7 +557,7 @@ public class Configuration
     /// supports the primitive value types (like Java's deprecated read/write pair).</summary>
     public virtual void Read(Core.Memory.IDataInputView input)
     {
-        lock (ConfData)
+        using (Synchronized.On(ConfData))
         {
             int numberOfProperties = input.ReadInt();
 
@@ -605,7 +606,7 @@ public class Configuration
     /// <summary>Writes the key/value pairs in a simple binary format; see <see cref="Read"/>.</summary>
     public virtual void Write(Core.Memory.IDataOutputView output)
     {
-        lock (ConfData)
+        using (Synchronized.On(ConfData))
         {
             output.WriteInt(ConfData.Count);
 

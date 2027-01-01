@@ -19,23 +19,30 @@
 using FlinkNet.Metrics;
 using FlinkNet.Metrics.Groups;
 using FlinkNet.Runtime.Checkpoint.Channel;
+using FlinkNet.Runtime.ClusterFramework.Types;
+using FlinkNet.Runtime.ExecutionGraphs;
 using FlinkNet.Runtime.Io.Network;
 using FlinkNet.Runtime.Io.Network.Buffers;
-using FlinkNet.Runtime.Io.Network.Metrics;
 using FlinkNet.Runtime.Io.Network.Partition;
 using FlinkNet.Runtime.Io.Network.Partition.Consumer;
-using FlinkNet.Runtime.JobGraphs;
+using FlinkNet.Runtime.Shuffle;
 using FlinkNet.Runtime.Throughput;
+using FlinkNet.Tests.Runtime.Deployment;
 using Xunit;
 
 namespace FlinkNet.Tests.Runtime.Io.Network;
 
 using Configuration = FlinkNet.Configuration.Configuration;
 
-/// <summary>What the tasks of one process need to exchange records. The <c>NettyShuffleEnvironment</c>, which
-/// will have this role, isn't ported yet.</summary>
+/// <summary>The <see cref="NettyShuffleEnvironment"/> of one process, in which tests create partitions and
+/// gates that read them.</summary>
 public sealed class LocalExchange(int numberOfBuffers = 1024, int bufferSize = 128) : IDisposable
 {
+    private NettyShuffleEnvironment? _environment;
+
+    /// <summary>The TaskManager in which all partitions and gates are.</summary>
+    public ResourceID Location { get; } = ResourceID.Generate();
+
     public int NetworkBuffersPerChannel { get; init; } = 2;
 
     public int FloatingNetworkBuffersPerGate { get; init; } = 8;
@@ -44,30 +51,42 @@ public sealed class LocalExchange(int numberOfBuffers = 1024, int bufferSize = 1
 
     public int MaxBuffersPerChannel { get; init; } = int.MaxValue;
 
-    public IMetricGroup InputMetricGroup { get; init; } = new UnregisteredMetricsGroup();
+    public bool IsNetworkDetailedMetrics { get; init; }
+
+    /// <summary>The group for the metrics of the tasks that own the partitions and gates.</summary>
+    public IMetricGroup TaskMetricGroup { get; init; } = new UnregisteredMetricsGroup();
 
     /// <summary>The settings of the buffer debloating.</summary>
     public Configuration Configuration { get; init; } = new();
 
-    public NetworkBufferPool NetworkBufferPool { get; } = new(numberOfBuffers, bufferSize);
-
-    public ResultPartitionManager PartitionManager { get; } = new();
-
     public TaskEventDispatcher TaskEventDispatcher { get; } = new();
+
+    public NettyShuffleEnvironment Environment => _environment ??= new NettyShuffleEnvironmentBuilder
+    {
+        TaskManagerLocation = Location,
+        NumNetworkBuffers = numberOfBuffers,
+        BufferSize = bufferSize,
+        PartitionRequestInitialBackoff = 1,
+        PartitionRequestMaxBackoff = 10_000,
+        NetworkBuffersPerChannel = NetworkBuffersPerChannel,
+        FloatingNetworkBuffersPerGate = FloatingNetworkBuffersPerGate,
+        MaxRequiredBuffersPerGate = null,
+        MaxBuffersPerChannel = MaxBuffersPerChannel,
+        MaxOverdraftBuffersPerGate = MaxOverdraftBuffersPerGate,
+        IsNetworkDetailedMetrics = IsNetworkDetailedMetrics,
+        DebloatConfiguration = BufferDebloatConfiguration.FromConfiguration(Configuration),
+        TaskEventPublisher = TaskEventDispatcher,
+    }.Build();
+
+    public NetworkBufferPool NetworkBufferPool => Environment.NetworkBufferPool;
 
     /// <summary>Creates a partition of the first task, and sets it up.</summary>
     public ResultPartition CreatePartition(
         int numberOfSubpartitions, ResultPartitionType type = ResultPartitionType.PipelinedBounded)
     {
-        ResultPartition partition = new ResultPartitionFactory(
-            PartitionManager,
-            NetworkBufferPool,
-            NetworkBuffersPerChannel,
-            FloatingNetworkBuffersPerGate,
-            startingBufferSize: int.MaxValue,
-            MaxBuffersPerChannel,
-            MaxOverdraftBuffersPerGate).Create(
-                "producer", 0, new ResultPartitionID(), type, numberOfSubpartitions, numberOfSubpartitions);
+        ResultPartition partition = Assert.Single(Environment.CreateResultPartitionWriters(
+            CreateOwnerContext("producer"),
+            [DeploymentTestUtils.CreatePartitionDescriptor(Location, numberOfSubpartitions, type: type)]));
         partition.Setup();
         TaskEventDispatcher.RegisterPartition(partition.PartitionId);
         return partition;
@@ -80,23 +99,9 @@ public sealed class LocalExchange(int numberOfBuffers = 1024, int bufferSize = 1
     public SingleInputGate CreateGate(
         ResultSubpartitionIndexSet subpartitions, params ResultPartitionID[] partitions)
     {
-        SingleInputGate gate = new SingleInputGateFactory(
-            PartitionManager,
-            TaskEventDispatcher,
-            NetworkBufferPool,
-            partitionRequestInitialBackoff: 1,
-            partitionRequestMaxBackoff: 1_000,
-            maxRequiredBuffersPerGate: null,
-            NetworkBuffersPerChannel,
-            FloatingNetworkBuffersPerGate,
-            BufferDebloatConfiguration.FromConfiguration(Configuration)).Create(
-                "consumer",
-                InputMetricGroup,
-                gateIndex: 0,
-                new IntermediateDataSetID(),
-                ResultPartitionType.PipelinedBounded,
-                [.. partitions.Select(partition => (partition, subpartitions))],
-                new InputChannelMetrics(InputMetricGroup));
+        SingleInputGate gate = Assert.Single(Environment.CreateInputGates(
+            CreateOwnerContext("consumer"),
+            [DeploymentTestUtils.CreateGateDescriptor(Location, subpartitions, partitions)]));
         gate.Setup();
         return gate;
     }
@@ -109,16 +114,19 @@ public sealed class LocalExchange(int numberOfBuffers = 1024, int bufferSize = 1
         {
             Assert.Null(gate.PollNext());
         }
+
         gate.SetChannelStateWriter(IChannelStateWriter.NoOp);
         gate.RequestPartitions();
     }
 
+    public bool AreAllBuffersGivenBack =>
+        NetworkBufferPool.NumberOfAvailableMemorySegments == numberOfBuffers;
+
     public void AssertAllBuffersGivenBack() =>
         Assert.Equal(numberOfBuffers, NetworkBufferPool.NumberOfAvailableMemorySegments);
 
-    public void Dispose()
-    {
-        NetworkBufferPool.DestroyAllBufferPools();
-        NetworkBufferPool.Destroy();
-    }
+    public void Dispose() => _environment?.Dispose();
+
+    private ShuffleIOOwnerContext CreateOwnerContext(string name) =>
+        Environment.CreateShuffleIOOwnerContext(name, ExecutionAttemptID.RandomId(), TaskMetricGroup);
 }

@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -79,14 +80,35 @@ public static class FlinkLogging
             }
         }
 
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => Logger.BeginScope(state);
+        // PORT NOTE: a logger may have to wait for others, for example until the last message is in the log
+        // file. In .NET, an interruption ends this with an exception, for which the callers are not prepared.
+        // In Java, it doesn't. Here, the caller therefore gets it after the message.
 
-        public bool IsEnabled(LogLevel logLevel) => Logger.IsEnabled(logLevel);
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+        {
+            using (Interruption.Delay())
+            {
+                return Logger.BeginScope(state);
+            }
+        }
+
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            using (Interruption.Delay())
+            {
+                return Logger.IsEnabled(logLevel);
+            }
+        }
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) =>
-            Logger.Log(logLevel, eventId, state, exception, formatter);
+            Func<TState, Exception?, string> formatter)
+        {
+            using (Interruption.Delay())
+            {
+                Logger.Log(logLevel, eventId, state, exception, formatter);
+            }
+        }
 
         private ILogger CreateLogger(ILoggerFactory factory)
         {

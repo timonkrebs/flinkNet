@@ -19,6 +19,7 @@
 using FlinkNet.Api.Common.Functions;
 using FlinkNet.Api.Tuples;
 using FlinkNet.Runtime.State;
+using FlinkNet.Util;
 using Xunit;
 
 namespace FlinkNet.Tests.Runtime.State;
@@ -57,6 +58,23 @@ public class KeyGroupRangeAssignmentTest
         Assert.Equal(of128, KeyGroupRangeAssignment.AssignToKeyGroup(key, 128));
         Assert.Equal(of32768, KeyGroupRangeAssignment.AssignToKeyGroup(key, 32768));
         Assert.Equal(parallelOperator, KeyGroupRangeAssignment.AssignKeyToParallelOperator(key, 128, 4));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(7)]
+    [InlineData(100)]
+    [InlineData(128)]
+    [InlineData(32768)]
+    public void TestComputeKeyGroupForKeyHash(int maxParallelism)
+    {
+        foreach (int keyHash in Enumerable.Range(-1000, 2000).Concat([int.MinValue, int.MaxValue]))
+        {
+            Assert.Equal(
+                MathUtils.MurmurHash(keyHash) % maxParallelism,
+                KeyGroupRangeAssignment.ComputeKeyGroupForKeyHash(keyHash, maxParallelism));
+        }
     }
 
     [Theory]

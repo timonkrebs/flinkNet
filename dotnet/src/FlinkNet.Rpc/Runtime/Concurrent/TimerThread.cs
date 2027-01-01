@@ -147,8 +147,8 @@ internal sealed class TimerThread(string name) : IDisposable
         }
     }
 
-    /// <summary>Stops the thread like <see cref="Dispose"/>, and interrupts the entry that is being called, if
-    /// any.</summary>
+    /// <summary>Stops the thread like <see cref="Dispose"/>, and interrupts the entry that is being called,
+    /// if any.</summary>
     public void DisposeAndInterrupt()
     {
         Dispose();
@@ -156,7 +156,7 @@ internal sealed class TimerThread(string name) : IDisposable
         {
             if (_isCalling)
             {
-                _thread!.Interrupt();
+                Interruption.Interrupt(_thread!);
             }
         }
     }
@@ -198,15 +198,9 @@ internal sealed class TimerThread(string name) : IDisposable
             }
         }
 
-        try
-        {
-            // The last entry may have been interrupted too late. That must not keep the task from being
-            // completed.
-            Thread.Sleep(0);
-        }
-        catch (ThreadInterruptedException)
-        {
-        }
+        // The last entry may have been interrupted too late. That must not keep the task from being
+        // completed.
+        Interruption.Clear();
         _completion.TrySetResult();
     }
 

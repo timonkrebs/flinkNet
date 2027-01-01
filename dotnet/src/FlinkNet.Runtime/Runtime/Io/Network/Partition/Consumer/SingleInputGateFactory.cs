@@ -19,10 +19,13 @@
 using System.Globalization;
 using FlinkNet.Annotations;
 using FlinkNet.Metrics;
+using FlinkNet.Runtime.ClusterFramework.Types;
+using FlinkNet.Runtime.Deployment;
 using FlinkNet.Runtime.Io.Network.Buffers;
 using FlinkNet.Runtime.Io.Network.Metrics;
-using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Runtime.Metrics;
+using FlinkNet.Runtime.Shuffle;
+using FlinkNet.Runtime.TaskManager;
 using FlinkNet.Runtime.Throughput;
 using FlinkNet.Util.Clocks;
 using Microsoft.Extensions.Logging;
@@ -32,87 +35,106 @@ namespace FlinkNet.Runtime.Io.Network.Partition.Consumer;
 /// <summary>
 /// Factory for <see cref="SingleInputGate"/>.
 ///
-/// <para>PORT NOTE: Java reads the settings from a <c>NettyShuffleEnvironmentConfiguration</c>, and the
-/// partitions to consume from an <c>InputGateDeploymentDescriptor</c>. Both follow with the deployment of
-/// tasks, together with partitions on other machines.</para>
+/// <para>PORT NOTE: only partitions of the same TaskManager can be consumed so far. Channels to other
+/// machines follow with the connections between them.</para>
 /// </summary>
 public class SingleInputGateFactory(
+    ResourceID taskExecutorResourceId,
+    NettyShuffleEnvironmentConfiguration networkConfig,
     ResultPartitionManager partitionManager,
     ITaskEventPublisher taskEventPublisher,
-    NetworkBufferPool networkBufferPool,
-    int partitionRequestInitialBackoff,
-    int partitionRequestMaxBackoff,
-    int? maxRequiredBuffersPerGate,
-    int configuredNetworkBuffersPerChannel,
-    int floatingNetworkBuffersPerGate,
-    BufferDebloatConfiguration debloatConfiguration)
+    NetworkBufferPool networkBufferPool)
 {
     private static readonly ILogger Log = FlinkLogging.CreateLogger(typeof(SingleInputGateFactory));
 
     /// <summary>Creates an input gate and all of its input channels.</summary>
-    /// <param name="owningTaskName">the name of the task that reads from the gate</param>
-    /// <param name="networkInputGroup">the group for the metrics of the gate</param>
+    /// <param name="owner">the task that reads from the gate</param>
     /// <param name="gateIndex">the index of the gate within the task</param>
-    /// <param name="consumedResultId">the ID of the consumed intermediate result</param>
-    /// <param name="consumedPartitionType">the type of the consumed partitions</param>
-    /// <param name="consumedPartitions">the partitions to consume, and which subpartitions of them. There is
-    /// one input channel for each of them.</param>
+    /// <param name="igdd">describes the partitions to consume</param>
     /// <param name="metrics">the metrics of the channels</param>
     public SingleInputGate Create(
-        string owningTaskName,
-        IMetricGroup networkInputGroup,
+        ShuffleIOOwnerContext owner,
         int gateIndex,
-        IntermediateDataSetID consumedResultId,
-        ResultPartitionType consumedPartitionType,
-        IReadOnlyList<(ResultPartitionID PartitionId, ResultSubpartitionIndexSet Subpartitions)>
-            consumedPartitions,
+        InputGateDeploymentDescriptor igdd,
         InputChannelMetrics metrics)
     {
+        int numberOfInputChannels = igdd.ShuffleDescriptors.Count;
         GateBuffersSpec gateBuffersSpec = InputGateSpecUtils.CreateGateBuffersSpec(
-            maxRequiredBuffersPerGate,
-            configuredNetworkBuffersPerChannel,
-            floatingNetworkBuffersPerGate,
-            consumedPartitionType,
-            consumedPartitions.Count,
+            networkConfig.MaxRequiredBuffersPerGate,
+            networkConfig.NetworkBuffersPerChannel,
+            networkConfig.FloatingNetworkBuffersPerGate,
+            igdd.ConsumedPartitionType,
+            numberOfInputChannels,
             enableTieredStorage: false);
 
         var inputGate = new SingleInputGate(
-            owningTaskName,
+            owner.OwnerName,
             gateIndex,
-            consumedResultId,
-            consumedPartitionType,
-            consumedPartitions.Count,
+            igdd.ConsumedResultId,
+            igdd.ConsumedPartitionType,
+            numberOfInputChannels,
             CreateBufferPoolFactory(
                 networkBufferPool,
                 gateBuffersSpec.RequiredFloatingBuffers,
                 gateBuffersSpec.TotalFloatingBuffers),
             networkBufferPool,
             new ThroughputCalculator(SystemClock.Instance),
-            MaybeCreateBufferDebloater(owningTaskName, gateIndex, networkInputGroup));
+            MaybeCreateBufferDebloater(owner.OwnerName, gateIndex, owner.InputGroup));
 
-        inputGate.SetInputChannels([.. consumedPartitions.Select((partition, index) =>
-            new LocalRecoveredInputChannel(
+        var subpartitions = new ResultSubpartitionIndexSet(igdd.ConsumedSubpartitionIndexRange);
+        inputGate.SetInputChannels([.. igdd.ShuffleDescriptors.Select((shuffleDescriptor, index) =>
+            CreateInputChannel(
                 inputGate,
                 index,
-                partition.PartitionId,
-                partition.Subpartitions,
-                partitionManager,
-                taskEventPublisher,
-                partitionRequestInitialBackoff,
-                partitionRequestMaxBackoff,
                 gateBuffersSpec.EffectiveExclusiveBuffersPerChannel,
+                shuffleDescriptor,
+                subpartitions,
                 metrics))]);
 
         Log.LogDebug(
-            "{TaskName}: Created {NumberOfChannels} input channels.",
-            owningTaskName,
-            consumedPartitions.Count);
+            "{TaskName}: Created {NumberOfChannels} input channels.", owner.OwnerName, numberOfInputChannels);
         return inputGate;
+    }
+
+    private LocalRecoveredInputChannel CreateInputChannel(
+        SingleInputGate inputGate,
+        int index,
+        int buffersPerChannel,
+        IShuffleDescriptor shuffleDescriptor,
+        ResultSubpartitionIndexSet subpartitions,
+        InputChannelMetrics metrics)
+    {
+        if (shuffleDescriptor is not NettyShuffleDescriptor nettyShuffleDescriptor)
+        {
+            throw new ArgumentException(
+                $"Unsupported ShuffleDescriptor type <{shuffleDescriptor.GetType()}>, only "
+                    + $"<{typeof(NettyShuffleDescriptor)}> is supported");
+        }
+
+        if (!nettyShuffleDescriptor.IsLocalTo(taskExecutorResourceId))
+        {
+            throw new NotSupportedException(
+                $"The partition {shuffleDescriptor.ResultPartitionID} belongs to another TaskManager. The "
+                    + "exchange of records between machines is not supported yet.");
+        }
+
+        return new LocalRecoveredInputChannel(
+            inputGate,
+            index,
+            shuffleDescriptor.ResultPartitionID,
+            subpartitions,
+            partitionManager,
+            taskEventPublisher,
+            networkConfig.PartitionRequestInitialBackoff,
+            networkConfig.PartitionRequestMaxBackoff,
+            buffersPerChannel,
+            metrics);
     }
 
     private BufferDebloater? MaybeCreateBufferDebloater(
         string owningTaskName, int gateIndex, IMetricGroup networkInputGroup)
     {
+        BufferDebloatConfiguration debloatConfiguration = networkConfig.DebloatConfiguration;
         IMetricGroup inputGroup = networkInputGroup.AddGroup(
             gateIndex.ToString(CultureInfo.InvariantCulture));
         if (!debloatConfiguration.IsEnabled)

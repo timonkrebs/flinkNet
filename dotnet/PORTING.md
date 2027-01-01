@@ -225,13 +225,23 @@ has a native C# equivalent:
     `Log.LogInformation`, `LOG.warn` becomes `Log.LogWarning`, and so on, and
     each `{}` in a message gets a name, such as `{File}`. A program sees the
     messages once it has set `FlinkLogging.LoggerFactory`.
-18. **Locks and futures in the runtime**: the thread of a task is interrupted
-    when the task is cancelled. In Java, this neither affects `synchronized` nor
-    the completion of a future. In .NET, `Thread.Interrupt` also breaks `lock`
-    and the locks inside of .NET's own classes. The code of the runtime
-    therefore takes its locks with `using (Synchronized.On(_lock))`, and
-    completes its futures with `FutureUtils.Complete`. Both throw the exception
-    later, when the thread waits for something else.
+18. **Interruptions**: the thread of a task is interrupted when the task is
+    cancelled. In Java, this neither affects `synchronized` nor the completion
+    of a future. In .NET, `Thread.Interrupt` also breaks `lock` and the locks
+    inside of .NET's own classes. Therefore:
+    - Locks are taken with `using (Synchronized.On(_lock))`.
+    - Futures are completed with `FutureUtils.Complete`.
+    - Log messages are written with the methods of `FlinkLoggerExtensions`. The
+      compiler finds them before those of the logging library.
+    - Threads are interrupted with `Interruption.Interrupt`, so that they can
+      put this off. `Interruption.Restore` takes the place of
+      `Thread.currentThread().interrupt()`.
+    - Code that can't be interrupted in Java, and would do damage if it ended
+      halfway, such as the clean-up of a checkpoint, runs within
+      `using (Interruption.Delay())`.
+
+    `CompiledCodeTest` checks the locks and the log messages, and also that each
+    message has the right number of arguments.
 
 ## Porting order (dependency-driven roadmap)
 
@@ -736,7 +746,9 @@ has a native C# equivalent:
      slowly, the pool of the previous one runs empty, and this one has to wait.
      A `BufferDebloater` adapts the size of the buffers to the throughput. The
      buffers are arrays that the garbage collector does not move, in place of
-     Java's off-heap memory (PORT NOTE on `NetworkBufferPool`).
+     Java's off-heap memory (PORT NOTE on `NetworkBufferPool`). When a task is
+     deployed, the `NettyShuffleEnvironment` creates its partitions and gates
+     with their metrics.
    - ✅ what checkpoints need from it: a barrier can overtake records. These are
      then saved with the checkpoint (`IChannelStateWriter`), and read again
      after a restart (`RecoveredInputChannel`). The port fixes some rare cases
@@ -826,32 +838,99 @@ has a native C# equivalent:
      and statistics about latency (`LatencyStats`). ⬜ still missing: the
      registry that passes metrics to reporters, the groups of the JobManager,
      and the service that the web UI asks for metrics.
-   - ⬜ still missing for operators: windows; the operators of sources and
-     sinks, of asynchronous calls and of whole partitions; operators with more
-     than two inputs (`AbstractStreamOperatorV2`); the coordinators, which
-     control the parallel instances of an operator; and the execution of a
-     `StreamTask`, which runs a chain of operators in its mailbox. So far, this
-     class only has what operators need from it.
+   - ✅ mailbox: all code of a task runs in one thread. In a loop, the
+     `MailboxProcessor` processes the next record and executes the mails that
+     others have put into the mailbox of the task, such as a timer or a
+     checkpoint. An operator that waits for something lets the mails of the
+     operators after it run in the meantime (`IMailboxExecutor.Yield`).
+   - ✅ connections of operators: a `StreamPartitioner` selects the instance of
+     the next step that gets a record, for example by its key
+     (`KeyGroupStreamPartitioner<T, TKey>`) or in turn (`RebalancePartitioner`).
+     The `StreamConfig` of an operator has its outputs to other tasks
+     (`NonChainedOutput`) and to the operators of the same chain (`StreamEdge`).
+   - ✅ events of operators: an operator that is created with a factory can
+     exchange events with its coordinator (`IOperatorEventDispatcher`).
+   - ✅ chain of operators: the `RegularOperatorChain<TOut, TOperator>` of a
+     task creates its operators from the `StreamConfig` and calls them directly
+     one after the other. It opens and closes them, tells them about
+     checkpoints, and sends their results to other tasks
+     (`RecordWriterOutput<TOut>`). Mistakes in the configuration, such as an
+     operator that can't read the records of the previous one, are found when
+     the chain is created.
+   - ✅ alignment of checkpoints: a task saves its state when it has received
+     the barrier of a checkpoint from all channels. The
+     `SingleCheckpointBarrierHandler` does not read the channels that have
+     already sent it until then (aligned), lets the barriers overtake the
+     records (unaligned), or switches from the first to the second if it takes
+     too long. With `CheckpointingMode.AtLeastOnce`, the
+     `CheckpointBarrierTracker` only counts the barriers.
+   - ✅ inputs of a task: a `StreamTaskNetworkInput<T>` reads the records of all
+     its channels and combines their watermarks. The
+     `StreamMultipleInputProcessor` reads several inputs in turn, or as the
+     operator selects them (`IInputSelectable`).
+   - ✅ checkpoints of a task: the `SubtaskCheckpointCoordinatorImpl` sends the
+     barrier on, lets all operators take a snapshot of their state, and writes
+     the state in the background (`AsyncCheckpointRunnable`). The result goes
+     to the `ITaskStateManager`.
+   - ✅ chain of operators as a task: a `StreamTask<TOut, TOperator>` restores
+     the state of its operators, reads their input, fires their timers and takes
+     their checkpoints, all in its mailbox. At its end, it waits until its last
+     records are part of a checkpoint. It also closes everything if it fails or
+     is cancelled. The `OneInputStreamTask<TIn, TOut>` is for operators with one
+     input, the `TwoInputStreamTask<TIn1, TIn2, TOut>` for those with two. A
+     background part of a checkpoint that is stuck does not hold up the next
+     checkpoint, and a task that is cancelled early closes all its operators
+     (PORT NOTEs on `StreamTask`).
+   - ✅ tasks: a `RuntimeTask` (Java's `Task`) runs such a chain in a thread of
+     its own. It creates its partitions and gates, reports its state to the
+     `ITaskManagerActions`, and releases everything at the end. If it is
+     cancelled, its thread is interrupted until it ends. In .NET, this does not
+     end every kind of waiting, such as reading from a network connection. The
+     runtime context of a function therefore also has a `CancellationToken`, an
+     addition of the port (PORT NOTE on `IRuntimeContext`). If a function fails
+     and its `Close` method fails as well, Java ends the process with all its
+     other tasks. In the port, only this task fails (PORT NOTE on `RuntimeTask`).
+   - ✅ sources in a job: a `SourceOperator<TOut, TSplit>` reads the records of
+     an `ISourceReader<T, TSplit>`, creates their timestamps and watermarks, also
+     per split, and keeps the splits in its state. It waits, or pauses single
+     splits, while it is too far ahead of the other sources in event time. The
+     `SourceOperatorStreamTask<T>` runs it as the first operator of a chain.
+     Readers can also start checkpoints themselves
+     (`IExternallyInducedSourceReader<T, TSplit>`). The main differences from
+     Java, each with a PORT NOTE: a source that is drained while it waits for its
+     first checkpoint ends its data only once. If the future of a reader fails,
+     only its task fails, and not the whole process. And if a reader gets to a
+     checkpoint that has already been aborted, the source goes on. In Java, it is
+     never read again.
+   - ⬜ still missing for tasks: unaligned checkpoints, because the records that
+     a barrier overtakes cannot be saved yet. A task refuses to start with them.
+     The files of the distributed cache (`FileCache`), managed memory, and the
+     service that starts the tasks of a TaskManager in its slots
+     (`TaskExecutor`). Inputs that are sorted, input splits and broadcast
+     variables, as batch jobs use them.
+   - ⬜ still missing for operators: windows; the operators of sinks, of
+     asynchronous calls and of whole partitions; operators with more than two
+     inputs (`AbstractStreamOperatorV2`), and sources that are chained to them;
+     watermarks that a program declares itself; and the coordinators, which
+     control the parallel instances of an operator, and assign the splits of a
+     source.
    - ⬜ still missing for state: the state backends that keep state on disk
      (RocksDB, ForSt), with incremental checkpoints and shared files; the
      changelog; the asynchronous access to state (`State.V2`); compressed
      checkpoints (Snappy); local recovery; the merging of files; queryable
-     state; metrics about the latency and size of state; and how tasks report
-     their part of a checkpoint to the JobManager.
+     state; and metrics about the latency and size of state.
    - ⬜ still missing in the exchange of records: partitions in files, as batch
      jobs use them, with compression and tiered storage; channels to other
      machines (Netty → System.IO.Pipelines/Kestrel transport), including those
-     whose partition is not known yet (`UnknownInputChannel`); and
-     `NettyShuffleEnvironment` with its configuration, which creates all this
-     when a task is deployed.
+     whose partition is not known yet (`UnknownInputChannel`).
    - Notes for the next parts: the executors of the runtime have to suppress the
      flow of the execution context (`ExecutionContext.SuppressFlow`). Otherwise,
-     the `FileSystemSafetyNet` of a task would also close files of the runtime. A
-     task should only be interrupted while it runs or waits in the code of the
-     user: if a thread is interrupted in the moment in which it completes a
-     future, .NET can miss to wake up those that wait for it. The process of a
-     TaskManager should use the server garbage collector: restoring a million
-     strings as keys takes half as long with it.
+     the `FileSystemSafetyNet` of a task would also close files of the runtime.
+     The process of a TaskManager should use the server garbage collector: a job
+     with a million keys runs almost twice as fast with it, and its state is
+     restored in half the time. When a job is cancelled, the JobManager has to
+     release the partitions of the tasks that have already finished. Nobody else
+     does this if their consumers have not requested them yet.
 6. ⬜ `flink-streaming-java`, `flink-clients`, `flink-table/*`.
 
 Non-goals for now: Scala APIs, YARN/Mesos deployments, the web UI, and

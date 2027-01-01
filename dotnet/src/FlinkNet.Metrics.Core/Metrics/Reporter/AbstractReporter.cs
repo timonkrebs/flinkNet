@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Metrics.Reporter;
@@ -54,7 +55,7 @@ public abstract class AbstractReporter : IMetricReporter, ICharacterFilter
     public void NotifyOfAddedMetric(IMetric metric, string metricName, IMetricGroup group)
     {
         string name = group.GetMetricIdentifier(metricName, this);
-        lock (SyncRoot)
+        using (Synchronized.On(SyncRoot))
         {
             switch (metric.GetMetricType())
             {
@@ -82,7 +83,7 @@ public abstract class AbstractReporter : IMetricReporter, ICharacterFilter
 
     public void NotifyOfRemovedMetric(IMetric metric, string metricName, IMetricGroup group)
     {
-        lock (SyncRoot)
+        using (Synchronized.On(SyncRoot))
         {
             switch (metric.GetMetricType())
             {

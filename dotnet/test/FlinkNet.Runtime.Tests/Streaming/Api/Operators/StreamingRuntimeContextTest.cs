@@ -179,7 +179,12 @@ public class StreamingRuntimeContextTest
     [Fact]
     public void TestProperties()
     {
-        var environment = new TestEnvironment { ExternalResourceInfoProvider = new Gpus() };
+        using var cancellation = new CancellationTokenSource();
+        var environment = new TestEnvironment
+        {
+            ExternalResourceInfoProvider = new Gpus(),
+            CancellationToken = cancellation.Token,
+        };
         var operatorID = new OperatorID();
         var processingTimeService = new TestProcessingTimeService();
         StreamingRuntimeContext context =
@@ -193,6 +198,10 @@ public class StreamingRuntimeContextTest
         Assert.Equal(environment.JobID, context.GetJobInfo().JobId);
         Assert.Same(environment.TaskInfo, context.GetTaskInfo());
         Assert.Equal("gpu", Assert.Single(context.GetExternalResourceInfos("gpu")).GetProperty("name"));
+
+        Assert.False(context.CancellationToken.IsCancellationRequested);
+        cancellation.Cancel();
+        Assert.True(context.CancellationToken.IsCancellationRequested);
     }
 
     private void AssertConfigWasApplied(TypeSerializer serializer)

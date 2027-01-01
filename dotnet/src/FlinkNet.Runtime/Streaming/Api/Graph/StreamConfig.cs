@@ -46,8 +46,7 @@ using Configuration = FlinkNet.Configuration.Configuration;
 /// <para>PORT NOTE: in Java, objects such as the operator with its function are serialized. The port keeps
 /// them in memory: the configuration gets a copy (see <see cref="InstantiationUtil.Clone{T}"/>), and so does
 /// everyone who reads the object. It is therefore visible at once, and several parallel instances of an
-/// operator can read the same configuration at the same time. How an operator is connected with others
-/// follows with the tasks.</para>
+/// operator can read the same configuration at the same time.</para>
 /// </summary>
 /// <param name="configuration">The configuration that holds the values.</param>
 [Internal]
@@ -90,9 +89,14 @@ public class StreamConfig(Configuration configuration)
             .NoDefaultValue()
             .WithDescription("If state backend is specified, whether it uses managed memory.");
 
+    private const string ChainedOutputs = "chainedOutputs";
+    private const string ChainedTaskConfig = "chainedTaskConfig_";
     private const string Inputs = "inputs";
     private const string TypeSerializerOut = "typeSerializer_out";
     private const string TypeSerializerSideOutPrefix = "typeSerializer_sideout_";
+    private const string OperatorNonChainedOutputs = "opNonChainedOutputs";
+    private const string VertexNonChainedOutputs = "vertexNonChainedOutputs";
+    private const string InStreamEdges = "inStreamEdges";
     private const string OperatorNameKey = "operatorName";
     private const string OperatorIDKey = "operatorID";
     private const string AdditionalMetricVariables = "additionalmetricvariables";
@@ -142,20 +146,22 @@ public class StreamConfig(Configuration configuration)
     private T? GetObject<T>(string key, string failure)
         where T : class
     {
+        object? value = GetRawObject(key, failure);
         try
         {
-            if (_removedKeys.Contains(key))
-            {
-                throw new InvalidOperationException($"{key} has been removed.");
-            }
-
-            return Configuration.GetRawValue(key) is { } value ? (T)InstantiationUtil.Clone(value) : null;
+            return value is null ? null : (T)InstantiationUtil.Clone(value);
         }
         catch (Exception e)
         {
             throw new StreamTaskException(failure, e);
         }
     }
+
+    private object? GetRawObject(string key, string failure) =>
+        _removedKeys.Contains(key)
+            ? throw new StreamTaskException(
+                failure, new InvalidOperationException($"{key} has been removed."))
+            : Configuration.GetRawValue(key);
 
     // ------------------------------------------------------------------------
     //  Configured Properties
@@ -306,6 +312,69 @@ public class StreamConfig(Configuration configuration)
         set => Configuration.SetString(OperatorNameKey, value!);
     }
 
+    /// <summary>Sets the operator level non-chained outputs.</summary>
+    public void SetOperatorNonChainedOutputs(IEnumerable<NonChainedOutput> nonChainedOutputs) =>
+        SetObject(OperatorNonChainedOutputs, nonChainedOutputs.ToArray());
+
+    public IReadOnlyList<NonChainedOutput> GetOperatorNonChainedOutputs() =>
+        GetObject<NonChainedOutput[]>(
+            OperatorNonChainedOutputs, "Could not instantiate non chained outputs.") ?? [];
+
+    public void SetChainedOutputs(IEnumerable<StreamEdge> chainedOutputs) =>
+        SetObject(ChainedOutputs, chainedOutputs.ToArray());
+
+    public IReadOnlyList<StreamEdge> GetChainedOutputs() =>
+        GetObject<StreamEdge[]>(ChainedOutputs, "Could not instantiate chained outputs.") ?? [];
+
+    public void SetInPhysicalEdges(IEnumerable<StreamEdge> inEdges) =>
+        SetObject(InStreamEdges, inEdges.ToArray());
+
+    public IReadOnlyList<StreamEdge> GetInPhysicalEdges() =>
+        GetObject<StreamEdge[]>(InStreamEdges, "Could not instantiate inputs.") ?? [];
+
+    /// <summary>Sets the job vertex level non-chained outputs. The given output list must have the same order
+    /// with the data sets that the job vertex produces.</summary>
+    public void SetVertexNonChainedOutputs(IEnumerable<NonChainedOutput> nonChainedOutputs) =>
+        SetObject(VertexNonChainedOutputs, nonChainedOutputs.ToArray());
+
+    public IReadOnlyList<NonChainedOutput> GetVertexNonChainedOutputs() =>
+        GetObject<NonChainedOutput[]>(
+            VertexNonChainedOutputs, "Could not instantiate outputs in order.") ?? [];
+
+    /// <summary>
+    /// Sets the configurations of the operators that are chained to this one, by their
+    /// <see cref="VertexID"/>. They must be complete.
+    ///
+    /// <para>PORT NOTE: the objects that a configuration holds, such as the function of an operator, never
+    /// change, since everyone who reads one of them gets a copy. So they are shared here, and with those who
+    /// read the configurations.</para>
+    /// </summary>
+    public void SetTransitiveChainedTaskConfigs(IReadOnlyDictionary<int, StreamConfig>? chainedTaskConfigs)
+    {
+        if (chainedTaskConfigs is not null)
+        {
+            Configuration.SetValueInternal(ChainedTaskConfig, CopyConfigs(chainedTaskConfigs), false);
+        }
+    }
+
+    public Dictionary<int, StreamConfig> GetTransitiveChainedTaskConfigs() =>
+        CopyConfigs(
+            (IReadOnlyDictionary<int, StreamConfig>?)GetRawObject(
+                ChainedTaskConfig, "Could not instantiate configuration.")
+                ?? ImmutableDictionary<int, StreamConfig>.Empty);
+
+    private static Dictionary<int, StreamConfig> CopyConfigs(
+        IReadOnlyDictionary<int, StreamConfig> configs) =>
+        configs.ToDictionary(
+            entry => entry.Key, entry => new StreamConfig(new Configuration(entry.Value.Configuration)));
+
+    public Dictionary<int, StreamConfig> GetTransitiveChainedTaskConfigsWithSelf()
+    {
+        Dictionary<int, StreamConfig> chainedTaskConfigs = GetTransitiveChainedTaskConfigs();
+        chainedTaskConfigs[VertexID] = this;
+        return chainedTaskConfigs;
+    }
+
     public int ChainIndex
     {
         get => Configuration.Get(ChainIndexOption);
@@ -420,13 +489,17 @@ public class StreamConfig(Configuration configuration)
     /// <summary>
     /// In general, we don't clear any configuration. However, the <see cref="SerializedUdf"/> may be very
     /// large when operator includes some large objects, the <see cref="SerializedUdf"/> is used to create a
-    /// StreamOperator and usually only needs to be called once. It can be cleared to reduce the memory after
-    /// the task is initialized.
+    /// StreamOperator and usually only needs to be called once. The configurations of the chained operators
+    /// may be large as well, since those of all non-head operators in the chain are stored in the first one.
+    /// They can be cleared to reduce the memory after the task is initialized.
     /// </summary>
     public void ClearInitialConfigs()
     {
         _removedKeys.Add(SerializedUdf);
         Configuration.RemoveKey(SerializedUdf);
+
+        _removedKeys.Add(ChainedTaskConfig);
+        Configuration.RemoveKey(ChainedTaskConfig);
     }
 
     public override string ToString()
@@ -436,8 +509,22 @@ public class StreamConfig(Configuration configuration)
         CultureInfo culture = CultureInfo.InvariantCulture;
         builder.Append(culture, $"\nNumber of non-chained inputs: {NumberOfNetworkInputs}");
         builder.Append(culture, $"\nNumber of non-chained outputs: {NumberOfOutputs}");
+        builder.Append("\nPartitioning:");
+        foreach (NonChainedOutput output in GetOperatorNonChainedOutputs())
+        {
+            builder.Append(culture, $"\n\t{output.DataSetId}: {output.Partitioner}");
+        }
+
+        IReadOnlyList<StreamEdge> chainedOutputs = GetChainedOutputs();
+        builder.Append(culture, $"\nChained subtasks: [{string.Join(", ", chainedOutputs)}]");
         builder.Append(
             culture, $"\nOperator: {GetStreamOperatorFactoryClass()?.Name.Split('`')[0] ?? "Missing"}");
+        if (IsChainStart && chainedOutputs.Count > 0 && !_removedKeys.Contains(ChainedTaskConfig))
+        {
+            builder.Append("\n\n\n---------------------\nChained task configs\n---------------------\n");
+            builder.AppendJoin("\n", GetTransitiveChainedTaskConfigs().Values);
+        }
+
         return builder.ToString();
     }
 
@@ -461,7 +548,12 @@ public class StreamConfig(Configuration configuration)
         PassThrough,
     }
 
-    /// <summary>Interface representing chained inputs.</summary>
+    /// <summary>
+    /// Interface representing chained inputs.
+    ///
+    /// <para>PORT NOTE: <c>SourceInputConfig</c>, for sources in the same chain, follows with the operators
+    /// that have more than two inputs.</para>
+    /// </summary>
     public interface IInputConfig
     {
     }

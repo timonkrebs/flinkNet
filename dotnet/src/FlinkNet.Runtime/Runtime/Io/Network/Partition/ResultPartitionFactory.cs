@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Runtime.Deployment;
 using FlinkNet.Runtime.Io.Network.Buffers;
 using FlinkNet.Runtime.Shuffle;
 using Microsoft.Extensions.Logging;
@@ -27,8 +28,7 @@ namespace FlinkNet.Runtime.Io.Network.Partition;
 /// Factory for <see cref="ResultPartition"/>.
 ///
 /// <para>PORT NOTE: only pipelined partitions are supported so far. The others, which write their data to
-/// files, follow with batch jobs. Java reads the description of the partition from a
-/// <c>ResultPartitionDeploymentDescriptor</c>, which follows with the deployment of tasks.</para>
+/// files, follow with batch jobs.</para>
 /// </summary>
 public class ResultPartitionFactory(
     ResultPartitionManager partitionManager,
@@ -43,20 +43,19 @@ public class ResultPartitionFactory(
 
     /// <summary>Creates a partition with a buffer pool of a suitable size.</summary>
     public ResultPartition Create(
-        string taskNameWithSubtaskAndId,
-        int partitionIndex,
-        ResultPartitionID id,
-        ResultPartitionType type,
-        int numberOfSubpartitions,
-        int maxParallelism) =>
-        Create(
+        string taskNameWithSubtaskAndId, int partitionIndex, ResultPartitionDeploymentDescriptor desc)
+    {
+        ResultPartition partition = Create(
             taskNameWithSubtaskAndId,
             partitionIndex,
-            id,
-            type,
-            numberOfSubpartitions,
-            maxParallelism,
-            CreateBufferPoolFactory(numberOfSubpartitions, type));
+            desc.ShuffleDescriptor.ResultPartitionID,
+            desc.PartitionType,
+            desc.NumberOfSubpartitions,
+            desc.MaxParallelism,
+            CreateBufferPoolFactory(desc.NumberOfSubpartitions, desc.PartitionType));
+        partition.IsNumberOfPartitionConsumerUndefined = desc.IsNumberOfPartitionConsumerUndefined;
+        return partition;
+    }
 
     [VisibleForTesting]
     public ResultPartition Create(

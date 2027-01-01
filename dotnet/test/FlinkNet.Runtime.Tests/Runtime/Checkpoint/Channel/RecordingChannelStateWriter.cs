@@ -26,17 +26,17 @@ namespace FlinkNet.Tests.Runtime.Checkpoint.Channel;
 /// the contract and records the buffers that it gets.</summary>
 public sealed class RecordingChannelStateWriter : IChannelStateWriter
 {
-    private readonly Dictionary<InputChannelInfo, List<IBuffer>> _addedInput = [];
+    private readonly List<(InputChannelInfo Channel, IBuffer Buffer)> _addedInput = [];
     private readonly Dictionary<ResultSubpartitionInfo, List<IBuffer>> _addedOutput = [];
 
     public long LastStartedCheckpointId { get; private set; } = -1;
 
-    /// <summary>All buffers of input channels.</summary>
-    public IEnumerable<IBuffer> AddedInput => _addedInput.Values.SelectMany(buffers => buffers);
+    /// <summary>All buffers of input channels, in the order in which they were added.</summary>
+    public IEnumerable<IBuffer> AddedInput => _addedInput.Select(added => added.Buffer);
 
     /// <summary>The recorded buffers of an input channel.</summary>
     public IReadOnlyList<IBuffer> GetAddedInput(InputChannelInfo info) =>
-        _addedInput.GetValueOrDefault(info, []);
+        [.. _addedInput.Where(added => added.Channel == info).Select(added => added.Buffer)];
 
     /// <summary>The recorded buffers of a subpartition.</summary>
     public IReadOnlyList<IBuffer> GetAddedOutput(ResultSubpartitionInfo info) =>
@@ -70,7 +70,7 @@ public sealed class RecordingChannelStateWriter : IChannelStateWriter
         {
             while (data.MoveNext())
             {
-                Add(_addedInput, info, data.Current);
+                _addedInput.Add((info, data.Current));
             }
         }
     }

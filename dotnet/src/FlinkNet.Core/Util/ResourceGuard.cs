@@ -125,7 +125,7 @@ public sealed class ResourceGuard : IDisposable
 
         if (isInterrupted)
         {
-            Thread.CurrentThread.Interrupt();
+            Interruption.Restore();
         }
     }
 
