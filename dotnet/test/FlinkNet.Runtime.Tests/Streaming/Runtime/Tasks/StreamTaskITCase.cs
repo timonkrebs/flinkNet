@@ -103,19 +103,30 @@ public sealed class StreamTaskITCase : IDisposable
         Assert.Contains("Could not parse value 'a'", failure.Message);
     }
 
+    /// <summary>Not in Java: if the writer of another output can't be created.</summary>
+    [Fact]
+    public void TestRecordWriterClosedIfNextOneCannotBeCreated()
+    {
+        Exception failure = TestRecordWriterClosedOnError(timeoutOfNextOutput: -2);
+        Assert.NotNull(ExceptionUtils.FindException<ArgumentOutOfRangeException>(failure));
+    }
+
     private static Exception TestRecordWriterClosedOnError(
         IStreamOperatorFactory<string>? operatorFactory = null,
         Configuration? taskManagerConfiguration = null,
-        ITaskManagerActions? taskManagerActions = null)
+        ITaskManagerActions? taskManagerActions = null,
+        long timeoutOfNextOutput = 1)
     {
         var chain = new TestChain();
         // The thread that flushes the output is only started if there is a timeout.
         chain.Main(
                 operatorFactory ?? SimpleOperatorFactory.Of(new StreamTaskTest.IdentityOperator()),
                 StringSerializer.Instance)
-            .Send(bufferTimeout: 1);
+            .Send(bufferTimeout: 1)
+            .Send(bufferTimeout: timeoutOfNextOutput);
         var writer = new StreamTaskTest.FlushCountingWriter();
-        RuntimeTask task = new TestTaskBuilder(new FixedWriters(writer))
+        var nextWriter = new StreamTaskTest.FlushCountingWriter();
+        RuntimeTask task = new TestTaskBuilder(new FixedWriters(writer, nextWriter))
         {
             Invokable = typeof(NoOpStreamTask),
             TaskConfiguration = chain.CreateTaskConfiguration(),
@@ -128,6 +139,7 @@ public sealed class StreamTaskITCase : IDisposable
 
         Assert.Equal(ExecutionState.Failed, task.ExecutionState);
         writer.AssertNoMoreFlushes();
+        nextWriter.AssertNoMoreFlushes();
         return task.FailureCause!;
     }
 

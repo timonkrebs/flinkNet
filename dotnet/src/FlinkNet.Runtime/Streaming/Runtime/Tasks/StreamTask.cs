@@ -1275,13 +1275,23 @@ public abstract class StreamTask
         };
     }
 
+    /// <remarks>PORT NOTE: if one of the writers can't be created, Java doesn't close the previous ones.
+    /// Their threads then go on flushing until the process ends.</remarks>
     private static List<RecordWriter<SerializationDelegate<StreamElement>>> CreateRecordWriters(
         StreamConfig configuration, IEnvironment environment)
     {
         var recordWriters = new List<RecordWriter<SerializationDelegate<StreamElement>>>();
-        foreach (NonChainedOutput streamOutput in configuration.GetVertexNonChainedOutputs())
+        try
         {
-            recordWriters.Add(CreateRecordWriter(streamOutput, recordWriters.Count, environment));
+            foreach (NonChainedOutput streamOutput in configuration.GetVertexNonChainedOutputs())
+            {
+                recordWriters.Add(CreateRecordWriter(streamOutput, recordWriters.Count, environment));
+            }
+        }
+        catch (Exception e)
+        {
+            ExceptionDispatchInfo.Throw(IOUtils.RunAfterFailure(
+                e, [.. recordWriters.Select(writer => (Action)writer.Dispose)]));
         }
         return recordWriters;
     }
