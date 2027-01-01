@@ -508,7 +508,7 @@ public class RpcEndpointLifecycleTest(RpcServiceFixture fixture) : IClassFixture
             RpcEndpoint rpcEndpoint, IReadOnlyDictionary<string, string> loggingContext)
         {
             IRpcServer server = _rpcService.StartServer(rpcEndpoint, loggingContext);
-            CloseAsync().OrTimeout().GetAwaiter().GetResult();
+            CloseAsync().WaitOrTimeout();
             return server;
         }
 

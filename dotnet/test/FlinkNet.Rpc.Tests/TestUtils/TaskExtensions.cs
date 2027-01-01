@@ -45,6 +45,14 @@ public static class TaskExtensions
         return await task;
     }
 
+    /// <summary>Like <see cref="OrTimeout(Task)"/>, for code that has to block. It can't block on
+    /// <see cref="OrTimeout(Task)"/> itself: what follows an <c>await</c> in a test runs in one of the few
+    /// threads for tests, and if all of them block like this, nobody continues.</summary>
+    public static void WaitOrTimeout(this Task task) => task.WaitAsync(Limit).GetAwaiter().GetResult();
+
+    /// <inheritdoc cref="WaitOrTimeout(Task)"/>
+    public static T WaitOrTimeout<T>(this Task<T> task) => task.WaitAsync(Limit).GetAwaiter().GetResult();
+
     /// <summary>Waits until a signal is set, but fails if this takes so long that something must have gone
     /// wrong.</summary>
     public static void WaitOrTimeout(this ManualResetEventSlim signal)

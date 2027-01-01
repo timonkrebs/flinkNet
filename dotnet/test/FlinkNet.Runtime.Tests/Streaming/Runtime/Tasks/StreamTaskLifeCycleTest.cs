@@ -241,7 +241,7 @@ public class StreamTaskLifeCycleTest
                 new CheckpointMetaData(i + 1, startTime),
                 CheckpointOptions.ForCheckpointWithDefaultLocation());
             RunMailsUntil(testHarness.Task, checkpoint);
-            Assert.True(WaitFor(checkpoint));
+            Assert.True(checkpoint.WaitOrTimeout());
             Assert.True(
                 SpinWait.SpinUntil(() => testHarness.TaskStateManager.Reports.ContainsKey(i + 1), 60_000));
             return testHarness.TaskStateManager.Reports[i + 1].Metrics.CheckpointStartDelayNanos;
@@ -532,7 +532,7 @@ public class StreamTaskLifeCycleTest
                 },
             });
 
-        Assert.False(WaitFor(checkpoint!));
+        Assert.False(checkpoint!.WaitOrTimeout());
         Assert.Contains(nameof(CancelCheckpointMarker), writer.Calls);
         Assert.True(testHarness.Task.IsRunning);
     }

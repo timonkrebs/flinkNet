@@ -336,7 +336,7 @@ public class SourceOperatorStreamTaskTest
                 new CheckpointMetaData(id, id), CheckpointOptions.ForCheckpointWithDefaultLocation())),
         ];
         testHarness.ProcessAll();
-        Assert.All(triggered, triggeredCheckpoint => Assert.True(WaitFor(triggeredCheckpoint)));
+        Assert.All(triggered, triggeredCheckpoint => Assert.True(triggeredCheckpoint.WaitOrTimeout()));
         Assert.Equal([2, 3], GetBarriers(testHarness));
         Assert.Equal([(2, 10), (3, 13)], reader.Checkpoints);
         // Nothing is known any more about the first one.
@@ -400,7 +400,7 @@ public class SourceOperatorStreamTaskTest
         testHarness.WaitForTaskCompletion();
         testHarness.FinishProcessing();
 
-        Assert.True(WaitFor(triggered));
+        Assert.True(triggered.WaitOrTimeout());
         WaitForReport(testHarness);
         Assert.Equal(2, testHarness.TaskStateManager.NotifiedCompletedCheckpointId);
     }
@@ -600,7 +600,7 @@ public class SourceOperatorStreamTaskTest
             new CheckpointMetaData(1, 1), CheckpointOptions.ForCheckpointWithDefaultLocation());
         testHarness.Task.Cancel();
 
-        Assert.False(WaitFor(triggered));
+        Assert.False(triggered.WaitOrTimeout());
         Assert.Equal(1, Assert.Single(testHarness.Environment.DeclinedCheckpoints).CheckpointId);
         Assert.Equal([new CancelCheckpointMarker(1)], testHarness.Output);
     }
@@ -670,7 +670,7 @@ public class SourceOperatorStreamTaskTest
         // checkpoint is completed will block.
         GetReader<MockSourceReader>(testHarness).MarkAvailable();
         ProcessUntil(testHarness, triggered);
-        Assert.True(WaitFor(triggered));
+        Assert.True(triggered.WaitOrTimeout());
         ProcessUntil(testHarness, testHarness.Task.NotifyCheckpointCompleteAsync(checkpointId));
         WaitForReport(testHarness);
     }

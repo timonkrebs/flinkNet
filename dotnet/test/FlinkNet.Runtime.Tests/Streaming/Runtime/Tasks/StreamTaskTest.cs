@@ -195,7 +195,7 @@ public class StreamTaskTest
                     () => task.HandleAsyncException(ExpectedErrorMessage, expectedException)).Sync(),
             });
 
-        Exception actualException = WaitFor(testHarness.Environment.ExternalFailure);
+        Exception actualException = testHarness.Environment.ExternalFailure.WaitOrTimeout();
         Assert.IsType<AsynchronousException>(actualException);
         Assert.Equal(ExpectedErrorMessage, actualException.Message);
         Assert.Same(expectedException, actualException.InnerException);
@@ -214,7 +214,7 @@ public class StreamTaskTest
         testHarness.Task.HandleAsyncException(ExpectedErrorMessage, expectedException);
 
         // expect an AsynchronousException containing the supplied error details
-        Exception actualException = WaitFor(testHarness.Environment.ExternalFailure);
+        Exception actualException = testHarness.Environment.ExternalFailure.WaitOrTimeout();
         Assert.IsType<AsynchronousException>(actualException);
         Assert.Equal(ExpectedErrorMessage, actualException.Message);
         Assert.Same(expectedException, actualException.InnerException);
@@ -323,7 +323,7 @@ public class StreamTaskTest
 
         Task<bool> checkpoint = TriggerCheckpoint(harness.Task, 44L);
         harness.ProcessAll();
-        Assert.True(WaitFor(checkpoint));
+        Assert.True(checkpoint.WaitOrTimeout());
     }
 
     /// <summary>Tests that in case of a failing AsyncCheckpointRunnable all operator snapshot results are
@@ -1331,7 +1331,7 @@ public class StreamTaskTest
                     },
                 });
 
-        Assert.False(WaitFor(checkpoint!));
+        Assert.False(checkpoint!.WaitOrTimeout());
         Assert.Equal([new CancelCheckpointMarker(7L)], testHarness.Output);
         (long checkpointId, CheckpointException cause) =
             Assert.Single(testHarness.Environment.DeclinedCheckpoints);
@@ -1827,8 +1827,6 @@ public class StreamTaskTest
 
     /// <summary>Waits in the thread of the test. This must also be the thread in which it creates a task
     /// and cleans it up.</summary>
-    internal static T WaitFor<T>(Task<T> future) => future.OrTimeout().GetAwaiter().GetResult();
-
     private static void WaitUninterruptibly(ManualResetEventSlim latch)
     {
         while (true)

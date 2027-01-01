@@ -157,7 +157,7 @@ public class RestoreStreamTaskTest
             new CheckpointMetaData(CheckpointId, 1L), CheckpointOptions.ForCheckpointWithDefaultLocation());
         testHarness.ProcessAll();
         Assert.True(checkpoint.IsCompletedSuccessfully);
-        WaitFor(testHarness.TaskStateManager.FirstReport);
+        testHarness.TaskStateManager.FirstReport.WaitOrTimeout();
 
         testHarness.WaitForTaskCompletion();
         testHarness.FinishProcessing();
@@ -167,7 +167,6 @@ public class RestoreStreamTaskTest
         return new JobManagerTaskRestore(CheckpointId, stateHandles);
     }
 
-    private static void WaitFor(Task future) => future.OrTimeout().GetAwaiter().GetResult();
 
     /// <summary>Records from which checkpoint it is restored.</summary>
     private class RestoreWatchOperator(SharedReference<Dictionary<OperatorID, long>> restoredOperators)
