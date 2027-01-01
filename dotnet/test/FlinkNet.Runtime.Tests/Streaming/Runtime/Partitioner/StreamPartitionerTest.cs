@@ -202,6 +202,20 @@ public class RebalancePartitionerTest()
             AssertSelectedChannel((initialChannel + i) % numberOfChannels);
         }
     }
+
+    /// <summary>Not in Java: the instances of a step don't all start with the same channel.</summary>
+    [Fact]
+    public void TestStartsWithRandomChannel()
+    {
+        var initialChannels = new HashSet<int>();
+        for (int i = 0; i < 200; i++)
+        {
+            var partitioner = new RebalancePartitioner();
+            partitioner.Setup(3);
+            initialChannels.Add(partitioner.SelectChannel(SerializationDelegate));
+        }
+        Assert.Equal(3, initialChannels.Count);
+    }
 }
 
 /// <summary>Tests for <see cref="RescalePartitioner"/>. Java's <c>testExecutionGraphGeneration</c> follows

@@ -80,6 +80,8 @@ public class StreamEdgeTest
             edge.ToString());
 
         Assert.Throws<ArgumentOutOfRangeException>(() => edge.BufferTimeout = -2);
+        edge.BufferTimeout = 50;
+        Assert.Equal(50, edge.BufferTimeout);
         Assert.Equal(0, new StreamEdge(_source, _target, 0, null, null).BufferTimeout);
     }
 

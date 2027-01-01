@@ -379,6 +379,64 @@ public class TaskMailboxProcessorTest
         Assert.Equal(5, mailboxProcessor.MailboxMetricsControl.MailCounter.Count);
     }
 
+    /// <summary>Not in Java: after each mail, the task is idle again. A single step only executes one
+    /// mail.</summary>
+    [Fact]
+    public void TestSuspensionTimerGoesOnAfterMail()
+    {
+        var timer = new RecordingTimer();
+        var mailboxProcessor = new MailboxProcessor(controller =>
+        {
+            timer.MarkStart();
+            controller.SuspendDefaultAction(timer);
+        });
+        IMailboxExecutor executor = mailboxProcessor.GetMainMailboxExecutor();
+        Assert.True(mailboxProcessor.RunMailboxStep());
+
+        executor.Execute(() => timer.Events.Add("mail 1"), "mail 1");
+        executor.Execute(() => timer.Events.Add("mail 2"), "mail 2");
+        Assert.True(mailboxProcessor.RunMailboxStep());
+        Assert.Equal(["start", "end", "mail 1", "start"], timer.Events);
+        Assert.True(mailboxProcessor.RunMailboxStep());
+        Assert.False(mailboxProcessor.RunMailboxStep());
+        Assert.Equal(["start", "end", "mail 1", "start", "end", "mail 2", "start"], timer.Events);
+
+        // mail 4 is not there yet when the loop takes all mails
+        timer.Events.Clear();
+        executor.Execute(
+            () =>
+            {
+                timer.Events.Add("mail 3");
+                executor.Execute(() => timer.Events.Add("mail 4"), "mail 4");
+                executor.Execute(mailboxProcessor.AllActionsCompleted, "end");
+            },
+            "mail 3");
+        mailboxProcessor.RunMailboxLoop();
+        Assert.Equal(["end", "mail 3", "start", "end", "mail 4", "start"], timer.Events.Take(6));
+        Assert.Equal("start", timer.Events[^1]);
+    }
+
+    /// <summary>Not in Java: a single step after <see cref="MailboxProcessor.Suspend"/> resumes the
+    /// mailbox.</summary>
+    [Fact]
+    public void TestSingleStepAfterSuspend()
+    {
+        int actions = 0;
+        var mailboxProcessor = new MailboxProcessor(_ => actions++);
+
+        mailboxProcessor.Suspend();
+        Assert.True(mailboxProcessor.RunSingleMailboxLoop());
+        Assert.Equal(0, actions);
+        Assert.True(mailboxProcessor.RunSingleMailboxLoop());
+        Assert.Equal(1, actions);
+
+        mailboxProcessor.Suspend();
+        Assert.True(mailboxProcessor.RunMailboxStep());
+        Assert.Equal(1, actions);
+        Assert.True(mailboxProcessor.RunMailboxStep());
+        Assert.Equal(2, actions);
+    }
+
     /// <summary>Not in Java: a suspension can be resumed from any thread, also twice or if the mailbox is
     /// closed, and the default action can only be suspended once.</summary>
     [Fact]

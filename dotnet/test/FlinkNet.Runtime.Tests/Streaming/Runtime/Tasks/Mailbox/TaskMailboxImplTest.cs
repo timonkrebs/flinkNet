@@ -286,6 +286,21 @@ public sealed class TaskMailboxImplTest : IDisposable
         Assert.Equal([mailA, mailB], _taskMailbox.Drain());
         Assert.Equal(0, _taskMailbox.Size);
         Assert.False(_taskMailbox.HasMail());
+        Assert.False(_taskMailbox.CreateBatch());
+    }
+
+    /// <summary>Not in Java: an urgent mail that could go to the batch directly is rejected as well if the
+    /// mailbox doesn't accept mails any more.</summary>
+    [Fact]
+    public void TestRejectsUrgentMailAfterQuiesce()
+    {
+        _taskMailbox.Put(new Mail(NoOp, DefaultPriority, "mail"));
+        Assert.True(_taskMailbox.CreateBatch());
+        _taskMailbox.Quiesce();
+
+        Assert.Throws<MailboxClosedException>(() => _taskMailbox.Put(
+            new Mail(Urgent(), NoOp, DefaultPriority, "urgent mail")));
+        Assert.Equal(1, _taskMailbox.Size);
     }
 
     [Fact]
