@@ -71,7 +71,12 @@ public sealed class RuntimeTaskTest : IDisposable
     private readonly RecordingTaskManagerActions _taskManagerActions = new();
 
     public RuntimeTaskTest() =>
-        _shuffleEnvironment = new NettyShuffleEnvironmentBuilder { TaskManagerLocation = _location }.Build();
+        _shuffleEnvironment = new NettyShuffleEnvironmentBuilder
+        {
+            TaskManagerLocation = _location,
+            PartitionRequestInitialBackoff = 1,
+            PartitionRequestMaxBackoff = 10_000,
+        }.Build();
 
     public void Dispose() => _shuffleEnvironment.Dispose();
 
@@ -1323,12 +1328,14 @@ public sealed class RuntimeTaskTest : IDisposable
     //  Partitions, gates and metrics
     // ------------------------------------------------------------------------
 
-    /// <summary>Not in Java. A task writes to a partition from which another one reads.</summary>
+    /// <summary>Not in Java. A task writes to a partition from which another one reads. The reader starts
+    /// first, and has to ask for the partition again and again until it exists.</summary>
     [Fact]
     public void TestTwoTasks()
     {
         var partitionId = new ResultPartitionID();
         var metrics = new TestTaskMetrics();
+        using var hasRequested = new ManualResetEventSlim();
         long numberOfBytes = 0;
         RuntimeTask producer = new TestTaskBuilder(_shuffleEnvironment)
         {
@@ -1358,6 +1365,7 @@ public sealed class RuntimeTaskTest : IDisposable
                 {
                     IndexedInputGate gate = Assert.Single(invokable.Environment.AllInputGates);
                     LocalExchange.RequestPartitions(gate);
+                    hasRequested.Set();
                     while (gate.GetNext() is { } next)
                     {
                         numberOfBytes += next.Size;
@@ -1374,8 +1382,9 @@ public sealed class RuntimeTaskTest : IDisposable
             },
         }.Build();
 
-        producer.StartTaskThread();
         consumer.StartTaskThread();
+        Assert.True(hasRequested.Wait(TimeSpan.FromMinutes(1)));
+        producer.StartTaskThread();
         producer.WaitForEnd();
         consumer.WaitForEnd();
 
