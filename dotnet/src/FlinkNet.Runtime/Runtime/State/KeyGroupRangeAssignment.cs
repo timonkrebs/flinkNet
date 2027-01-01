@@ -70,8 +70,15 @@ public static class KeyGroupRangeAssignment
     /// <param name="keyHash">the hash of the key to assign</param>
     /// <param name="maxParallelism">the maximum supported parallelism, aka the number of key-groups.</param>
     /// <returns>the key-group to which the given key is assigned</returns>
-    public static int ComputeKeyGroupForKeyHash(int keyHash, int maxParallelism) =>
-        MathUtils.MurmurHash(keyHash) % maxParallelism;
+    public static int ComputeKeyGroupForKeyHash(int keyHash, int maxParallelism)
+    {
+        int hash = MathUtils.MurmurHash(keyHash);
+        // The hash is never negative, so both calculate the remainder. A division takes several nanoseconds,
+        // and the default is a power of two.
+        return MathUtils.IsPowerOf2(maxParallelism)
+            ? hash & (maxParallelism - 1)
+            : hash % maxParallelism;
+    }
 
     /// <summary>
     /// Computes the range of key-groups that are assigned to a given operator under the given parallelism and

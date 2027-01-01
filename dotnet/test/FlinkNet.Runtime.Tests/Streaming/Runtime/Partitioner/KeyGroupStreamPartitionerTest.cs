@@ -108,6 +108,16 @@ public class KeyGroupStreamPartitionerTest
         Assert.IsType<FormatException>(exception.InnerException);
     }
 
+    [Fact]
+    public void TestRecordWithoutKey()
+    {
+        var partitioner = new KeyGroupStreamPartitioner<Tuple2<string, int>, string?>(
+            new TestKeySelector<Tuple2<string, int>, string?>(_ => null), 128);
+        partitioner.Setup(2);
+
+        Assert.Throws<ArgumentNullException>(() => partitioner.SelectChannel(Record("test", 5)));
+    }
+
     private int SelectChannels(SerializationDelegate<StreamElement> record, int numberOfChannels)
     {
         _keyGroupPartitioner.Setup(numberOfChannels);

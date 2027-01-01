@@ -34,6 +34,10 @@ public class KeyGroupStreamPartitioner<T, TKey> : StreamPartitioner, IConfigurab
 {
     private readonly IKeySelector<T, TKey> _keySelector;
 
+    // Reading a static field of a generic class takes several nanoseconds, which is too much per record.
+    [NonSerialized]
+    private ContentEqualityComparer<TKey>? _keyComparer;
+
     public KeyGroupStreamPartitioner(IKeySelector<T, TKey> keySelector, int maxParallelism)
     {
         if (maxParallelism <= 0)
@@ -61,7 +65,12 @@ public class KeyGroupStreamPartitioner<T, TKey> : StreamPartitioner, IConfigurab
             throw new FlinkRuntimeException($"Could not extract key from {value}", e);
         }
 
-        return KeyGroupRangeAssignment.AssignKeyToParallelOperator(key, MaxParallelism, NumberOfChannels);
+        ArgumentNullException.ThrowIfNull(key);
+        _keyComparer ??= ContentEqualityComparer<TKey>.Default;
+        int keyGroup = KeyGroupRangeAssignment.ComputeKeyGroupForKeyHash(
+            _keyComparer.GetHashCode(key), MaxParallelism);
+        return KeyGroupRangeAssignment.ComputeOperatorIndexForKeyGroup(
+            MaxParallelism, NumberOfChannels, keyGroup);
     }
 
     /// <inheritdoc/>
