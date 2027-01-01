@@ -47,6 +47,11 @@ public sealed class LocalSourceCoordinator<TSplit, TEnumChk>
 
     private readonly Dictionary<int, ReaderInfo> _readers = [];
 
+    /// <summary>What was sent to each task after a checkpoint had started, and before the task had saved its
+    /// state for it. A split that arrived too early would be saved twice, since the enumerator had it in its
+    /// snapshot.</summary>
+    private readonly SortedDictionary<long, List<IOperatorEvent>>[] _heldBackEvents;
+
     /// <param name="step">The step with the tasks that read the splits.</param>
     /// <param name="operatorId">The source operator of these tasks.</param>
     /// <param name="splitSerializer">Serializes the splits.</param>
@@ -60,6 +65,11 @@ public sealed class LocalSourceCoordinator<TSplit, TEnumChk>
         _step = step;
         _operatorId = operatorId;
         _splitSerializer = splitSerializer;
+        _heldBackEvents =
+        [
+            .. Enumerable.Range(0, step.Parallelism)
+                .Select(_ => new SortedDictionary<long, List<IOperatorEvent>>()),
+        ];
         _enumerator = createEnumerator(this);
         step.Coordinator = this;
         _enumerator.Start();
@@ -83,9 +93,8 @@ public sealed class LocalSourceCoordinator<TSplit, TEnumChk>
                 case RequestSplitEvent request:
                     _enumerator.HandleSplitRequest(subtask, request.HostName);
                     break;
-                case AcknowledgeCheckpointEvent:
-                    // The JobManager holds back its events until then. Here, they arrive in the right order
-                    // anyway.
+                case AcknowledgeCheckpointEvent acknowledgement:
+                    ReleaseEvents(subtask, acknowledgement.CheckpointId);
                     break;
                 default:
                     throw new NotSupportedException($"{@event}");
@@ -100,7 +109,40 @@ public sealed class LocalSourceCoordinator<TSplit, TEnumChk>
         using (Synchronized.On(_lock))
         {
             Checkpoints[checkpointId] = _enumerator.SnapshotState(checkpointId);
+            foreach (SortedDictionary<long, List<IOperatorEvent>> events in _heldBackEvents)
+            {
+                events.Add(checkpointId, []);
+            }
             triggerTasks();
+        }
+    }
+
+    public void EndCheckpoint(long checkpointId)
+    {
+        using (Synchronized.On(_lock))
+        {
+            for (int subtask = 0; subtask < _heldBackEvents.Length; subtask++)
+            {
+                ReleaseEvents(subtask, checkpointId);
+            }
+        }
+    }
+
+    /// <summary>Sends the events that a checkpoint has held back, unless an earlier one still does.</summary>
+    private void ReleaseEvents(int subtask, long checkpointId)
+    {
+        SortedDictionary<long, List<IOperatorEvent>> heldBack = _heldBackEvents[subtask];
+        if (!heldBack.Remove(checkpointId, out List<IOperatorEvent>? events))
+        {
+            return;
+        }
+        if (heldBack.LastOrDefault(earlier => earlier.Key < checkpointId).Value is { } earlierEvents)
+        {
+            earlierEvents.AddRange(events);
+        }
+        else
+        {
+            events.ForEach(@event => Deliver(subtask, @event));
         }
     }
 
@@ -132,6 +174,18 @@ public sealed class LocalSourceCoordinator<TSplit, TEnumChk>
     public void RunInCoordinatorThread(Action runnable) => throw new NotSupportedException();
 
     private void Send(int subtask, IOperatorEvent @event)
+    {
+        if (_heldBackEvents[subtask].Count > 0)
+        {
+            _heldBackEvents[subtask].Values.Last().Add(@event);
+        }
+        else
+        {
+            Deliver(subtask, @event);
+        }
+    }
+
+    private void Deliver(int subtask, IOperatorEvent @event)
     {
         try
         {

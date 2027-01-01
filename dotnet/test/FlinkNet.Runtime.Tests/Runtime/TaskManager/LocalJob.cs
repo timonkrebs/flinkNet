@@ -85,6 +85,9 @@ public sealed class LocalJob : IDisposable
     /// <summary>What the tasks have reported to the TaskManager.</summary>
     public RecordingTaskManagerActions TaskManagerActions => _actions;
 
+    /// <summary>The failure for which all tasks were cancelled, or null if no task has failed.</summary>
+    public Exception? FirstFailure => _actions.FirstFailure;
+
     /// <summary>The tasks of all steps, in the order in which the steps were added.</summary>
     public IReadOnlyList<RuntimeTask> Tasks { get; private set; } = [];
 
@@ -196,9 +199,30 @@ public sealed class LocalJob : IDisposable
     /// <summary>Tells all tasks that a checkpoint is complete.</summary>
     public void NotifyCheckpointComplete(long checkpointId)
     {
+        EndCheckpoint(checkpointId);
         foreach (RuntimeTask task in Tasks)
         {
             task.NotifyCheckpointComplete(checkpointId);
+        }
+    }
+
+    /// <summary>Tells all tasks that a checkpoint will not complete.</summary>
+    /// <param name="checkpointId">The id of the checkpoint.</param>
+    /// <param name="latestCompletedCheckpointId">The last checkpoint that is complete, or 0.</param>
+    public void NotifyCheckpointAborted(long checkpointId, long latestCompletedCheckpointId)
+    {
+        EndCheckpoint(checkpointId);
+        foreach (RuntimeTask task in Tasks)
+        {
+            task.NotifyCheckpointAborted(checkpointId, latestCompletedCheckpointId);
+        }
+    }
+
+    private void EndCheckpoint(long checkpointId)
+    {
+        foreach (Step step in _steps)
+        {
+            step.Coordinator?.EndCheckpoint(checkpointId);
         }
     }
 
@@ -314,6 +338,9 @@ public sealed class LocalJob : IDisposable
 
         /// <summary>Saves the state of the coordinator, and starts the checkpoint of the tasks.</summary>
         void Checkpoint(long checkpointId, Action triggerTasks);
+
+        /// <summary>Is called when a checkpoint is complete or aborted.</summary>
+        void EndCheckpoint(long checkpointId);
     }
 
     private sealed class OperatorEventGateway(Step step, int subtask) : ITaskOperatorEventGateway
