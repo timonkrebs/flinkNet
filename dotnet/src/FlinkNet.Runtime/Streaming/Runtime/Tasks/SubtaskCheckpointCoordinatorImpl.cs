@@ -63,8 +63,9 @@ internal sealed class SubtaskCheckpointCoordinatorImpl : ISubtaskCheckpointCoord
 
     private readonly Func<IChannelStateWriter, long, Task> _prepareInputSnapshot;
 
-    /// <summary>The IDs of the checkpoint for which we are notified aborted.</summary>
-    private readonly SortedSet<long> _abortedCheckpointIds = [];
+    /// <summary>The IDs of the checkpoint for which we are notified aborted, in the order of the
+    /// notifications.</summary>
+    private readonly List<long> _abortedCheckpointIds = [];
 
     private readonly int _maxRecordAbortedCheckpoints;
 
@@ -153,7 +154,7 @@ internal sealed class SubtaskCheckpointCoordinatorImpl : ISubtaskCheckpointCoord
             checkpointId,
             _taskName);
         _lastCheckpointId = Math.Max(_lastCheckpointId, checkpointId);
-        _abortedCheckpointIds.RemoveWhere(id => id < _lastCheckpointId);
+        _abortedCheckpointIds.RemoveAll(id => id < _lastCheckpointId);
 
         _checkpointStorage.ClearCacheFor(checkpointId);
 
@@ -364,13 +365,13 @@ internal sealed class SubtaskCheckpointCoordinatorImpl : ISubtaskCheckpointCoord
         {
             case NotifyCheckpointOperation.Abort:
                 CancelAsyncCheckpointRunnable(checkpointId);
-                if (checkpointId > _lastCheckpointId)
+                if (checkpointId > _lastCheckpointId && !_abortedCheckpointIds.Contains(checkpointId))
                 {
                     // only record checkpoints that have not triggered on task side.
                     _abortedCheckpointIds.Add(checkpointId);
                     if (_abortedCheckpointIds.Count > _maxRecordAbortedCheckpoints)
                     {
-                        _abortedCheckpointIds.Remove(_abortedCheckpointIds.Min);
+                        _abortedCheckpointIds.RemoveAt(0);
                     }
                     _maxAbortedCheckpointId = Math.Max(_maxAbortedCheckpointId, checkpointId);
                 }

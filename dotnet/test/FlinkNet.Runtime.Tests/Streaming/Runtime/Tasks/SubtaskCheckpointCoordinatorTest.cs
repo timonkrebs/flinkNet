@@ -214,6 +214,28 @@ public class SubtaskCheckpointCoordinatorTest
         Assert.IsType<CheckpointBarrier>(_output.Events[^1].Event);
     }
 
+    /// <summary>Not in Java.</summary>
+    [Fact]
+    public void TestOldestNotificationOfAbortIsForgotten()
+    {
+        using SubtaskCheckpointCoordinatorImpl coordinator =
+            CreateCoordinator(maxRecordAbortedCheckpoints: 2);
+        OperatorChain operatorChain = CreateOperatorChain();
+
+        foreach (long checkpointId in new long[] { 5, 3, 3, 4 })
+        {
+            coordinator.NotifyCheckpointAborted(checkpointId, operatorChain, () => true);
+        }
+        Assert.Equal(2, coordinator.AbortedCheckpointSize);
+
+        CheckpointState(coordinator, operatorChain, 3);
+        CheckpointState(coordinator, operatorChain, 4);
+        Assert.Equal(2, _output.Events.Count);
+        Assert.All(_output.Events, sent => Assert.IsType<CancelCheckpointMarker>(sent.Event));
+        CheckpointState(coordinator, operatorChain, 5);
+        Assert.IsType<CheckpointBarrier>(_output.Events[^1].Event);
+    }
+
     [Fact]
     public void TestNotifyCheckpointAbortedBeforeAsyncPhase()
     {
