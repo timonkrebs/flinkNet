@@ -17,6 +17,7 @@
  */
 
 using System.Runtime.ExceptionServices;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Util;
@@ -35,8 +36,20 @@ internal static class FatalExitExceptionHandler
     /// <summary>Logs the exception and ends the process. This does not wait for the end.</summary>
     public static void Handle(Exception exception)
     {
-        Log.LogCritical(exception, "FATAL: nobody has caught an exception. Stopping the process...");
-        ThreadPool.QueueUserWorkItem(
-            static exception => ExceptionDispatchInfo.Throw(exception), exception, preferLocal: false);
+        using (Interruption.Delay())
+        {
+            Log.LogCritical(exception, "FATAL: nobody has caught an exception. Stopping the process...");
+            ThreadPool.QueueUserWorkItem(
+                static exception => ExceptionDispatchInfo.Throw(exception),
+                MakeVisible(exception),
+                preferLocal: false);
+        }
     }
+
+    /// <summary>Returns an exception that .NET prints. If a thread ends with a
+    /// <see cref="ThreadInterruptedException"/>, it aborts the process without any message.</summary>
+    internal static Exception MakeVisible(Exception exception) =>
+        exception.GetType() == typeof(ThreadInterruptedException)
+            ? new FlinkRuntimeException("Nobody has caught the interruption of a thread.", exception)
+            : exception;
 }

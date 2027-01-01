@@ -178,10 +178,56 @@ public class WorkerThreadPoolTest
 
         pool.ShutdownNow();
 
+        // this is how the action was meant to end, so it is no failure
         Assert.True(SpinWait.SpinUntil(() => pool.NumThreads == 0, Limit));
-        Assert.IsType<ThreadInterruptedException>(Assert.Single(_exceptions));
+        Assert.Empty(_exceptions);
         Assert.False(wasOtherExecuted);
         Assert.Throws<InvalidOperationException>(() => pool.Execute(() => { }));
+    }
+
+    [Fact]
+    public void TestFailureAfterShutdown()
+    {
+        WorkerThreadPool pool = Create(1);
+        var exception = new IOException("expected");
+        using var started = new ManualResetEventSlim();
+        pool.Execute(() =>
+        {
+            started.Set();
+            try
+            {
+                Thread.Sleep(Timeout.Infinite);
+            }
+            catch (ThreadInterruptedException)
+            {
+                throw exception;
+            }
+        });
+        Assert.True(started.Wait(Limit));
+
+        pool.ShutdownNow();
+
+        Assert.True(SpinWait.SpinUntil(() => pool.NumThreads == 0, Limit));
+        Assert.Same(exception, Assert.Single(_exceptions));
+    }
+
+    /// <summary>If the pool has not interrupted it, an action must not end like this.</summary>
+    [Fact]
+    public void TestUnexpectedInterruption()
+    {
+        WorkerThreadPool pool = Create(1);
+        using var done = new ManualResetEventSlim();
+
+        pool.Execute(() =>
+        {
+            Thread.CurrentThread.Interrupt();
+            Thread.Sleep(Timeout.Infinite);
+        });
+        pool.Execute(done.Set);
+
+        Assert.True(done.Wait(Limit));
+        Assert.IsType<ThreadInterruptedException>(Assert.Single(_exceptions));
+        pool.ShutdownNow();
     }
 
     [Fact]

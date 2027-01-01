@@ -25,6 +25,7 @@ using FlinkNet.Runtime.JobGraphs;
 using FlinkNet.Runtime.TaskManager;
 using FlinkNet.Streaming.Api.Operators;
 using FlinkNet.Util;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Streaming.Runtime.Tasks;
@@ -117,16 +118,27 @@ internal sealed class AsyncCheckpointRunnable : IDisposable
     /// failed.</summary>
     public Task FinishedFuture => _finishedFuture.Task;
 
+    /// <summary>
+    /// Takes the snapshots, and reports the result.
+    ///
+    /// <para>PORT NOTE: when a task ends, it interrupts this thread. This may only end the work for the
+    /// snapshots. In Java, hardly anything else can be interrupted anyway. In .NET, an interruption also
+    /// breaks the locks inside of .NET's own classes. The state could get lost then, and an exception that
+    /// leaves this method would end the whole process with all of its tasks.</para>
+    /// </summary>
     public void Run()
     {
-        Log.LogDebug(
-            "{TaskName} - started executing asynchronous part of checkpoint {CheckpointId}. Asynchronous "
-                + "start delay: {Delay} ms",
-            _taskName,
-            CheckpointId,
-            GetMillisSinceConstruction());
+        using (Interruption.Delay())
+        {
+            Log.LogDebug(
+                "{TaskName} - started executing asynchronous part of checkpoint {CheckpointId}. Asynchronous "
+                    + "start delay: {Delay} ms",
+                _taskName,
+                CheckpointId,
+                GetMillisSinceConstruction());
 
-        FileSystemSafetyNet.InitializeSafetyNetForThread();
+            FileSystemSafetyNet.InitializeSafetyNetForThread();
+        }
         try
         {
             SnapshotsFinalizeResult result = _isTaskDeployedAsFinished
@@ -134,51 +146,65 @@ internal sealed class AsyncCheckpointRunnable : IDisposable
                     TaskStateSnapshot.FinishedOnRestore, TaskStateSnapshot.FinishedOnRestore)
                 : FinalizeNonFinishedSnapshots();
 
-            long asyncDurationMillis = GetMillisSinceConstruction();
-            _checkpointMetrics.SetBytesPersistedDuringAlignment(0);
-            _checkpointMetrics.SetAsyncDurationMillis(asyncDurationMillis);
-
-            if (TryChangeState(AsyncCheckpointState.Running, AsyncCheckpointState.Completed))
+            using (Interruption.Delay())
             {
-                try
-                {
-                    ReportCompletedSnapshotStates(result, asyncDurationMillis);
-                }
-                catch (Exception reportFailure)
-                {
-                    // Upload already succeeded; JM is authoritative for state cleanup. Running Cleanup()
-                    // here could delete files referenced by a checkpoint the JM has already completed (ACK
-                    // applied but response RPC failed). Decline so JM aborts the still-pending checkpoint
-                    // quickly; if the ACK was actually applied, the decline arrives after the checkpoint
-                    // moved to Completed and is silently dropped by the coordinator.
-                    DeclineWithoutDiscard(reportFailure);
-                }
+                Complete(result);
             }
-            else
-            {
-                Log.LogDebug(
-                    "{TaskName} - asynchronous part of checkpoint {CheckpointId} could not be completed "
-                        + "because it was closed before.",
-                    _taskName,
-                    CheckpointId);
-            }
-            FutureUtils.Complete(_finishedFuture);
         }
         catch (Exception e)
         {
-            Log.LogInformation(
-                e,
-                "{TaskName} - asynchronous part of checkpoint {CheckpointId} could not be completed.",
-                _taskName,
-                CheckpointId);
-            HandleExecutionException(e);
-            FutureUtils.CompleteExceptionally(_finishedFuture, e);
+            using (Interruption.Delay())
+            {
+                Log.LogInformation(
+                    e,
+                    "{TaskName} - asynchronous part of checkpoint {CheckpointId} could not be completed.",
+                    _taskName,
+                    CheckpointId);
+                HandleExecutionException(e);
+                FutureUtils.CompleteExceptionally(_finishedFuture, e);
+            }
         }
         finally
         {
-            _unregister(this);
-            FileSystemSafetyNet.CloseSafetyNetAndGuardedResourcesForThread();
+            using (Interruption.Delay())
+            {
+                _unregister(this);
+                FileSystemSafetyNet.CloseSafetyNetAndGuardedResourcesForThread();
+            }
         }
+    }
+
+    private void Complete(SnapshotsFinalizeResult result)
+    {
+        long asyncDurationMillis = GetMillisSinceConstruction();
+        _checkpointMetrics.SetBytesPersistedDuringAlignment(0);
+        _checkpointMetrics.SetAsyncDurationMillis(asyncDurationMillis);
+
+        if (TryChangeState(AsyncCheckpointState.Running, AsyncCheckpointState.Completed))
+        {
+            try
+            {
+                ReportCompletedSnapshotStates(result, asyncDurationMillis);
+            }
+            catch (Exception reportFailure)
+            {
+                // Upload already succeeded; JM is authoritative for state cleanup. Running Cleanup() here
+                // could delete files referenced by a checkpoint the JM has already completed (ACK applied but
+                // response RPC failed). Decline so JM aborts the still-pending checkpoint quickly; if the ACK
+                // was actually applied, the decline arrives after the checkpoint moved to Completed and is
+                // silently dropped by the coordinator.
+                DeclineWithoutDiscard(reportFailure);
+            }
+        }
+        else
+        {
+            Log.LogDebug(
+                "{TaskName} - asynchronous part of checkpoint {CheckpointId} could not be completed because "
+                    + "it was closed before.",
+                _taskName,
+                CheckpointId);
+        }
+        FutureUtils.Complete(_finishedFuture);
     }
 
     private long GetMillisSinceConstruction() =>
@@ -319,28 +345,33 @@ internal sealed class AsyncCheckpointRunnable : IDisposable
         }
     }
 
+    /// <summary>Discards the state, unless the checkpoint has already been reported. Like the end of
+    /// <see cref="Run"/>, this can't be interrupted.</summary>
     public void Dispose()
     {
-        if (TryChangeState(AsyncCheckpointState.Running, AsyncCheckpointState.Discarded))
+        using (Interruption.Delay())
         {
-            try
+            if (TryChangeState(AsyncCheckpointState.Running, AsyncCheckpointState.Discarded))
             {
-                (long stateSize, long checkpointedSize) = Cleanup();
-                ReportAbortedSnapshotStats(stateSize, checkpointedSize);
+                try
+                {
+                    (long stateSize, long checkpointedSize) = Cleanup();
+                    ReportAbortedSnapshotStats(stateSize, checkpointedSize);
+                }
+                catch (Exception cleanupException)
+                {
+                    Log.LogWarning(
+                        cleanupException, "Could not properly clean up the async checkpoint runnable.");
+                }
             }
-            catch (Exception cleanupException)
+            else
             {
-                Log.LogWarning(
-                    cleanupException, "Could not properly clean up the async checkpoint runnable.");
+                Log.LogDebug(
+                    "{TaskName} - asynchronous checkpointing operation for checkpoint {CheckpointId} has "
+                        + "already been completed. Thus, the state handles are not cleaned up.",
+                    _taskName,
+                    CheckpointId);
             }
-        }
-        else
-        {
-            Log.LogDebug(
-                "{TaskName} - asynchronous checkpointing operation for checkpoint {CheckpointId} has already "
-                    + "been completed. Thus, the state handles are not cleaned up.",
-                _taskName,
-                CheckpointId);
         }
     }
 

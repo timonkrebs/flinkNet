@@ -116,8 +116,8 @@ internal static class FutureUtils
     /// completed, the action runs right away in the calling thread. This is Java's
     /// <c>CompletableFuture.thenRun</c>.
     ///
-    /// <para>An interruption does not keep the action from being registered, see
-    /// <see cref="Complete(TaskCompletionSource?)"/>.</para>
+    /// <para>An interruption neither keeps the action from being registered nor reaches it, see
+    /// <see cref="Complete(TaskCompletionSource?)"/>. The action must therefore not wait for long.</para>
     /// </summary>
     /// <returns>a future that is completed when the action has run. If the given future fails, the action
     /// does not run, and the returned future fails with the same exception.</returns>
@@ -147,27 +147,14 @@ internal static class FutureUtils
 
     private static Task ContinueWith(Task future, Action<Task, object?> continuation, object state)
     {
-        bool isInterrupted = false;
-        while (true)
+        using (Interruption.Delay())
         {
-            try
-            {
-                Task result = future.ContinueWith(
-                    continuation,
-                    state,
-                    CancellationToken.None,
-                    TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default);
-                if (isInterrupted)
-                {
-                    Interruption.Restore();
-                }
-                return result;
-            }
-            catch (ThreadInterruptedException)
-            {
-                isInterrupted = true;
-            }
+            return future.ContinueWith(
+                continuation,
+                state,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
         }
     }
 
@@ -183,10 +170,13 @@ internal static class FutureUtils
             return;
         }
 
-        future.ContinueWith(
-            static failed => FatalExitExceptionHandler.Handle(failed.Exception!.GetBaseException()),
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
+        using (Interruption.Delay())
+        {
+            future.ContinueWith(
+                static failed => FatalExitExceptionHandler.Handle(failed.Exception!.GetBaseException()),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
     }
 }

@@ -25,6 +25,7 @@ using FlinkNet.Runtime.TaskManager;
 using FlinkNet.Streaming.Api.Operators;
 using FlinkNet.Streaming.Runtime.Tasks;
 using FlinkNet.Tests.TestUtils;
+using FlinkNet.Util.Concurrent;
 using Xunit;
 using Path = FlinkNet.Core.Fs.Path;
 
@@ -46,6 +47,8 @@ public class AsyncCheckpointRunnableTest
     private readonly List<long> _unregistered = [];
 
     private bool _isTaskRunning = true;
+
+    private Action? _onUnregister;
 
     public AsyncCheckpointRunnableTest() =>
         _environment = new TestEnvironment { TaskStateManager = _stateManager };
@@ -357,6 +360,97 @@ public class AsyncCheckpointRunnableTest
         Assert.Empty(_environment.DeclinedCheckpoints);
     }
 
+    /// <summary>
+    /// A task that ends interrupts the threads of its checkpoints. This can end the work for the snapshots,
+    /// but it must not get in the way of anything else.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TestOnlyWorkForSnapshotsCanBeInterrupted(bool isWaiting)
+    {
+        var places = new List<string>();
+        var environment = new TestEnvironment
+        {
+            TaskStateManager = new TestTaskStateManager { OnReported = _ => Pass("report") },
+            OnDeclineCheckpoint = (_, _) => Pass("decline"),
+        };
+        AddSnapshot(new FakeFuture(SnapshotResult.Empty<IKeyedStateHandle>())
+        {
+            OnRun = () =>
+            {
+                if (isWaiting)
+                {
+                    try
+                    {
+                        Thread.Sleep(Timeout.Infinite);
+                    }
+                    finally
+                    {
+                        Interruption.Restore();
+                    }
+                }
+            },
+            OnCancel = () =>
+            {
+                Pass("cancel");
+                return true;
+            },
+        });
+        _onUnregister = () => Pass("unregister");
+
+        TestThread.Start(() =>
+        {
+            Interruption.Interrupt(Thread.CurrentThread);
+            CreateAsyncRunnable(environment: environment).Run();
+            Assert.True(Interruption.Clear());
+        }).Sync();
+
+        string[] expected = isWaiting ? ["cancel", "decline", "unregister"] : ["report", "unregister"];
+        Assert.Equal(expected, places);
+
+        void Pass(string place) => places.Add(Interruption.Clear() ? $"{place} (interrupted)" : place);
+    }
+
+    /// <summary>An aborted checkpoint is cleaned up in one of these threads, too.</summary>
+    [Fact]
+    public void TestDisposeCannotBeInterrupted()
+    {
+        bool? wasInterrupted = null;
+        AddSnapshot(new FakeFuture(SnapshotResult.Empty<IKeyedStateHandle>())
+        {
+            OnCancel = () =>
+            {
+                wasInterrupted = Interruption.Clear();
+                return true;
+            },
+        });
+
+        TestThread.Start(() =>
+        {
+            Interruption.Interrupt(Thread.CurrentThread);
+            CreateAsyncRunnable().Dispose();
+            Assert.True(Interruption.Clear());
+        }).Sync();
+
+        Assert.False(wasInterrupted);
+        Assert.Equal([CheckpointId], _stateManager.IncompleteReports.Keys);
+    }
+
+    /// <summary>This used to end the whole process, as nobody caught the exception.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TestInterruptionWhileMessageIsWritten(bool isDisposed)
+    {
+        AsyncCheckpointRunnable runnable = CreateAsyncRunnable();
+
+        TestInterruption.WhileItFormatsLogMessage(isDisposed ? runnable.Dispose : runnable.Run);
+
+        Assert.Equal(CheckpointId, _stateManager.ReportedCheckpointId);
+        Assert.Equal(isDisposed ? 0 : 1, _stateManager.Reports.Count);
+    }
+
     // ------------------------------------------------------------------------
 
     private AsyncCheckpointRunnable CreateAsyncRunnable(
@@ -368,7 +462,11 @@ public class AsyncCheckpointRunnableTest
             new CheckpointMetaData(CheckpointId, 1L),
             new CheckpointMetricsBuilder().SetBytesProcessedDuringAlignment(0).SetAlignmentDurationNanos(0),
             "Task Name",
-            runnable => _unregistered.Add(runnable.CheckpointId),
+            runnable =>
+            {
+                _unregistered.Add(runnable.CheckpointId);
+                _onUnregister?.Invoke();
+            },
             environment ?? _environment,
             _exceptionHandler,
             isTaskDeployedAsFinished,

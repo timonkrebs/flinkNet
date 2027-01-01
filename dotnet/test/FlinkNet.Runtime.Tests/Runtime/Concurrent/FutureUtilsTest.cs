@@ -18,6 +18,7 @@
 
 using FlinkNet.Runtime.Concurrent;
 using FlinkNet.Tests.TestUtils;
+using FlinkNet.Util.Concurrent;
 using Xunit;
 
 namespace FlinkNet.Tests.Runtime.Concurrent;
@@ -88,6 +89,33 @@ public class FutureUtilsTest
 
         FutureUtils.Complete(future);
         Assert.Equal(1, runs);
+    }
+
+    /// <summary>The action runs in the current thread if the future is already completed.</summary>
+    [Fact]
+    public void TestInterruptionDoesNotReachAction()
+    {
+        bool? wasInterrupted = null;
+
+        TestThread.Start(() =>
+        {
+            Interruption.Interrupt(Thread.CurrentThread);
+            FutureUtils.ThenRun(Task.CompletedTask, () => wasInterrupted = Interruption.Clear());
+            Assert.True(Interruption.Clear());
+        }).Sync();
+
+        Assert.False(wasInterrupted);
+    }
+
+    [Fact]
+    public void TestInterruptionWhileFutureIsChecked()
+    {
+        var future = new TaskCompletionSource();
+
+        TestInterruption.WhileItWaitsForContinuations(
+            future.Task, () => FutureUtils.AssertNoException(future.Task));
+
+        future.SetResult();
     }
 
     [Fact]

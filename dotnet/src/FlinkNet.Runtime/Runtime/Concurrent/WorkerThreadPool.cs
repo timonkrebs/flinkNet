@@ -32,7 +32,9 @@ namespace FlinkNet.Runtime.Concurrent;
 /// <param name="name">The name of the threads. They also get a number.</param>
 /// <param name="maxThreads">How many actions can run at the same time.</param>
 /// <param name="idleTime">After which time without an action a thread ends.</param>
-/// <param name="uncaughtExceptionHandler">Gets the exceptions of the actions.</param>
+/// <param name="uncaughtExceptionHandler">Gets the exceptions of the actions. It isn't called if an action
+/// has been interrupted because the threads are stopped. In Java, an action can't end with this
+/// exception.</param>
 internal sealed class WorkerThreadPool(
     string name, int maxThreads, TimeSpan idleTime, Action<Exception> uncaughtExceptionHandler)
 {
@@ -46,7 +48,7 @@ internal sealed class WorkerThreadPool(
 
     private int _numStartedThreads;
 
-    private bool _isShutdown;
+    private volatile bool _isShutdown;
 
     /// <summary>How many threads there are right now.</summary>
     internal int NumThreads
@@ -111,6 +113,10 @@ internal sealed class WorkerThreadPool(
             try
             {
                 action();
+            }
+            catch (ThreadInterruptedException) when (_isShutdown)
+            {
+                // this is how ShutdownNow() ends an action
             }
             catch (Exception e)
             {
