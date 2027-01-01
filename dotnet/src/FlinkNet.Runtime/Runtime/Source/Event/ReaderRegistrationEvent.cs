@@ -28,17 +28,22 @@ namespace FlinkNet.Runtime.Source.Event;
 /// </summary>
 public class ReaderRegistrationEvent : IOperatorEvent
 {
+    private readonly int _serializerVersion;
+
     private readonly byte[][] _splits;
 
+    /// <summary>Creates an event without splits.</summary>
     public ReaderRegistrationEvent(int subtaskId, string location)
-        : this(subtaskId, location, [])
+        : this(subtaskId, location, 0, [])
     {
     }
 
-    private ReaderRegistrationEvent(int subtaskId, string location, byte[][] splits)
+    private ReaderRegistrationEvent(
+        int subtaskId, string location, int serializerVersion, byte[][] splits)
     {
         SubtaskId = subtaskId;
         Location = location;
+        _serializerVersion = serializerVersion;
         _splits = splits;
     }
 
@@ -48,12 +53,17 @@ public class ReaderRegistrationEvent : IOperatorEvent
         IEnumerable<TSplit> splits,
         ISimpleVersionedSerializer<TSplit> splitSerializer)
         where TSplit : ISourceSplit =>
-        new(subtaskId, location, [.. splits.Select(splitSerializer.Serialize)]);
+        new(subtaskId, location, splitSerializer.Version, [.. splits.Select(splitSerializer.Serialize)]);
 
-    /// <summary>Returns new copies of the splits that the reader had when its state was saved.</summary>
+    /// <summary>
+    /// Returns new copies of the splits that the reader had when its state was saved.
+    ///
+    /// <para>PORT NOTE: the splits are read with the version with which they were written, as in
+    /// <see cref="AddSplitEvent{TSplit}"/>. Java takes the version of the given serializer.</para>
+    /// </summary>
     public List<TSplit> GetSplits<TSplit>(ISimpleVersionedSerializer<TSplit> splitSerializer)
         where TSplit : ISourceSplit =>
-        [.. _splits.Select(split => splitSerializer.Deserialize(splitSerializer.Version, split))];
+        [.. _splits.Select(split => splitSerializer.Deserialize(_serializerVersion, split))];
 
     public int SubtaskId { get; }
 

@@ -57,15 +57,18 @@ public class SourceEventsTest
         }
     }
 
-    /// <summary>A reader with another version of the serializer has to know which version the splits
+    /// <summary>A receiver with another version of the serializer has to know which version the splits
     /// have.</summary>
     [Fact]
     public void TestVersionOfSplits()
     {
         var addSplitEvent = new AddSplitEvent<MockSourceSplit>(
             [new MockSourceSplit(1)], new VersionedSerializer(5));
+        var registration = ReaderRegistrationEvent.CreateReaderRegistrationEvent(
+            2, "host", [new MockSourceSplit(1)], new VersionedSerializer(5));
 
         Assert.Equal("5", Assert.Single(addSplitEvent.GetSplits(new VersionedSerializer(6))).SplitId);
+        Assert.Equal("5", Assert.Single(registration.GetSplits(new VersionedSerializer(6))).SplitId);
     }
 
     /// <summary>Only the coordinator's maximum for the watermarks may get lost, since it is sent again and

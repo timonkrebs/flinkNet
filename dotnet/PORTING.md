@@ -896,12 +896,12 @@ has a native C# equivalent:
      splits, while it is too far ahead of the other sources in event time. The
      `SourceOperatorStreamTask<T>` runs it as the first operator of a chain.
      Readers can also start checkpoints themselves
-     (`IExternallyInducedSourceReader<T, TSplit>`). There are three differences
-     from Java, each with a PORT NOTE: a source that is drained while it waits
-     for its first checkpoint ends its data only once. If the future of a reader
-     fails, only its task fails, and not the whole process. And if a reader gets
-     to a checkpoint that has already been aborted, the source goes on. In Java,
-     it is never read again.
+     (`IExternallyInducedSourceReader<T, TSplit>`). The main differences from
+     Java, each with a PORT NOTE: a source that is drained while it waits for its
+     first checkpoint ends its data only once. If the future of a reader fails,
+     only its task fails, and not the whole process. And if a reader gets to a
+     checkpoint that has already been aborted, the source goes on. In Java, it is
+     never read again.
    - ⬜ still missing for tasks: unaligned checkpoints, because the records that
      a barrier overtakes cannot be saved yet. A task refuses to start with them.
      The files of the distributed cache (`FileCache`), managed memory, and the
