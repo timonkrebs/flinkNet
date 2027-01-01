@@ -78,6 +78,8 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
 
     private readonly ContentEqualityComparer<TKey> _keyComparer = ContentEqualityComparer<TKey>.Default;
 
+    private readonly EqualityComparer<TNamespace> _namespaceComparer = EqualityComparer<TNamespace>.Default;
+
     /// <summary>Maintains an ordered set of version ids that are still in use by unreleased
     /// snapshots.</summary>
     private readonly SortedSet<int> _snapshotVersions = [];
@@ -314,12 +316,13 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
             && _keyComparer.Equals(key, entry.Key)
             && IsSameNamespace(ns, entry.Namespace);
 
-    /// <remarks>PORT NOTE: for classes, this avoids <see cref="EqualityComparer{T}.Default"/>, which is as slow
-    /// as any static field of a generic class.</remarks>
-    private static bool IsSameNamespace(TNamespace ns, TNamespace other) =>
+    /// <remarks>PORT NOTE: for structs, .NET doesn't have to call the comparer if it is read here. For
+    /// classes, this would be as slow as reading any static field of a generic class. Most namespaces are the
+    /// same object anyway, such as <see cref="VoidNamespace"/>.</remarks>
+    private bool IsSameNamespace(TNamespace ns, TNamespace other) =>
         typeof(TNamespace).IsValueType
             ? EqualityComparer<TNamespace>.Default.Equals(ns, other)
-            : ReferenceEquals(ns, other) || ns!.Equals(other);
+            : ReferenceEquals(ns, other) || _namespaceComparer.Equals(ns, other);
 
     /// <summary>Returns the state of an entry, or a copy if a snapshot still needs it.</summary>
     private TState GetModifiableState(StateMapEntry entry) =>
