@@ -16,7 +16,10 @@
  * limitations under the License.
  */
 
+using System.Collections;
 using System.Reflection;
+using FlinkNet.Util.Concurrent;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace FlinkNet.Tests.TestUtils;
@@ -59,4 +62,54 @@ internal static class TestInterruption
         thread.Sync();
         Assert.True(isInterruptedAfterwards);
     }
+
+    /// <summary>
+    /// Runs an action that writes a log message in an interrupted thread, while another one holds the locks
+    /// of the logging library. The library needs them in order to remember the format of each message.
+    /// </summary>
+    public static void WhileItFormatsLogMessage(Action action)
+    {
+        Type messages = typeof(ILogger).Assembly.GetType(
+            "Microsoft.Extensions.Logging.FormattedLogValues", throwOnError: true)!;
+        object formats = GetField(messages, "s_formatters").GetValue(null)!;
+
+        bool isInterruptedAfterwards = false;
+        TestThread thread;
+        // the locks can only be replaced by the one that holds the first of them
+        lock (GetLocks()[0])
+        {
+            object[] locks = GetLocks();
+            Array.ForEach(locks, Monitor.Enter);
+            try
+            {
+                ((IDictionary)formats).Clear();
+                GetField(messages, "s_count").SetValue(null, 0);
+                thread = TestThread.Start(() =>
+                {
+                    Interruption.Interrupt(Thread.CurrentThread);
+                    action();
+                    isInterruptedAfterwards = Interruption.Clear();
+                });
+                // If the interruption ends the thread, this fails as well, but without the reason.
+                Record.Exception(thread.WaitUntilBlocked);
+            }
+            finally
+            {
+                Array.ForEach(locks, Monitor.Exit);
+            }
+        }
+
+        thread.Sync();
+        Assert.True(isInterruptedAfterwards);
+
+        object[] GetLocks()
+        {
+            object tables = GetField(formats.GetType(), "_tables").GetValue(formats)!;
+            return (object[])GetField(tables.GetType(), "_locks").GetValue(tables)!;
+        }
+    }
+
+    private static FieldInfo GetField(Type type, string name) =>
+        type.GetField(name, BindingFlags.Static | BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException(type.FullName, name);
 }

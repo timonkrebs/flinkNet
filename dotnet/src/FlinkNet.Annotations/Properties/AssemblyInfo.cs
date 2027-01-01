@@ -22,6 +22,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("FlinkNet.Core")]
 [assembly: InternalsVisibleTo("FlinkNet.Core.Api.Tests")]
 [assembly: InternalsVisibleTo("FlinkNet.Core.Tests")]
+[assembly: InternalsVisibleTo("FlinkNet.Metrics.Core")]
 [assembly: InternalsVisibleTo("FlinkNet.Rpc")]
 [assembly: InternalsVisibleTo("FlinkNet.Rpc.Tests")]
 [assembly: InternalsVisibleTo("FlinkNet.Runtime")]

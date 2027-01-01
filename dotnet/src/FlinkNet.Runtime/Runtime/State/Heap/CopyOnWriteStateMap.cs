@@ -20,6 +20,7 @@ using System.Diagnostics.CodeAnalysis;
 using FlinkNet.Api.Common.TypeUtils;
 using FlinkNet.Runtime.State.Internal;
 using FlinkNet.Util;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Runtime.State.Heap;
@@ -366,7 +367,7 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
     {
         // we guard against concurrent modifications of the highest required version between snapshot and
         // release. Only stale reads of from the result of ReleaseSnapshot calls are ok.
-        lock (_snapshotVersions)
+        using (Synchronized.On(_snapshotVersions))
         {
             if (!_snapshotVersions.Remove(snapshotVersion))
             {
@@ -383,7 +384,7 @@ public sealed class CopyOnWriteStateMap<TKey, TNamespace, TState> : StateMap<TKe
         // we guard against concurrent modifications of the highest required version between snapshot and
         // release. Only stale reads of from the result of ReleaseSnapshot calls are ok. This is why we must
         // call this method from the same thread that does all the modifications to the map.
-        lock (_snapshotVersions)
+        using (Synchronized.On(_snapshotVersions))
         {
             // increase the map version for copy-on-write and register the snapshot
             if (_stateMapVersion == int.MaxValue)

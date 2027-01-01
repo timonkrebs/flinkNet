@@ -17,6 +17,7 @@
  */
 
 using System.Diagnostics.CodeAnalysis;
+using FlinkNet.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace FlinkNet.Runtime.Rpc.Local;
@@ -51,7 +52,7 @@ internal sealed class RpcDispatcher(string name, int maxThreads, ThreadPriority 
     public void Execute(IThreadPoolWorkItem work)
     {
         int newThread = 0;
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
             if (_isClosed)
             {
@@ -92,7 +93,7 @@ internal sealed class RpcDispatcher(string name, int maxThreads, ThreadPriority 
     /// <summary>Stops the threads when they have finished their work.</summary>
     public void Close()
     {
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
             _isClosed = true;
             Monitor.PulseAll(_lock);
@@ -112,7 +113,7 @@ internal sealed class RpcDispatcher(string name, int maxThreads, ThreadPriority 
 
     private bool TryGetWork([NotNullWhen(true)] out IThreadPoolWorkItem? work)
     {
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
             while (!_work.TryDequeue(out work))
             {

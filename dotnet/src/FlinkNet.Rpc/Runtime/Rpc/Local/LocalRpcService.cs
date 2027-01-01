@@ -125,7 +125,7 @@ internal sealed class LocalRpcService : IRpcService
         ArgumentNullException.ThrowIfNull(loggingContext);
         string endpointId = rpcEndpoint.EndpointId;
         var server = new LocalRpcServer(this, rpcEndpoint, loggingContext);
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
             CheckNotStopped();
             string? error =
@@ -158,7 +158,7 @@ internal sealed class LocalRpcService : IRpcService
                 "RPC endpoint {Address} already stopped or from different RPC service", selfGateway.Address);
             return;
         }
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
             // Whoever stops an endpoint gets its exception
             _failedServers.Remove(server);
@@ -176,7 +176,7 @@ internal sealed class LocalRpcService : IRpcService
     public Task CloseAsync()
     {
         LocalRpcServer[] servers;
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
             if (_isStopped)
             {
@@ -217,7 +217,7 @@ internal sealed class LocalRpcService : IRpcService
     /// name can be used again.</summary>
     public void OnTerminated(LocalRpcServer server)
     {
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
             _servers.Remove(server.Endpoint.EndpointId);
             if (!server.IsTerminationTriggered)
@@ -232,7 +232,7 @@ internal sealed class LocalRpcService : IRpcService
     {
         ArgumentNullException.ThrowIfNull(address);
         LocalRpcServer? server;
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
             CheckNotStopped();
             server = FindServer(address);

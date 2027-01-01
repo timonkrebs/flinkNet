@@ -17,6 +17,7 @@
  */
 
 using FlinkNet.Annotations;
+using FlinkNet.Util.Concurrent;
 
 namespace FlinkNet.Util;
 
@@ -64,7 +65,7 @@ public abstract class AbstractAutoCloseableRegistry<TCloseable> : IDisposable
             return;
         }
 
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
             if (!_isClosed)
             {
@@ -97,7 +98,7 @@ public abstract class AbstractAutoCloseableRegistry<TCloseable> : IDisposable
     public void Dispose()
     {
         IDisposable[] toClose;
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
             if (_isClosed)
             {
@@ -117,7 +118,7 @@ public abstract class AbstractAutoCloseableRegistry<TCloseable> : IDisposable
     {
         get
         {
-            lock (_lock)
+            using (Synchronized.On(_lock))
             {
                 return _isClosed;
             }
@@ -129,7 +130,7 @@ public abstract class AbstractAutoCloseableRegistry<TCloseable> : IDisposable
     {
         get
         {
-            lock (_lock)
+            using (Synchronized.On(_lock))
             {
                 return _registered.Count;
             }
@@ -140,7 +141,7 @@ public abstract class AbstractAutoCloseableRegistry<TCloseable> : IDisposable
     [VisibleForTesting]
     public bool IsCloseableRegistered(IDisposable registered)
     {
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
             return _registered.ContainsKey(registered);
         }
@@ -159,7 +160,7 @@ public abstract class AbstractAutoCloseableRegistry<TCloseable> : IDisposable
     /// <returns>true if it was still registered.</returns>
     protected bool RemoveCloseableInternal(IDisposable registered)
     {
-        lock (_lock)
+        using (Synchronized.On(_lock))
         {
             return _registered.Remove(registered);
         }

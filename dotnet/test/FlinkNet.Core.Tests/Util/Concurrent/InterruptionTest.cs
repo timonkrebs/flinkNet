@@ -17,6 +17,7 @@
  */
 
 using System.Diagnostics;
+using System.Reflection;
 using FlinkNet.Tests.TestUtils;
 using FlinkNet.Util.Concurrent;
 using Xunit;
@@ -153,6 +154,39 @@ public class InterruptionTest
         Assert.False(Interruption.Clear());
         Thread.Sleep(1);
     });
+
+    /// <summary>A thread can be interrupted while it interrupts another one for the first time. This must not
+    /// be taken for an interruption of the other thread.</summary>
+    [Fact]
+    public void TestInterruptionWhileOtherThreadIsInterrupted()
+    {
+        object states = typeof(Interruption)
+            .GetField("States", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        object statesLock = states.GetType()
+            .GetField("_lock", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(states)!;
+        var other = new Thread(() => { });
+        Thread? thread = null;
+        TestThread testThread;
+        lock (statesLock)
+        {
+            testThread = TestThread.Start(() =>
+            {
+                Volatile.Write(ref thread, Thread.CurrentThread);
+                Interruption.Interrupt(other);
+
+                using (Interruption.Delay())
+                {
+                    Thread.Sleep(1);
+                }
+                Assert.Throws<ThreadInterruptedException>(() => Thread.Sleep(1));
+            });
+            testThread.WaitUntilBlocked();
+            Volatile.Read(ref thread)!.Interrupt();
+            Thread.Sleep(5);
+        }
+
+        testThread.Sync();
+    }
 
     /// <summary>Those who wait for a future learn about its completion, even if they start to wait and the
     /// thread is interrupted while it completes the future. Without the delay, .NET sometimes forgets

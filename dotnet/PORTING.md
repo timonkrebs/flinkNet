@@ -225,16 +225,23 @@ has a native C# equivalent:
     `Log.LogInformation`, `LOG.warn` becomes `Log.LogWarning`, and so on, and
     each `{}` in a message gets a name, such as `{File}`. A program sees the
     messages once it has set `FlinkLogging.LoggerFactory`.
-18. **Locks and futures in the runtime**: the thread of a task is interrupted
-    when the task is cancelled. In Java, this neither affects `synchronized` nor
-    the completion of a future. In .NET, `Thread.Interrupt` also breaks `lock`
-    and the locks inside of .NET's own classes. The code of the runtime
-    therefore takes its locks with `using (Synchronized.On(_lock))`, and
-    completes its futures with `FutureUtils.Complete`. It interrupts threads
-    with `Interruption.Interrupt`, so that they can put this off, and
-    `Interruption.Restore` takes the place of
-    `Thread.currentThread().interrupt()`. `FlinkLogging` puts off interruptions
-    while a message is logged.
+18. **Interruptions**: the thread of a task is interrupted when the task is
+    cancelled. In Java, this neither affects `synchronized` nor the completion
+    of a future. In .NET, `Thread.Interrupt` also breaks `lock` and the locks
+    inside of .NET's own classes. Therefore:
+    - Locks are taken with `using (Synchronized.On(_lock))`.
+    - Futures are completed with `FutureUtils.Complete`.
+    - Log messages are written with the methods of `FlinkLoggerExtensions`. The
+      compiler finds them before those of the logging library.
+    - Threads are interrupted with `Interruption.Interrupt`, so that they can
+      put this off. `Interruption.Restore` takes the place of
+      `Thread.currentThread().interrupt()`.
+    - Code that can't be interrupted in Java, and would do damage if it ended
+      halfway, such as the clean-up of a checkpoint, runs within
+      `using (Interruption.Delay())`.
+
+    `CompiledCodeTest` checks the locks and the log messages, and also that each
+    message has the right number of arguments.
 
 ## Porting order (dependency-driven roadmap)
 

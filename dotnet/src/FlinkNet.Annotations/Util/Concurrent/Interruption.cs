@@ -90,7 +90,8 @@ internal static class Interruption
                 State state = States.GetValue(thread, static _ => new State());
                 if (isInterrupted)
                 {
-                    state.Interrupt(Thread.CurrentThread.Interrupt);
+                    // the current thread, which isn't always the given one
+                    Restore();
                 }
                 return state;
             }
